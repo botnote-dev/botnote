@@ -131,8 +131,16 @@ npm view botnote-server version
 - The registry manifest updates before the tarball finishes propagating to the
   CDN, so `npx botnote@<version>` can 404 for a few minutes after a successful
   publish. That is not a failed release.
-- Deploying the daemon on the host is a separate step from releasing:
-  `scripts/deploy.sh vX.Y.Z` (see `docs/deployment.md`).
+- Releasing is also the deploy. The same `v*` tag runs
+  `.github/workflows/publish-image.yml`, which pushes the image and makes the
+  production host pull it (see `docs/deployment.md`). NEVER run
+  `scripts/deploy.sh` to ship a release: it targets the retired Mac instance.
+- To check whether a deploy landed:
+
+```bash
+gh run list --workflow=publish-image.yml --limit 3
+curl -fsS https://mert.botnote.net/health
+```
 
 ## Style
 

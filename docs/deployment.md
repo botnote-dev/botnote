@@ -1,180 +1,127 @@
-# Deployment — botnote.net
+# Deployment — production instance
 
-How the public site at <https://botnote.net> is served, and how to ship new
-code to it. The whole stack runs on this Mac (macOS / launchd); there is no
-remote server.
+How the maintainer's own instance at <https://mert.botnote.net> is served, and
+how new code reaches it. Production moved from a Mac (launchd) to a VPS on
+2026-11-24. It runs on exactly the public setup described in
+[`self-hosting.md`](self-hosting.md): the published image and
+`docker-compose.yml`, nothing private.
 
-> Secrets (daemon password, database URL) live **only** in the launchd plist
-> `~/Library/LaunchAgents/com.botnote.daemon.plist`. Never copy their real
-> values into this repo.
+> Secrets (database password, deploy webhook token) live only
+> in the Coolify resource and in GitHub repository secrets. Never copy their
+> real values into this repo.
 
 ## Architecture
 
 ```
 Internet
-   │  https://botnote.net
+   │  https://mert.botnote.net
    ▼
-Cloudflare Tunnel  (cloudflared, tunnel "botnote" = 8e0fbf02-7774-428c-8bcf-806faac8c385)
-   │  ingress: botnote.net → http://localhost:4280
+Reverse proxy managed by Coolify  (routes the host name to the stack)
    ▼
-botnote daemon  (npm botnote-server: node dist/cli.js, port 4280)
-   ├─ REST API           (Fastify)
-   ├─ static web UI      (@fastify/static, served from web/dist)
-   └─ migrations on boot (src/cli.ts → migrate())
+botnote service  (image ghcr.io/botnote-dev/botnote-server, port 4280)
+   ├─ REST API + /mcp     (Fastify)
+   ├─ static web UI       (served from the image)
+   └─ migrations on boot
    │
    ▼
-Postgres  (127.0.0.1:55434, database "botnote")
+Postgres service  (pgvector image from the same Compose file)
 ```
 
-The tunnel config is `~/.cloudflared/config.yml`. It also maps
-`finance.botnote.net → localhost:8080`, which is a **separate** app (not
-botnote). Anything else returns 404.
+The VPS is a remote server managed by a Coolify instance that runs on another
+machine. The stack is a Docker Compose resource in Coolify. Coolify pulls the
+prebuilt image; nothing is ever built on the VPS.
 
-## Processes (launchd user agents)
-
-All four are in `~/Library/LaunchAgents/`. Check state with
-`launchctl list | grep -iE 'botnote|cloudflared'`.
-
-| Label | What it runs | When |
-|-------|--------------|------|
-| `com.botnote.daemon` | `node /Users/jianhua/botnote/dist/cli.js` (port 4280) | RunAtLoad + KeepAlive |
-| `com.cloudflared.botnote` | `cloudflared tunnel --config ~/.cloudflared/config.yml run botnote` | RunAtLoad + KeepAlive |
-| `com.botnote.backup` | `/Users/jianhua/botnote-backups/backup.sh` | daily 03:00 |
-| `com.botnote.logrotate` | `~/.cloudflared/rotate-logs.sh` | daily 03:05 |
-
-### Daemon config (set as env in `com.botnote.daemon.plist`)
-
-| Var | Value |
-|-----|-------|
-| `BOTNOTE_HOST` | `0.0.0.0` |
-| `BOTNOTE_PORT` | `4280` |
-| `BOTNOTE_REQUIRE_AUTH` | `1` |
-| `BOTNOTE_PASSWORD` | *(secret — in plist)* |
-| `BOTNOTE_TRUST_PROXY` | unset = `loopback` (cloudflared connects from 127.0.0.1) |
-| `BOTNOTE_TRUST_LOCALHOST` | unset = `1` (local CLI needs no token) |
-| `BOTNOTE_PUBLIC_URL` | `https://botnote.net` (adds the public origin to the CORS allowlist; loopback is always allowed) |
-| `DATABASE_URL` | `postgres://botnote:***@127.0.0.1:55434/botnote` *(password in plist)* |
-| `NODE_ENV` | `production` |
-| `WorkingDirectory` | `/Users/jianhua/botnote` |
-
-Node binary: `/opt/homebrew/bin/node` (Homebrew symlink, so `brew upgrade node`
-keeps it valid). If `launchctl list` shows exit code `78` for the daemon, the
-node path in `ProgramArguments` no longer exists — fix it, then reload the plist
-(see Operations).
-Daemon logs: `~/Library/Logs/botnote-daemon.log` (+ `.err.log`).
-Tunnel logs: `~/.cloudflared/stderr.log`.
-
-## Two checkouts: production and dev
-
-`/Users/jianhua/botnote` is what launchd runs. It must always sit on a released
-tag with a clean tree, because `pnpm build` there is the deploy. Development
-happens in a separate git worktree so half-written code never ends up in the
-directory the daemon serves from:
-
-```bash
-git -C /Users/jianhua/botnote worktree add ../botnote-dev -b <branch> main
-cd /Users/jianhua/botnote-dev && pnpm install && pnpm --dir web install
-```
-
-Cycle for every change: branch in `botnote-dev` → PR → CI green → merge →
-`pnpm version patch` + `git push --follow-tags` (see docs/releasing.md) →
-deploy the tag with the script below. This instance is the only test
-environment, so keep changes small and ship them the day they merge.
+The apex `botnote.net` no longer serves the app.
 
 ## Deploy a new version
 
-```bash
-scripts/deploy.sh --status      # live version, checked-out ref, pending migrations
-scripts/deploy.sh v0.1.52       # deploy a tag
-scripts/deploy.sh --rollback    # redeploy the tag that was live before
-```
-
-`scripts/deploy.sh <tag>` works on `/Users/jianhua/botnote` and:
-
-1. refuses if the tree has local modifications or the tag's `package.json`
-   version does not match the tag;
-2. lists migration files in the tag that are not yet in `_migrations`, and if
-   there are any takes a `pg_dump` into `~/botnote-backups/recovery/` first;
-3. checks out the tag (detached), runs `pnpm install --frozen-lockfile` only
-   when a lockfile changed, runs `pnpm build`;
-4. if the global `botnote` CLI (`$(npm root -g)/botnote`) is a link into this
-   checkout, points it at `packages/cli/` (or at the root for tags before the
-   v0.2.17 package split), so the `botnote` command on this Mac always runs the
-   deployed version;
-5. `launchctl kickstart -k` the daemon and waits until `/health` reports the
-   new version (40 s budget), then appends a line to `~/.botnote/deploy-history`.
-
-`--rollback` redeploys the previous tag from that history. Schema is not
-rolled back: migrations are expand-only (new columns with defaults, new
-indexes, `IF NOT EXISTS`), so the previous release keeps working on the newer
-schema. That is the rule that makes rollback safe; do not write a migration
-that breaks it.
-
-`pnpm build` = `pnpm clean && pnpm --dir web build && pnpm build:server && pnpm build:cli`.
-The web build runs `tsc -b`, so it fails on type errors anywhere in `web/`.
-
-The production checkout serves the daemon from the repo root
-(`dist/cli.js`); the `botnote` CLI on this Mac runs from
-`packages/cli/dist/bin.js` through the global link above. Set it up once with
-`npm link` inside `/Users/jianhua/botnote/packages/cli` if it is missing.
-
-The Cloudflare tunnel does **not** need restarting for a code deploy; it only
-proxies to port 4280.
-
-## Rehearse a migration before deploying it
-
-Any release that adds a file under `src/db/migrations/` gets rehearsed on a
-copy of production first. From the dev worktree:
+There is no manual deploy step. A release is the deploy:
 
 ```bash
-scripts/verify-migration.sh            # dump prod → restore into botnote_staging → migrate → diff
-scripts/verify-migration.sh --serve    # also boot dist/cli.js on :4281 against staging and hit /health
-scripts/verify-migration.sh ~/botnote-backups/daily/botnote-2026-10-13.sql.gz   # from an existing dump
+pnpm version patch -m "Release %s"
+git push --follow-tags
 ```
 
-The script snapshots `scripts/invariants.sql` (row counts per table, counts
-per kind/status, max KEY-SEQ per project, duplicate sequence ids, edges per
-kind, recurrence totals, body bytes) before and after running the migrations
-of the current checkout, and fails on any difference. A data-repair migration
-that is supposed to change a metric declares it:
+Pushing the `v*` tag runs two workflows:
+
+- `publish-npm.yml` publishes `botnote` and `botnote-server` to npm.
+- `publish-image.yml` builds and pushes the image to GHCR, then calls the
+  Coolify webhook stored in the `DEPLOY_WEBHOOK_URL` and
+  `DEPLOY_WEBHOOK_TOKEN` repository secrets. Coolify pulls the new image and
+  restarts the stack.
+
+Cycle for every change: branch in the dev checkout → PR → CI green → merge →
+release tag → CI deploys. This instance is the only test environment, so keep
+changes small and ship them the day they merge.
+
+Each deploy restarts the whole stack, Postgres included, so the instance is
+unavailable for about a minute.
+
+### Check that a deploy landed
 
 ```bash
-ALLOW_CHANGED="entities_self_parent edges_self" scripts/verify-migration.sh
+gh run list --workflow=publish-image.yml --limit 3
+curl -fsS https://mert.botnote.net/health      # "version" must match the tag
 ```
 
-It only ever passes the staging URL to the migration runner; the production
-database is read with `pg_dump` and nothing else. The staging daemon inherits
-the embedding settings stored in the database copy, so keep that smoke test
-read-only.
+The image build takes several minutes, and `/health` does not answer while the
+stack restarts. An empty reply right after the workflow finishes is the
+restart, not a failed deploy.
 
-## Operations
+### Redeploy without a release
 
 ```bash
-# Status
-launchctl list | grep -iE 'botnote|cloudflared'
-
-# Restart daemon / tunnel
-launchctl kickstart -k gui/$(id -u)/com.botnote.daemon
-launchctl kickstart -k gui/$(id -u)/com.cloudflared.botnote
-
-# Stop / start the daemon
-launchctl bootout   gui/$(id -u)/com.botnote.daemon
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.botnote.daemon.plist
-
-# Tail logs
-tail -f ~/Library/Logs/botnote-daemon.log
-tail -f ~/.cloudflared/stderr.log
-
-# Reload after editing a plist
-launchctl bootout   gui/$(id -u)/com.botnote.daemon
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.botnote.daemon.plist
+gh workflow run publish-image.yml -f deploy=true
 ```
 
-## Database & backups
+This calls the same webhook, so the host pulls whatever tag it tracks. A run
+from a branch publishes only a `sha-` image tag and never moves `latest` or a
+released version.
 
-- Postgres listens on `127.0.0.1:55434`, database `botnote`.
+### Roll back
+
+Set `BOTNOTE_VERSION` on the Coolify resource to the previous version and
+redeploy. Schema is not rolled back: migrations are expand-only (new columns
+with defaults, new indexes, `IF NOT EXISTS`), so the previous release keeps
+working on the newer schema. That is the rule that makes rollback safe; do not
+write a migration that breaks it.
+
+The webhook URL has to make the host pull the image, not only restart it. See
+"Redeploying from CI" in [`self-hosting.md`](self-hosting.md) for the Coolify
+endpoint that does.
+
+## Database and backups
+
+- The database is the only state. It lives in the Compose stack's Postgres
+  volume on the VPS.
 - Schema is applied by the migration runner on every daemon start
-  (`src/db/migrate.ts`, tracked in the `_migrations` table). Manual run:
-  `pnpm db:migrate`.
-- Nightly dump via `com.botnote.backup` → `/Users/jianhua/botnote-backups/`
-  (logs: `launchd.out` / `launchd.err` there).
+  (`src/db/migrate.ts`, tracked in the `_migrations` table).
+- Backup and restore use `scripts/backup.sh` and `scripts/restore.sh`, as
+  described in "Backup and restore" in [`self-hosting.md`](self-hosting.md).
+
+## Checkouts on the maintainer's machines
+
+- `/Users/jianhua/botnote-dev` is the development checkout. All branches and
+  PRs start here.
+- `/Users/jianhua/botnote` is no longer a production checkout. It is only the
+  marketplace source for the Claude Code plugin, so keep it on a release tag
+  with a clean tree.
+
+## Legacy Mac instance (rollback copy)
+
+The previous production ran on a Mac: a launchd agent `com.botnote.daemon`
+serving `dist/cli.js` on port 4280 from `/Users/jianhua/botnote`, a Postgres
+container on `127.0.0.1:55434`, and a Cloudflare Tunnel in front.
+
+- The daemon and its nightly backup job are stopped and disabled.
+- The tunnel no longer has an ingress rule for `botnote.net`.
+- The old database and the final pre-cutover dump in `~/botnote-backups/` are
+  kept as the rollback copy.
+
+Two scripts still target that instance and do nothing for the VPS:
+
+- `scripts/deploy.sh` checks out a tag in the Mac checkout and restarts the
+  launchd daemon. Do not use it to ship a release.
+- `scripts/verify-migration.sh` rehearses migrations against a dump of the
+  Mac's Postgres container. Until it is pointed at a dump from the VPS, it
+  tests the rollback copy, not current production data.
