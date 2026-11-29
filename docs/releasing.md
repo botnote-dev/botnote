@@ -136,6 +136,7 @@ won't disturb unrelated WIP in `main`'s working tree.
 
 ## Live site vs npm
 
-Publishing to npm is **separate** from the running site at
-<https://botnote.net>. A version-only bump needs no redeploy. To ship code
-changes to the live daemon, follow `docs/deployment.md` (build + restart).
+Publishing to npm does not update the running instance by itself. The same
+`v*` tag also runs the `Publish image` workflow, which pushes the Docker image
+and redeploys the production instance. See `docs/deployment.md` for how to
+check that a deploy landed.
