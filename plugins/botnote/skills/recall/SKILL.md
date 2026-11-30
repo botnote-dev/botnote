@@ -1,6 +1,6 @@
 ---
 name: recall
-description: Search botnote for stored notes and tasks. Use when the user says "find", "search", "recall", "do you remember", or asks what was stored about a topic.
+description: Search botnote for stored memories and tasks. Use when the user says "find", "search", "recall", "do you remember", or asks what was stored about a topic.
 ---
 
 When the user asks to recall something:
@@ -9,7 +9,7 @@ When the user asks to recall something:
 
 2. Call `mcp__botnote__search` with:
    - `query`: the cleaned search string.
-   - `kind`: `"task"` if they asked for tasks/todos; `"note"` if they asked for notes/memory. Otherwise omit it.
+   - `kind`: `"task"` if they asked for tasks/todos; `"note"` if they asked for memories or notes (memories are stored with kind `note`). Otherwise omit it.
    - `projectId`: include only if they specified a project.
    - `limit`: 10 by default; use 20 if they ask for all or more.
 

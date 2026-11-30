@@ -303,7 +303,7 @@ Worklog vs memory — ask "is this a record of what happened, or a conclusion ab
 - Record → worklog (add_worklog on the task): what was done, what's next, blockers. Task-level, chronological. The opening brief shows the latest entry per in_progress task, so write one when pausing or finishing work.
 - Conclusion → memory (remember): a rule, decision and its reason, user preference, gotcha, or convention you would apply again. Project-level or wider. Write it the moment you draw it, not only at the end. If it came out of a task, pass that task as parentId (its source); the memory still stands on its own.
 - Worklog stays searchable, so "how was X done before?" is answered from it. When the same lesson keeps coming up there, distill it into a memory.
-- When a memory becomes outdated, remember the new fact with supersedes=<old note id> instead of leaving both. If remember reports similar notes, supersede or update instead of duplicating.
+- When a memory becomes outdated, remember the new fact with supersedes=<old memory id> instead of leaving both. If remember reports similar memories, supersede or update instead of duplicating.
 
 Product feedback:
 - When botnote ITSELF gets in your way — a tool misbehaves, a capability is missing, a workflow is awkward — file it with submit_feedback (category: bug/feature/friction/idea). Do not create tasks in the user's projects for botnote product issues, and check list_feedback first to avoid duplicates.
@@ -847,7 +847,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
   server.registerTool(
     "remember",
     {
-      title: "Remember (Create Note)",
+      title: "Remember (Store Memory)",
       description:
         "Store a memory: a conclusion you would apply again — a rule, a decision and its reason, a user preference, a gotcha, a convention. Project-level or wider. A record of what happened on a task (done / next / blocked) goes to `add_worklog` instead.\n" +
         "\n" +
@@ -859,7 +859,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         "- `pinned=true`: ONLY for must-read context (deploy steps, hidden gotchas, conventions). Pinned memories appear in every opening_brief.\n" +
         "- `supersedes`: the id of an outdated memory this one replaces. The old one is downweighted in search but stays readable.\n" +
         "\n" +
-        "If the result lists similar existing notes, supersede or update one of them instead of keeping duplicates.",
+        "If the result lists similar existing memories, supersede or update one of them instead of keeping duplicates.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -874,7 +874,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         parentId: EntityRef.optional().describe("Source task this memory came out of. Accepts UUID, UUID prefix, or KEY-SEQ such as BOT-55."),
         actorKind: z.enum(ACTOR_KINDS).default("agent"),
         pinned: z.boolean().default(false).describe("Pin to project opening brief (must-read context)."),
-        supersedes: EntityRef.optional().describe("Existing note this one replaces. Accepts UUID, UUID prefix, or KEY-SEQ such as BOT-55. The old note is downweighted in search."),
+        supersedes: EntityRef.optional().describe("Existing memory this one replaces. Accepts UUID, UUID prefix, or KEY-SEQ such as BOT-55. The old memory is downweighted in search."),
         idempotencyKey: z.string().min(1).max(200).optional()
       }
     },
@@ -907,8 +907,8 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
             similar.map(async (s) => `- ${await summarize(s)} (id: ${s.id})`)
           );
           text +=
-            `\n\nsimilar existing notes (possible duplicates):\n${lines.join("\n")}\n` +
-            `If one covers the same fact, run link(fromId=${entity.id}, toId=<old id>, kind='supersedes') or update the existing note instead of keeping both.`;
+            `\n\nsimilar existing memories (possible duplicates):\n${lines.join("\n")}\n` +
+            `If one covers the same fact, run link(fromId=${entity.id}, toId=<old id>, kind='supersedes') or update the existing memory instead of keeping both.`;
         }
         return { content: [{ type: "text", text }] };
       } catch (err: unknown) {
