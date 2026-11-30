@@ -1686,7 +1686,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Server Context",
       description:
-        "Return the current server time, workspace timezone, botnote version, and project list. Call this tool first to resolve relative dates ('tomorrow', 'next Monday') and to pick the correct project UUID before creating tasks.",
+        "Return the current server time, workspace timezone, botnote version, the member and token this session acts as, and project list. Call this tool first to resolve relative dates ('tomorrow', 'next Monday') and to pick the correct project UUID before creating tasks.",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -1704,6 +1704,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         `now: ${ctx.now}`,
         `timezone: ${ctx.timezone}`,
         `version: ${ctx.version}`,
+        ...(ctx.identityLine ? [`acting as: ${ctx.identityLine}`] : []),
         ...(ctx.contentLanguageRule ? [`content language: ${ctx.contentLanguageRule}`] : []),
         `projects:`,
         ...projectLines

@@ -554,6 +554,40 @@ describe("tokens", () => {
     expect(JSON.stringify(brief)).toContain("by Ben (agent): Oiled the hinge");
   });
 
+  it("tell a session who it acts as", async () => {
+    const agent: Who = { bearer: ids.benToken };
+
+    const who = await ok(call("GET", "/v1/auth/whoami", agent));
+    expect(who.via).toBe("bearer");
+    expect(who.user).toMatchObject({ id: benId, name: "Ben", role: "member" });
+    expect(who.identity).toEqual({
+      user: { id: benId, name: "Ben", role: "member" },
+      token: { name: "Ben laptop", prefix: ids.benToken!.slice(0, 11) }
+    });
+    expect(JSON.stringify(who)).not.toContain(ids.benToken);
+
+    const signedIn = await ok(call("GET", "/v1/auth/whoami", ben));
+    expect(signedIn.via).toBe("cookie");
+    expect(signedIn.user).toMatchObject({ id: benId, name: "Ben" });
+    expect(signedIn.identity).toEqual({ user: { id: benId, name: "Ben", role: "member" }, token: null });
+
+    const context = await ok(call("GET", "/v1/context", agent));
+    expect(context.identityLine).toBe("Ben (member) · token: Ben laptop");
+    expect(context.identity).toEqual({
+      user: { id: benId, name: "Ben", role: "member" },
+      token: { name: "Ben laptop", prefix: ids.benToken!.slice(0, 11) }
+    });
+    expect((await ok(call("GET", "/v1/context", ben))).identityLine).toBe("Ben (member)");
+
+    const brief = await ok(call("POST", "/v1/opening-brief", agent, {}));
+    expect(brief.markdown).toContain("_Acting as: Ben (member) · token: Ben laptop_");
+    const projectBrief = await ok(call("POST", `/v1/projects/${ids.shared}/opening-brief`, agent, {}));
+    expect(projectBrief.markdown).toContain("_Acting as: Ben (member) · token: Ben laptop_");
+    const annBrief = await ok(call("POST", "/v1/opening-brief", ann, {}));
+    expect(annBrief.markdown).toMatch(/_Acting as: ann \(owner\)_/i);
+    expect(annBrief.markdown).not.toContain("token:");
+  });
+
   it("stop working when their person is removed, and that person's projects pass to the owner", async () => {
     expect((await call("DELETE", `/v1/members/${benId}`, ben)).statusCode).toBe(403);
     expect((await call("DELETE", `/v1/members/${benId}`, ann)).statusCode).toBe(204);

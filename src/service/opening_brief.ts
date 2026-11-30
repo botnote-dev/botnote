@@ -3,6 +3,7 @@ import type { Database } from "../db/client.js";
 import { entities, type Entity, type Project } from "../db/schema.js";
 import { blockersFor, type Blocker } from "./blockers.js";
 import { briefOkr, type BriefOkr } from "./okr.js";
+import { callerIdentity, formatIdentity, type CallerIdentity } from "./identity.js";
 import { getProject } from "./projects.js";
 import { entityInScope, type Scope } from "./scope.js";
 import { readSessionSnapshot } from "./session_snapshot.js";
@@ -36,6 +37,8 @@ export interface OpeningBrief {
   timezone: string;
   /** Language code agents write content in, or null when the instance has none. */
   contentLanguage: string | null;
+  /** Who the session acts as. Null when the request has no person and no token. */
+  identity: CallerIdentity | null;
 }
 
 function formatSnapshot(snap: NonNullable<ReturnType<typeof readSessionSnapshot>>): string {
@@ -55,7 +58,8 @@ function formatSnapshot(snap: NonNullable<ReturnType<typeof readSessionSnapshot>
 export async function openingBrief(
   scope: Scope,
   db: Database["db"],
-  input: OpeningBriefInput
+  input: OpeningBriefInput,
+  caller: { tokenId?: string | null } = {}
 ): Promise<OpeningBrief> {
   const project = input.projectId ? await getProject(scope, db, input.projectId) : null;
 
@@ -145,6 +149,7 @@ export async function openingBrief(
   }
 
   const okr = await briefOkr(scope, db, input.projectId ?? null);
+  const identity = await callerIdentity(scope, db, caller.tokenId);
 
   const actorLabels: Record<string, string> = {};
   const people = await userNames(
@@ -172,7 +177,8 @@ export async function openingBrief(
     actorLabels,
     generatedAt: new Date(),
     timezone: settings.timezone,
-    contentLanguage: settings.contentLanguage
+    contentLanguage: settings.contentLanguage,
+    identity
   };
 }
 
@@ -251,6 +257,8 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
   lines.push("");
   // One-line temporal context so agents can resolve relative dates immediately.
   lines.push(`_Server time: ${brief.generatedAt.toISOString()} · timezone: ${brief.timezone}_`);
+  const identityLine = formatIdentity(brief.identity ?? null);
+  if (identityLine) lines.push(`_Acting as: ${identityLine}_`);
   lines.push("");
   const languageRule = contentLanguageRule(brief.contentLanguage);
   if (languageRule) {

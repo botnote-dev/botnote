@@ -111,7 +111,7 @@ function usage(): string {
 Usage:
   botnote login                            Save a token to ~/.config/botnote/config.json
   botnote logout                           Wipe the saved token
-  botnote whoami                           Show config status
+  botnote whoami                           Show the server, token, and member in use
 
   botnote serve                            Run the daemon (botnote-server on PATH, else npx botnote-server)
   botnote mcp                              Run the MCP stdio server (for plugin/agent integration)
@@ -201,10 +201,52 @@ function cmdLogout(): void {
   }
 }
 
-function cmdWhoami(): void {
+interface WhoamiResponse {
+  via?: string;
+  user?: { name: string; role: string } | null;
+  /** Who the request acts as. Absent on older servers. */
+  identity?: {
+    user: { name: string; role: string } | null;
+    token: { name: string; prefix: string } | null;
+  } | null;
+}
+
+async function cmdWhoami(): Promise<void> {
   const cfg = readConfig();
   console.log(`baseUrl: ${cfg.baseUrl}`);
-  console.log(`token:   ${cfg.token ? `${cfg.token.slice(0, 11)}…` : "(none)"}`);
+  let who: WhoamiResponse | null = null;
+  let problem = "";
+  try {
+    const res = await fetch(`${cfg.baseUrl}/v1/auth/whoami`, {
+      headers: cfg.token ? { authorization: `Bearer ${cfg.token}` } : {},
+      signal: AbortSignal.timeout(5000)
+    });
+    if (res.status === 401) problem = "the server rejected this token; run `botnote login`";
+    else if (!res.ok) problem = `the server answered ${res.status}`;
+    else who = (await res.json()) as WhoamiResponse;
+  } catch {
+    problem = "the server is unreachable";
+  }
+
+  const reportsIdentity = who?.identity !== undefined;
+  const token = who?.identity?.token ?? null;
+  const member = who?.identity?.user ?? who?.user ?? null;
+  const unrecognized = Boolean(cfg.token) && reportsIdentity && !token;
+
+  let tokenNote = "";
+  if (token) tokenNote = ` (${token.name})`;
+  else if (unrecognized) tokenNote = " (not recognized by the server)";
+  console.log(`token:   ${cfg.token ? `${cfg.token.slice(0, 11)}…${tokenNote}` : "(none)"}`);
+
+  let memberLine: string;
+  if (!who) memberLine = `(unknown: ${problem})`;
+  else if (member) {
+    const trusted = who.via === "trusted_origin" ? ", through a trusted connection without a token" : "";
+    memberLine = `${member.name} (${member.role}${trusted})`;
+  } else if (token) memberLine = "(this token is not linked to a member)";
+  else if (reportsIdentity) memberLine = "(none; the server has no accounts)";
+  else memberLine = "(unknown; this server is too old to say)";
+  console.log(`member:  ${memberLine}`);
   console.log(`config:  ${configPath()}`);
 }
 
