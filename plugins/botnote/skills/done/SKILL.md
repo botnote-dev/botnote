@@ -1,6 +1,6 @@
 ---
 name: done
-description: Mark a botnote task as done and optionally capture closing notes. Use when the user says "done", "finished", "completed", or signals a piece of work is finished.
+description: Mark a botnote task as done, write a closing worklog entry, and store any conclusion as a memory. Use when the user says "done", "finished", "completed", or signals a piece of work is finished.
 ---
 
 When the user signals something is finished:

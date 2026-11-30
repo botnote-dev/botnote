@@ -21,4 +21,4 @@ Remembered <ref>: <displayTitle>
 
 `<ref>` is the KEY-SEQ (or short id) the tool returned.
 
-Do not call `mcp__botnote__remember` multiple times for one piece of content. If the user dictates several distinct items in one message, ask whether they want one combined note or one note per item.
+Do not call `mcp__botnote__remember` multiple times for one piece of content. If the user dictates several distinct items in one message, ask whether they want one combined memory or one memory per item.

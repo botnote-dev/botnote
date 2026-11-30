@@ -26,6 +26,7 @@ import {
   write
 } from "../service/entities.js";
 import { attachHierarchy } from "../service/hierarchy.js";
+import { callerIdentity, formatIdentity } from "../service/identity.js";
 import { formatOpeningBrief, openingBrief } from "../service/opening_brief.js";
 import {
   createProject,
@@ -385,12 +386,15 @@ export async function registerRoutes(
       }
     },
     async (req) => {
-      const [settings, projects] = await Promise.all([
+      const [settings, projects, identity] = await Promise.all([
         getWorkspaceSettings(req.scope, ctx.db),
-        listProjects(req.scope, ctx.db, { includeArchived: false })
+        listProjects(req.scope, ctx.db, { includeArchived: false }),
+        callerIdentity(req.scope, ctx.db, req.actorTokenId)
       ]);
       return {
         now: new Date().toISOString(),
+        identity,
+        identityLine: formatIdentity(identity),
         timezone: settings.timezone,
         contentLanguage: settings.contentLanguage,
         contentLanguageRule: contentLanguageRule(settings.contentLanguage),
@@ -494,7 +498,7 @@ export async function registerRoutes(
       const { id } = IdParams.parse(req.params);
       const bodyOpts = OpeningBriefBody.parse(req.body);
       const input = OpeningBriefInput.parse({ projectId: id, recentLimit: bodyOpts?.recentLimit });
-      const brief = await openingBrief(req.scope, ctx.db, input);
+      const brief = await openingBrief(req.scope, ctx.db, input, { tokenId: req.actorTokenId });
       return {
         ...brief,
         pinnedNotes: serializeEntities(brief.pinnedNotes),
@@ -523,7 +527,7 @@ export async function registerRoutes(
     },
     async (req) => {
       const input = OpeningBriefInput.parse(req.body ?? {});
-      const brief = await openingBrief(req.scope, ctx.db, input);
+      const brief = await openingBrief(req.scope, ctx.db, input, { tokenId: req.actorTokenId });
       return {
         ...brief,
         pinnedNotes: serializeEntities(brief.pinnedNotes),
@@ -1498,7 +1502,8 @@ export async function registerRoutes(
       // If the request reached this handler, the auth gate already passed —
       // via cookie, bearer, trusted loopback, or because auth is disabled.
       const hasCookie = !!req.cookies?.botnote_session;
-      const hasBearer = !!req.headers.authorization;
+      // A bearer header the gate did not accept is not how the caller got in.
+      const hasBearer = !!req.actorTokenId;
       const via = hasCookie
         ? "cookie"
         : hasBearer
@@ -1506,8 +1511,15 @@ export async function registerRoutes(
           : ctx.auth.required || ctx.accounts.hasUsers
             ? "trusted_origin"
             : "auth_disabled";
-      const user = req.userId ? await getAccount(req.scope, ctx.db, req.userId) : null;
-      return { authenticated: true, via, origin: requestOrigin(req, ctx.auth), user };
+      // `user` is the person who presented a credential: the web UI reads a
+      // null there as "not signed in". `identity` is who the request acts as,
+      // which on a trusted connection without a credential is the owner.
+      const userId = req.userId ?? (req.actorTokenId ? req.scope.userId : null);
+      const [user, identity] = await Promise.all([
+        userId ? getAccount(req.scope, ctx.db, userId) : null,
+        callerIdentity(req.scope, ctx.db, req.actorTokenId)
+      ]);
+      return { authenticated: true, via, origin: requestOrigin(req, ctx.auth), user, identity };
     }
   );
 

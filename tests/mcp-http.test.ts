@@ -5,6 +5,8 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
+import { DEFAULT_SCOPE } from "../src/service/scope.js";
+import { createToken } from "../src/service/tokens.js";
 import { createTestDb } from "./test_db.js";
 
 const { db, pool } = createTestDb();
@@ -84,6 +86,31 @@ describe("MCP over Streamable HTTP served by the daemon", () => {
 
     const viaRest = await server.inject({ method: "GET", url: "/v1/projects/by-key/HTTP/entities/by-seq/1" });
     expect(viaRest.json()).toMatchObject({ title: "Ship remote MCP", status: "done" });
+  });
+
+  it("tells a session which token it acts as, using the caller's own credential", async () => {
+    const anonymous = textOf(await client.callTool({ name: "context", arguments: {} }));
+    expect(anonymous).not.toContain("acting as:");
+
+    const { plaintext } = await createToken(DEFAULT_SCOPE, db, { name: "http-mcp-agent" });
+    const addr = server.server.address() as { port: number };
+    const withToken = new Client({ name: "botnote-http-token-test", version: "0.0.1" });
+    await withToken.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${addr.port}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${plaintext}` } }
+      })
+    );
+    try {
+      const line = "token: http-mcp-agent (not linked to a member)";
+      expect(textOf(await withToken.callTool({ name: "context", arguments: {} }))).toContain(
+        `acting as: ${line}`
+      );
+      expect(textOf(await withToken.callTool({ name: "opening_brief", arguments: {} }))).toContain(
+        `_Acting as: ${line}_`
+      );
+    } finally {
+      await withToken.close();
+    }
   });
 
   it("serves the opening brief resource", async () => {

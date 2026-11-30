@@ -278,7 +278,7 @@ describe("botnote MCP", () => {
       arguments: { projectId, title: "CI cache key uses pnpm lockfile hash", body: "Captured again in another session" }
     });
     const dupText = (dupResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(dupText).toMatch(/similar existing notes/);
+    expect(dupText).toMatch(/similar existing memories/);
     expect(dupText).toContain(firstId!);
 
     // Superseding skips the dedup hint and records the replacement.
@@ -293,7 +293,7 @@ describe("botnote MCP", () => {
     });
     const supText = (supResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(supText).toContain(`supersedes: ${firstId}`);
-    expect(supText).not.toMatch(/similar existing notes/);
+    expect(supText).not.toMatch(/similar existing memories/);
   });
 
   it("archives and restores projects via MCP", async () => {

@@ -200,6 +200,52 @@ describe("auth gate on /v1 (enforcing, loopback trusted)", () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ authenticated: true, via: "bearer" });
     }
+  });
+
+  it("names a token that has no person behind it", async () => {
+    const who = await server.inject({
+      method: "GET",
+      url: "/v1/auth/whoami",
+      remoteAddress: LAN_PEER,
+      headers: { authorization: `Bearer ${bearer}` }
+    });
+    expect(who.json().user).toBeNull();
+    expect(who.json().identity).toEqual({
+      user: null,
+      token: { name: "auth-test", prefix: bearer.slice(0, 11) }
+    });
+
+    const unknown = await server.inject({
+      method: "GET",
+      url: "/v1/auth/whoami",
+      remoteAddress: "127.0.0.1",
+      headers: { authorization: "Bearer bn_not_a_real_token" }
+    });
+    expect(unknown.json()).toMatchObject({ via: "trusted_origin", user: null, identity: null });
+
+    const context = await server.inject({
+      method: "GET",
+      url: "/v1/context",
+      remoteAddress: LAN_PEER,
+      headers: { authorization: `Bearer ${bearer}` }
+    });
+    expect(context.json().identityLine).toBe("token: auth-test (not linked to a member)");
+
+    const brief = await server.inject({
+      method: "POST",
+      url: "/v1/opening-brief",
+      remoteAddress: LAN_PEER,
+      headers: { authorization: `Bearer ${bearer}` },
+      payload: {}
+    });
+    expect(brief.json().markdown).toContain("_Acting as: token: auth-test (not linked to a member)_");
+
+    const anonymous = await server.inject({ method: "POST", url: "/v1/opening-brief", remoteAddress: "127.0.0.1", payload: {} });
+    expect(anonymous.json().identity).toBeNull();
+    expect(anonymous.json().markdown).not.toContain("Acting as");
+  });
+
+  it("rejects a bearer token it does not know", async () => {
     const bad = await server.inject({
       method: "GET",
       url: "/v1/projects",

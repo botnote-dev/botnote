@@ -261,7 +261,7 @@ Project status values are `planned`, `active`, `watching`, `paused`, and
 | `POST` | `/v1/import` | Load a JSON Lines dump (`content-type: application/x-ndjson`); returns an import report |
 | `POST` | `/v1/auth/login` | Master-password login; sets httpOnly session cookie |
 | `POST` | `/v1/auth/logout` | Clear session cookie and revoke the session |
-| `GET` | `/v1/auth/whoami` | Confirm auth state and how the caller authenticated |
+| `GET` | `/v1/auth/whoami` | Confirm auth state, how the caller authenticated, and which member and token the request acts as |
 | `GET` | `/health` | Health check |
 
 Schemas: see `/docs` (Swagger UI) or `/docs/json` (OpenAPI 3).

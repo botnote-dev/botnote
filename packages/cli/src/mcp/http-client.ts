@@ -593,5 +593,8 @@ export interface ContextDTO {
   contentLanguage?: string | null;
   contentLanguageRule?: string | null;
   version: string;
+  /** Who the session acts as, ready to print. Absent on older servers, null
+   *  when the request has no person and no token. */
+  identityLine?: string | null;
   projects: Array<{ key: string; name: string; status: string }>;
 }
