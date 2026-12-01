@@ -96,8 +96,26 @@ endpoint that does.
   volume on the VPS.
 - Schema is applied by the migration runner on every daemon start
   (`src/db/migrate.ts`, tracked in the `_migrations` table).
-- Backup and restore use `scripts/backup.sh` and `scripts/restore.sh`, as
-  described in "Backup and restore" in [`self-hosting.md`](self-hosting.md).
+- Coolify backs the database up every day at 03:00 UTC: a database backup
+  schedule on the service's **Backups** page dumps the `postgres` container
+  and uploads the dump to the S3 storage configured in Coolify (Cloudflare
+  R2). It keeps 2 dumps on the VPS and 14 in R2.
+- The dumps are `pg_dump` custom-format archives (`.dmp`), so they restore
+  with `pg_restore`, not with `scripts/restore.sh`:
+
+```bash
+createdb botnote_restore
+pg_restore --no-owner --no-privileges -d botnote_restore pg-dump-botnote-<id>.dmp
+```
+
+- The target needs Postgres 17 with the `vector` extension available. Verified
+  on 2026-12-01 by restoring a downloaded dump into an empty local database and
+  comparing row counts.
+- To check that backups are running, open the service's **Backups** page and
+  look at the latest execution. No alert is configured for a missed backup.
+- `scripts/backup.sh` and `scripts/restore.sh`, described in "Backup and
+  restore" in [`self-hosting.md`](self-hosting.md), are the path for
+  self-hosters without Coolify. Production does not use them.
 
 ## Checkouts on the maintainer's machines
 
