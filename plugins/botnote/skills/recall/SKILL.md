@@ -15,7 +15,7 @@ When the user asks to recall something:
 
 3. Render the top hits as a numbered markdown list. For each hit include:
    - score
-   - `kind/id` using the first 8 characters of the UUID
+   - the reference exactly as the tool printed it: KEY-SEQ such as `BOT-55`, otherwise the `kind/xxxxxxxx` label
    - title
    - one-line body excerpt
 
