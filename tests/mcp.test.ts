@@ -244,6 +244,10 @@ describe("botnote MCP", () => {
     const listText = (listResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(listText).toContain("[friction · opening_brief]");
     expect(listText).toContain("opening_brief output is too long");
+    const feedbackRef = listText.match(/^- (\w+\/[0-9a-f]{8}) \[friction/m)?.[1];
+    expect(feedbackRef).toBeTruthy();
+    const byRef = await client.callTool({ name: "get_entity", arguments: { id: feedbackRef! } });
+    expect((byRef.content as Array<{ text: string }>)[0]?.text).toContain("opening_brief output is too long");
 
     const otherCategoryResp = await client.callTool({
       name: "list_feedback",
@@ -279,7 +283,9 @@ describe("botnote MCP", () => {
     });
     const dupText = (dupResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(dupText).toMatch(/similar existing memories/);
-    expect(dupText).toContain(firstId!);
+    expect(dupText).toContain("- MEM-1 · CI cache key uses pnpm lockfile hash");
+    expect(dupText).toContain("link(fromId=MEM-2, toId=<its reference>, kind='supersedes')");
+    expect(dupText).not.toContain(firstId!);
 
     // Superseding skips the dedup hint and records the replacement.
     const supResp = await client.callTool({
@@ -292,7 +298,7 @@ describe("botnote MCP", () => {
       }
     });
     const supText = (supResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(supText).toContain(`supersedes: ${firstId}`);
+    expect(supText).toContain("supersedes: MEM-1");
     expect(supText).not.toMatch(/similar existing memories/);
   });
 
@@ -1113,6 +1119,56 @@ describe("botnote MCP", () => {
     expect((untouched.content as Array<{ text: string }>)[0]?.text).not.toContain("moved");
   });
 
+  it("accepts a project key wherever a tool takes a project", async () => {
+    const text = (resp: unknown) => ((resp as { content: Array<{ text: string }> }).content[0]?.text ?? "");
+    await client.callTool({ name: "create_project", arguments: { key: "PKSRC", name: "Key source" } });
+    await client.callTool({ name: "create_project", arguments: { key: "PKDST", name: "Key target" } });
+
+    const created = await client.callTool({
+      name: "create_task",
+      arguments: { projectId: "pksrc", title: "Keyed task", tags: ["keyed-tag"] }
+    });
+    expect(text(created)).toContain("PKSRC-1 · Keyed task");
+    const remembered = await client.callTool({
+      name: "remember",
+      arguments: { projectId: "PKSRC", body: "Project keys are accepted in place of UUIDs" }
+    });
+    expect(text(remembered)).toContain("remembered PKSRC-2");
+
+    const search = await client.callTool({ name: "search", arguments: { query: "Keyed task", projectId: "PKSRC" } });
+    expect(text(search)).toContain("PKSRC-1 · Keyed task");
+    const tasks = await client.callTool({ name: "list_tasks", arguments: { projectIds: ["PKSRC", "PKDST"] } });
+    expect(text(tasks)).toContain("PKSRC-1 · Keyed task");
+    const recent = await client.callTool({ name: "recent", arguments: { projectId: "PKSRC" } });
+    expect(text(recent)).toContain("PKSRC-1");
+    const tags = await client.callTool({ name: "list_tags", arguments: { projectId: "PKSRC" } });
+    expect(text(tags)).toBe("keyed-tag (1)");
+    const brief = await client.callTool({ name: "opening_brief", arguments: { projectId: "PKSRC" } });
+    expect(text(brief)).toContain("Keyed task");
+    const project = await client.callTool({ name: "get_project", arguments: { projectId: "PKSRC" } });
+    expect(JSON.parse(text(project)).key).toBe("PKSRC");
+
+    const moved = await client.callTool({ name: "update_entity", arguments: { id: "PKSRC-1", projectId: "PKDST" } });
+    expect(text(moved)).toContain("moved PKSRC-1 → PKDST-1");
+
+    const unknown = await client.callTool({ name: "create_task", arguments: { projectId: "NOPE", title: "Nowhere" } });
+    expect(unknown.isError).toBe(true);
+  });
+
+  it("resolves the kind/prefix label that tool output prints for entities without a KEY-SEQ", async () => {
+    const remembered = await client.callTool({
+      name: "remember",
+      arguments: { body: "Workspace-level memory with no project and so no KEY-SEQ" }
+    });
+    const rememberedText = (remembered.content as Array<{ text: string }>)[0]?.text ?? "";
+    const label = rememberedText.match(/remembered (note\/[0-9a-f]{8})/)?.[1];
+    expect(label).toBeTruthy();
+
+    const fetched = await client.callTool({ name: "get_entity", arguments: { id: label! } });
+    expect(fetched.isError).toBeFalsy();
+    expect((fetched.content as Array<{ text: string }>)[0]?.text).toContain("Workspace-level memory with no project");
+  });
+
   it("update_entity bodyAppend appends atomically", async () => {
     const cpResp = await client.callTool({
       name: "create_project",
@@ -1582,7 +1638,7 @@ describe("OKR over MCP and REST", () => {
     const reviews = text(
       await client.callTool({ name: "list_reviews", arguments: { quarter: "2026Q4", type: "weekly" } })
     );
-    expect(reviews).toContain("1. Finish OKR v1");
+    expect(reviews).toContain("1. Finish OKR v1 (OKRM-1)");
     expect(reviews).toContain("First review on v1.");
 
     const rest = (await (await fetch(`${baseUrl}/v1/okr?quarter=2026Q4&includeClosed=false`)).json()) as {

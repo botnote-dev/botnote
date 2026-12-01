@@ -77,16 +77,21 @@ const TargetEntityRef = EntityRef.optional().describe(
 );
 const TargetEntityAlias = EntityRef.optional().describe("Alias for `id`.");
 
+const KIND_PREFIX_RE = /^[a-z_]+\//;
+
+/** Accepts every form tool output prints: KEY-SEQ, `kind/uuid-prefix`, a bare
+ *  UUID prefix, or a full UUID. */
 async function resolveEntityRef(
   c: BotnoteHttpClient,
   ref: string
 ): Promise<string> {
-  const keySeq = parseKeySeq(ref);
+  const bare = ref.trim().replace(KIND_PREFIX_RE, "");
+  const keySeq = parseKeySeq(bare);
   if (keySeq) {
     const entity = await c.getEntityByKey(keySeq.projectKey, keySeq.sequenceId);
     return entity.id;
   }
-  return ref;
+  return bare;
 }
 
 /**
@@ -218,7 +223,7 @@ const ProjectRef = z
   .string()
   .min(1)
   .max(40)
-  .describe("Project UUID or project key such as BOT.");
+  .describe("Project key such as BOT, or the project's UUID.");
 const OKR_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function formatScore(score: number | null): string {
@@ -255,14 +260,14 @@ export function formatOkr(view: OkrQuarterDTO): string {
   return lines.join("\n");
 }
 
-function formatReview(e: EntityDTO): string {
+function formatReview(e: EntityDTO, refLabels: Map<string, string>): string {
   const meta = e.metadata as { top5?: Array<{ title: string; refIds?: string[] }> };
   const lines = [`## ${e.title ?? "Review"} (review/${e.id.slice(0, 8)})`];
   const top5 = meta.top5 ?? [];
   if (top5.length) {
     lines.push("Top 5:");
     top5.forEach((t, i) => {
-      const refs = t.refIds?.length ? ` (${t.refIds.map((r) => r.slice(0, 8)).join(", ")})` : "";
+      const refs = t.refIds?.length ? ` (${t.refIds.map((r) => refLabels.get(r) ?? r.slice(0, 8)).join(", ")})` : "";
       lines.push(`${i + 1}. ${t.title}${refs}`);
     });
   }
@@ -345,6 +350,38 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     return (await summarizeAll([e]))[0]!;
   }
 
+  async function refLabel(e: EntityDTO): Promise<string> {
+    const keys = await projectKeysFor([e]);
+    return entityRefLabel(e, e.projectId ? (keys.get(e.projectId) ?? null) : null);
+  }
+
+  /** id → printable reference. An id that no longer resolves is left out, so
+   *  the caller falls back to its own short form. */
+  async function refLabelsFor(ids: string[]): Promise<Map<string, string>> {
+    const found = await Promise.all([...new Set(ids)].map((id) => c.getEntity(id).catch(() => null)));
+    const rows = found.filter((e): e is NonNullable<typeof e> => e !== null);
+    const keys = await projectKeysFor(rows);
+    return new Map(
+      rows.map((e) => [e.id, entityRefLabel(e, e.projectId ? (keys.get(e.projectId) ?? null) : null)])
+    );
+  }
+
+  const projectIdByKey = new Map<string, string>();
+
+  async function resolveProjectRef(ref: string): Promise<string> {
+    if (OKR_UUID_RE.test(ref)) return ref;
+    const key = ref.trim().toUpperCase();
+    const cached = projectIdByKey.get(key);
+    if (cached) return cached;
+    const { id } = await c.getProjectByKey(key);
+    projectIdByKey.set(key, id);
+    return id;
+  }
+
+  async function projectIdOf(ref: string | null | undefined): Promise<string | null> {
+    return ref ? resolveProjectRef(ref) : null;
+  }
+
   /**
    * Markdown section listing an entity's child work items (subtasks/notes via
    * parentId or parent_of edges, worklog entries excluded), or "" when it has none.
@@ -378,15 +415,13 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        projectId: z
-          .string()
-          .uuid()
-          .optional()
-          .describe("Optional project UUID; omit for workspace-wide brief.")
+        projectId: ProjectRef.optional().describe(
+          "Project key such as BOT, or its UUID; omit for the workspace-wide brief."
+        )
       }
     },
     async ({ projectId }) => {
-      const brief = await c.openingBrief({ projectId: projectId ?? null, recentLimit: 10 });
+      const brief = await c.openingBrief({ projectId: await projectIdOf(projectId), recentLimit: 10 });
       return { content: [{ type: "text", text: `${brief.markdown}\n\n---\n${TASK_NUDGE_BRIEF}` }] };
     }
   );
@@ -407,7 +442,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       },
       inputSchema: {
         query: z.string().min(1),
-        projectId: z.string().uuid().optional(),
+        projectId: ProjectRef.optional(),
         kind: z.enum(ENTITY_KINDS).optional(),
         limit: z.number().int().min(1).max(50).default(10)
       }
@@ -415,7 +450,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     async ({ query, projectId, kind, limit }) => {
       const { hits, embeddingUsed } = await c.search({
         query,
-        projectId: projectId ?? null,
+        projectId: await projectIdOf(projectId),
         kind,
         limit
       });
@@ -450,7 +485,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        projectId: z.string().uuid().optional(),
+        projectId: ProjectRef.optional(),
         since: z.string().datetime().optional(),
         kinds: z.array(z.enum(ENTITY_KINDS)).optional(),
         limit: z.number().int().min(1).max(50).default(20)
@@ -458,7 +493,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     },
     async ({ projectId, since, kinds, limit }) => {
       const rows = await c.recent({
-        projectId: projectId ?? null,
+        projectId: await projectIdOf(projectId),
         since: since ?? null,
         kinds,
         limit
@@ -529,7 +564,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        projectId: z.string().uuid().optional(),
+        projectId: ProjectRef.optional(),
         key: ProjectKey.optional()
       }
     },
@@ -539,7 +574,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       }
       try {
         const p = projectId
-          ? await c.getProject(projectId)
+          ? await c.getProject(await resolveProjectRef(projectId))
           : await c.getProjectByKey(key!);
         return { content: [{ type: "text", text: JSON.stringify(p, null, 2) }] };
       } catch (err: unknown) {
@@ -626,7 +661,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        projectId: z.string().uuid(),
+        projectId: ProjectRef,
         name: z.string().min(1).max(200).optional(),
         status: z.enum(PROJECT_STATUSES).optional(),
         color: HexColor.optional(),
@@ -639,7 +674,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       const defined: Record<string, unknown> = Object.fromEntries(
         Object.entries(fields).filter(([, v]) => v !== undefined)
       );
-      const p = await c.updateProject(projectId, defined);
+      const p = await c.updateProject(await resolveProjectRef(projectId), defined);
       return {
         content: [
           {
@@ -770,7 +805,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         "Create a task — a structured work item with status, optional due date, priority, and tags. Use this for anything with a state machine (open/in_progress/done). For conclusions to reuse (decisions, preferences, gotchas) call `remember`; for a record of progress on a task call `add_worklog`. Call it proactively — when the user asks for work that has no task yet, or a follow-up surfaces mid-task — without waiting to be asked.\n" +
         "\n" +
         "Conventions (follow strictly):\n" +
-        "- `projectId`: required. Call `list_projects` first if you don't already know the project's UUID. If user-supplied context doesn't pin a project, ask before creating.\n" +
+        "- `projectId`: required. Pass the project key (e.g. BOT); call `list_projects` first if you don't know it. If user-supplied context doesn't pin a project, ask before creating.\n" +
         "- `title`: an executable verb phrase, NOT a vague topic ('Fix DEMO-12 null-pointer' ✓, 'Process demo stuff' ✗). Max ~100 chars.\n" +
         "- `priority`: infer from urgency cues — ASAP/blocker -> urgent; this week -> high; soon -> medium; backlog -> low; otherwise none.\n" +
         "- `status`: defaults to 'open'. Use 'in_progress' only if work has actually started in this turn.\n" +
@@ -792,7 +827,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        projectId: z.string().uuid().optional(),
+        projectId: ProjectRef.optional(),
         title: z.string().min(1).max(500),
         body: z.string().default(""),
         tags: z.array(z.string()).default([]),
@@ -822,7 +857,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           ? await resolveEntityRef(c, input.parentId)
           : null;
         const entity = await c.createTask({
-          projectId: input.projectId ?? null,
+          projectId: await projectIdOf(input.projectId),
           title: input.title,
           body: input.body,
           tags: input.tags,
@@ -867,7 +902,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        projectId: z.string().uuid().optional(),
+        projectId: ProjectRef.optional(),
         title: z.string().max(500).optional().describe("Optional; first body line is used as fallback."),
         body: z.string().default(""),
         tags: z.array(z.string()).default([]),
@@ -887,7 +922,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           ? await resolveEntityRef(c, input.supersedes)
           : null;
         const entity = await c.remember({
-          projectId: input.projectId ?? null,
+          projectId: await projectIdOf(input.projectId),
           title: input.title ?? null,
           body: input.body,
           tags: input.tags,
@@ -899,16 +934,15 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         });
         let text = `remembered ${await summarize(entity)}\nid: ${entity.id}`;
         if (resolvedSupersedes) {
-          text += `\nsupersedes: ${resolvedSupersedes}`;
+          const labels = await refLabelsFor([resolvedSupersedes]);
+          text += `\nsupersedes: ${labels.get(resolvedSupersedes) ?? input.supersedes}`;
         }
         const similar = entity.similar ?? [];
         if (similar.length > 0) {
-          const lines = await Promise.all(
-            similar.map(async (s) => `- ${await summarize(s)} (id: ${s.id})`)
-          );
+          const lines = (await summarizeAll(similar)).map((line) => `- ${line}`);
           text +=
             `\n\nsimilar existing memories (possible duplicates):\n${lines.join("\n")}\n` +
-            `If one covers the same fact, run link(fromId=${entity.id}, toId=<old id>, kind='supersedes') or update the existing memory instead of keeping both.`;
+            `If one covers the same fact, run link(fromId=${await refLabel(entity)}, toId=<its reference>, kind='supersedes') or update the existing memory instead of keeping both.`;
         }
         return { content: [{ type: "text", text }] };
       } catch (err: unknown) {
@@ -944,12 +978,9 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       },
       inputSchema: {
         id: EntityRef,
-        projectId: z
-          .string()
-          .uuid()
-          .nullable()
+        projectId: ProjectRef.nullable()
           .optional()
-          .describe("Move to a project UUID, or pass null for workspace scope."),
+          .describe("Move to a project (key such as BOT, or its UUID), or pass null for workspace scope."),
         title: z
           .string()
           .max(500)
@@ -998,6 +1029,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         const defined: Record<string, unknown> = Object.fromEntries(
           Object.entries(fields).filter(([, v]) => v !== undefined)
         );
+        if (typeof defined.projectId === "string") defined.projectId = await resolveProjectRef(defined.projectId);
         if (resolvedParentId !== undefined) defined.parentId = resolvedParentId;
         const before = defined.projectId !== undefined ? await c.getEntity(resolvedId) : null;
         const updated = await c.updateEntity(resolvedId, defined);
@@ -1128,7 +1160,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         category: z.enum(FEEDBACK_CATEGORIES),
         title: z.string().min(1).max(500),
         body: z.string().default(""),
-        projectId: z.string().uuid().optional(),
+        projectId: ProjectRef.optional(),
         tool: z.string().max(100).optional(),
         actorKind: z.enum(ACTOR_KINDS).default("agent"),
         idempotencyKey: z.string().min(1).max(200).optional()
@@ -1140,7 +1172,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           category: input.category,
           title: input.title,
           body: input.body,
-          projectId: input.projectId ?? null,
+          projectId: await projectIdOf(input.projectId),
           tool: input.tool ?? null,
           actorKind: input.actorKind,
           idempotencyKey: input.idempotencyKey
@@ -1187,11 +1219,13 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         if (rows.length === 0) {
           return { content: [{ type: "text", text: "no feedback found" }] };
         }
+        const keys = await projectKeysFor(rows);
         const lines = rows.map((r) => {
           const category = (r.metadata as { category?: string }).category ?? "?";
           const tool = (r.metadata as { tool?: string }).tool;
           const when = (r.createdAt ?? "").slice(0, 10);
-          return `- [${category}${tool ? ` · ${tool}` : ""}] ${r.title} (${r.status}, ${when}, id: ${r.id.slice(0, 8)})`;
+          const ref = entityRefLabel(r, r.projectId ? (keys.get(r.projectId) ?? null) : null);
+          return `- ${ref} [${category}${tool ? ` · ${tool}` : ""}] ${r.title} (${r.status}, ${when})`;
         });
         return { content: [{ type: "text", text: lines.join("\n") }] };
       } catch (err: unknown) {
@@ -1478,8 +1512,8 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        projectId: z.string().uuid().optional().describe("Scope to a single project UUID."),
-        projectIds: z.array(z.string().uuid()).optional().describe("Scope to multiple project UUIDs."),
+        projectId: ProjectRef.optional().describe("Scope to a single project: key such as BOT, or its UUID."),
+        projectIds: z.array(ProjectRef).optional().describe("Scope to several projects: keys or UUIDs."),
         from: z.string().datetime().optional().describe("Range start (ISO datetime, inclusive)."),
         to: z.string().datetime().optional().describe("Range end (ISO datetime, exclusive)."),
         includeBacklog: z.boolean().default(true).describe("Include undated tasks."),
@@ -1495,8 +1529,9 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     async ({ projectId, projectIds, from, to, includeBacklog, includeDone, includeVirtualRecurrences, assignee }) => {
       // Merge projectId into projectIds for the REST call
       const ids: string[] = [];
-      if (projectId) ids.push(projectId);
-      if (projectIds) ids.push(...projectIds);
+      for (const ref of [projectId, ...(projectIds ?? [])]) {
+        if (ref) ids.push(await resolveProjectRef(ref));
+      }
 
       const result = await c.tasksRange({
         from: from ?? null,
@@ -1551,11 +1586,11 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        projectId: z.string().uuid().optional().describe("Scope to a single project UUID.")
+        projectId: ProjectRef.optional().describe("Scope to a single project: key such as BOT, or its UUID.")
       }
     },
     async ({ projectId }) => {
-      const tags = await c.listTags(projectId ?? null);
+      const tags = await c.listTags(await projectIdOf(projectId));
       const text = tags.length
         ? tags.map((t) => `${t.tag} (${t.count})`).join("\n")
         : "no tags";
@@ -1600,12 +1635,9 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 
   const UpdateEntityItem = z.object({
     id: EntityRef,
-    projectId: z
-      .string()
-      .uuid()
-      .nullable()
+    projectId: ProjectRef.nullable()
       .optional()
-      .describe("Move to a project UUID, or pass null for workspace scope."),
+      .describe("Move to a project (key such as BOT, or its UUID), or pass null for workspace scope."),
     title: z.string().max(500).nullable().optional().describe("Pass null to clear the title (notes only)."),
     body: z.string().optional().describe("Replace the entire body. Mutually exclusive with bodyAppend."),
     bodyAppend: z.string().optional().describe("Atomically append text to the body. Mutually exclusive with body."),
@@ -1660,6 +1692,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
             const defined: Record<string, unknown> = Object.fromEntries(
               Object.entries(fields).filter(([, v]) => v !== undefined)
             );
+            if (typeof defined.projectId === "string") defined.projectId = await resolveProjectRef(defined.projectId);
             if (resolvedParentId !== undefined) defined.parentId = resolvedParentId;
             const updated = await c.updateEntity(resolvedId, defined);
             lines.push(`✓ ${await summarize(updated)}`);
@@ -1686,7 +1719,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Server Context",
       description:
-        "Return the current server time, workspace timezone, botnote version, the member and token this session acts as, and project list. Call this tool first to resolve relative dates ('tomorrow', 'next Monday') and to pick the correct project UUID before creating tasks.",
+        "Return the current server time, workspace timezone, botnote version, the member and token this session acts as, and project list. Call this tool first to resolve relative dates ('tomorrow', 'next Monday') and to pick the correct project key before creating tasks.",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -1714,11 +1747,6 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
   );
 
   // ----- OKR -----
-
-  async function resolveProjectRef(ref: string): Promise<string> {
-    if (OKR_UUID_RE.test(ref)) return ref;
-    return (await c.getProjectByKey(ref.trim().toUpperCase())).id;
-  }
 
   function defined(fields: Record<string, unknown>): Record<string, unknown> {
     return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
@@ -2007,7 +2035,11 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     async ({ quarter, type, limit }) => {
       try {
         const reviews = await c.listReviews({ quarter, type, limit });
-        const text = reviews.length ? reviews.map(formatReview).join("\n\n") : "no reviews";
+        const refIds = reviews.flatMap((r) =>
+          ((r.metadata as { top5?: Array<{ refIds?: string[] }> }).top5 ?? []).flatMap((t) => t.refIds ?? [])
+        );
+        const labels = await refLabelsFor(refIds);
+        const text = reviews.length ? reviews.map((r) => formatReview(r, labels)).join("\n\n") : "no reviews";
         return { content: [{ type: "text", text }] };
       } catch (err: unknown) {
         return formatToolError(err);
