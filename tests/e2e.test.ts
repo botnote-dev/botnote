@@ -110,8 +110,10 @@ describe("botnote E2E cross-transport", () => {
       }
     });
     const writeText = (writeResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    const idMatch = writeText.match(/id: ([0-9a-f-]{36})/);
-    const entityId = idMatch?.[1];
+    const ref = writeText.match(/^remembered ([A-Z][A-Z0-9_]*)-(\d+) ·/);
+    expect(ref).toBeTruthy();
+    const byRef = await fetch(`${baseUrl}/v1/projects/by-key/${ref![1]}/entities/by-seq/${ref![2]}`);
+    const entityId = ((await byRef.json()) as { id: string }).id;
     expect(entityId).toBeTruthy();
 
     const getResp = await fetch(`${baseUrl}/v1/entities/${entityId}`);

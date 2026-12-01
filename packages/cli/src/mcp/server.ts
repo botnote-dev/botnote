@@ -224,6 +224,10 @@ const ProjectRef = z
   .min(1)
   .max(40)
   .describe("Project key such as BOT, or the project's UUID.");
+const RecurrenceTaskRef = EntityRef.optional().describe(
+  "Any task in the series: KEY-SEQ such as BOT-55, UUID, or UUID prefix. Preferred."
+);
+const RecurrenceRuleId = z.string().uuid().optional().describe("The rule's UUID, instead of taskId.");
 const OKR_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function formatScore(score: number | null): string {
@@ -364,6 +368,23 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     return new Map(
       rows.map((e) => [e.id, entityRefLabel(e, e.projectId ? (keys.get(e.projectId) ?? null) : null)])
     );
+  }
+
+  /** Entity JSON for the get tools: the stored fields plus the references an
+   *  agent should quote, so it never has to fall back on the UUIDs. */
+  async function describeEntity(e: EntityDTO): Promise<Record<string, unknown>> {
+    const keys = await projectKeysFor([e]);
+    const parentRef = e.parentId ? ((await refLabelsFor([e.parentId])).get(e.parentId) ?? null) : null;
+    const projectKey = e.projectId ? (keys.get(e.projectId) ?? null) : null;
+    return { ref: entityRefLabel(e, projectKey), projectKey, parentRef, ...serializeEntity(e) };
+  }
+
+  /** The rule behind a recurrence tool call, named directly or through any
+   *  task of its series. */
+  async function resolveRuleId(input: { ruleId?: string; taskId?: string }): Promise<string> {
+    if (input.ruleId) return input.ruleId;
+    if (!input.taskId) throw new Error("missing target: pass `taskId` (a task in the series, e.g. BOT-55) or `ruleId`.");
+    return (await c.getRecurrence(await resolveEntityRef(c, input.taskId))).rule.id;
   }
 
   const projectIdByKey = new Map<string, string>();
@@ -539,7 +560,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       const projects = await c.listProjects({ includeArchived });
       const lines = projects.map(
         (p) =>
-          `${p.key.padEnd(10)} ${p.name}  (id: ${p.id}, status: ${p.status}${p.visibility ? `, ${p.visibility}` : ""}, icon: ${p.icon}, color: ${p.color}${
+          `${p.key.padEnd(10)} ${p.name}  (status: ${p.status}${p.visibility ? `, ${p.visibility}` : ""}, icon: ${p.icon}, color: ${p.color}${
             p.archivedAt ? `, archived: ${p.archivedAt}` : ""
           })`
       );
@@ -621,7 +642,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       try {
         const existing = await c.getProjectByKey(key);
         return {
-          content: [{ type: "text", text: `project ${key} already exists: ${existing.id}` }]
+          content: [{ type: "text", text: `project ${existing.key} already exists` }]
         };
       } catch {
         // Not found → continue to create.
@@ -639,7 +660,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         content: [
           {
             type: "text",
-            text: `created project ${p.key} · ${p.name}${p.visibility ? ` · ${p.visibility}` : ""}\nid: ${p.id}`
+            text: `created project ${p.key} · ${p.name}${p.visibility ? ` · ${p.visibility}` : ""}`
           }
         ]
       };
@@ -705,7 +726,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       try {
         const resolvedId = await resolveEntityRef(c, id);
         const entity = await c.getEntity(resolvedId);
-        const text = JSON.stringify(serializeEntity(entity), null, 2) + (await childrenSection(entity.id));
+        const text = JSON.stringify(await describeEntity(entity), null, 2) + (await childrenSection(entity.id));
         return { content: [{ type: "text", text }] };
       } catch {
         return { isError: true, content: [{ type: "text", text: `entity ${id} not found` }] };
@@ -782,7 +803,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       }
       try {
         const entity = await c.getEntityByKey(parsed.projectKey, parsed.sequenceId);
-        const text = JSON.stringify(serializeEntity(entity), null, 2) + (await childrenSection(entity.id));
+        const text = JSON.stringify(await describeEntity(entity), null, 2) + (await childrenSection(entity.id));
         return { content: [{ type: "text", text }] };
       } catch {
         return {
@@ -870,7 +891,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           ...(input.assignee ? { assignee: input.assignee } : {}),
           idempotencyKey: input.idempotencyKey
         });
-        return { content: [{ type: "text", text: `created task ${await summarize(entity)}\nid: ${entity.id}` }] };
+        return { content: [{ type: "text", text: `created task ${await summarize(entity)}` }] };
       } catch (err: unknown) {
         return formatToolError(err);
       }
@@ -932,7 +953,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           supersedes: resolvedSupersedes,
           idempotencyKey: input.idempotencyKey
         });
-        let text = `remembered ${await summarize(entity)}\nid: ${entity.id}`;
+        let text = `remembered ${await summarize(entity)}`;
         if (resolvedSupersedes) {
           const labels = await refLabelsFor([resolvedSupersedes]);
           text += `\nsupersedes: ${labels.get(resolvedSupersedes) ?? input.supersedes}`;
@@ -1181,7 +1202,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           content: [
             {
               type: "text",
-              text: `feedback filed (${input.category}): ${await summarize(entity)}\nid: ${entity.id}`
+              text: `feedback filed (${input.category}): ${await summarize(entity)}`
             }
           ]
         };
@@ -1276,7 +1297,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           content: [
             {
               type: "text",
-              text: `configured recurrence ${rule.id}\nrrule: ${rule.rrule}\nanchor: ${rule.anchor}\nnext: ${rule.nextOccurrenceAt ?? "-"}`
+              text: `configured recurrence on ${(await refLabelsFor([resolvedTaskId])).get(resolvedTaskId) ?? taskId}\nrrule: ${rule.rrule}\nanchor: ${rule.anchor}\nnext: ${rule.nextOccurrenceAt ?? "-"}`
             }
           ]
         };
@@ -1361,14 +1382,15 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        ruleId: z.string().uuid(),
+        taskId: RecurrenceTaskRef,
+        ruleId: RecurrenceRuleId,
         reason: z.string().max(500).optional()
       }
     },
-    async ({ ruleId, reason }) => {
+    async ({ ruleId, taskId, reason }) => {
       try {
-        const rule = await c.stopRecurrence(ruleId, { reason });
-        return { content: [{ type: "text", text: `stopped recurrence ${rule.id}` }] };
+        const rule = await c.stopRecurrence(await resolveRuleId({ ruleId, taskId }), { reason });
+        return { content: [{ type: "text", text: `stopped recurrence (${rule.rrule})` }] };
       } catch (err: unknown) {
         return formatToolError(err);
       }
@@ -1388,7 +1410,8 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        ruleId: z.string().uuid(),
+        taskId: RecurrenceTaskRef,
+        ruleId: RecurrenceRuleId,
         rrule: z.string().min(1).max(1000).optional().describe("Raw RRULE such as FREQ=WEEKLY;BYDAY=MO."),
         preset: z.enum(RECURRENCE_PRESETS).optional(),
         interval: z.number().int().min(1).max(999).optional(),
@@ -1403,17 +1426,17 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         anchor: z.enum(RECURRENCE_ANCHORS).optional()
       }
     },
-    async ({ ruleId, ...fields }) => {
+    async ({ ruleId, taskId, ...fields }) => {
       try {
         const body = Object.fromEntries(
           Object.entries(fields).filter(([, v]) => v !== undefined)
         );
-        const rule = await c.splitRecurrence(ruleId, body);
+        const rule = await c.splitRecurrence(await resolveRuleId({ ruleId, taskId }), body);
         return {
           content: [
             {
               type: "text",
-              text: `split into recurrence ${rule.id}\nrrule: ${rule.rrule}\nanchor: ${rule.anchor}\nnext: ${rule.nextOccurrenceAt ?? "-"}`
+              text: `split into a new recurrence\nrrule: ${rule.rrule}\nanchor: ${rule.anchor}\nnext: ${rule.nextOccurrenceAt ?? "-"}`
             }
           ]
         };
@@ -1849,7 +1872,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           })
         );
         return {
-          content: [{ type: "text", text: `created ${await summarize(created)} for ${quarter}\nid: ${created.id}` }]
+          content: [{ type: "text", text: `created ${await summarize(created)} for ${quarter}` }]
         };
       } catch (err: unknown) {
         return formatToolError(err);
@@ -1922,7 +1945,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           })
         );
         return {
-          content: [{ type: "text", text: `created ${await summarize(created)} for ${month}\nid: ${created.id}` }]
+          content: [{ type: "text", text: `created ${await summarize(created)} for ${month}` }]
         };
       } catch (err: unknown) {
         return formatToolError(err);
@@ -2007,7 +2030,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         const review = await c.recordReview(
           defined({ type, period: resolvedPeriod, body, top5: items, actorKind, idempotencyKey })
         );
-        return { content: [{ type: "text", text: `recorded ${review.title}\nid: ${review.id}` }] };
+        return { content: [{ type: "text", text: `recorded ${review.title} (${await refLabel(review)})` }] };
       } catch (err: unknown) {
         return formatToolError(err);
       }
@@ -2068,7 +2091,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       const lines: string[] = ["# botnote workspace", ""];
       lines.push("## Projects");
       for (const p of projects) {
-        lines.push(`- ${p.key} — ${p.name} [${p.status}] (id: ${p.id})`);
+        lines.push(`- ${p.key} — ${p.name} [${p.status}]`);
       }
       lines.push("");
       lines.push("## Recent (workspace-wide)");

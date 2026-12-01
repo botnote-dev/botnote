@@ -564,10 +564,10 @@ botnote exposes the following tools + resources over stdio.
 | `search` | `readOnly` | Hybrid retrieval over tasks and notes |
 | `recent` | `readOnly` | Recent activity, filterable |
 | `list_projects` | `readOnly` | List non-archived projects (`includeArchived` includes archived) |
-| `get_project` | `readOnly` | Fetch a project by UUID or key, including AGENTS.md |
+| `get_project` | `readOnly` | Fetch a project by key, including AGENTS.md |
 | `create_project` | — | Create a project |
 | `update_project` | `destructive idempotent` | Update project status, name, color, icon, or AGENTS.md |
-| `get_entity` | `readOnly` | Fetch one task or note by UUID |
+| `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID |
 | `get_entity_by_key` | `readOnly` | Fetch one task or note by human-readable identifier, e.g. `DEMO-12` |
 | `create_task` | `idempotent` | Create a structured task |
 | `configure_recurrence` | `idempotent` | Attach or update a recurrence rule for a dated task |
