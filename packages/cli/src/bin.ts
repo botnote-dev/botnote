@@ -400,6 +400,15 @@ async function resolveProjectId(
   return hit.id;
 }
 
+/** KEY-SEQ when the entity has one. Otherwise the full id, the only other
+ *  form `resolveEntity` accepts. */
+async function entityLabel(e: Entity): Promise<string> {
+  if (!e.projectId || e.sequenceId == null) return e.id;
+  const projects = await callApi<Project[]>("GET", "/v1/projects?includeArchived=true");
+  const project = projects.find((p) => p.id === e.projectId);
+  return project ? `${project.key}-${e.sequenceId}` : e.id;
+}
+
 async function resolveEntity(identifier: string): Promise<Entity> {
   if (/^[0-9a-f-]{36}$/i.test(identifier)) {
     return callApi<Entity>("GET", `/v1/entities/${identifier}`);
@@ -465,11 +474,11 @@ async function cmdTask(args: Args): Promise<void> {
   const recurrence = recurrenceBody(args, dueAt);
   if (recurrence) {
     const rule = await callApi<RecurrenceRule>("POST", `/v1/tasks/${entity.id}/recurrence`, recurrence);
-    console.log(`✓ wrote recurring task ${entity.id}`);
+    console.log(`✓ wrote recurring task ${await entityLabel(entity)}`);
     console.log(`  recurrence ${rule.rrule} (${rule.anchor})`);
     return;
   }
-  console.log(`✓ wrote task ${entity.id}`);
+  console.log(`✓ wrote task ${await entityLabel(entity)}`);
 }
 
 const TASK_STATUSES = ["open", "in_progress", "done", "rejected"] as const;
@@ -589,7 +598,6 @@ async function cmdRecurrence(args: Args): Promise<void> {
   }
   const task = await resolveEntity(identifier);
   const details = await callApi<RecurrenceDetails>("GET", `/v1/tasks/${task.id}/recurrence`);
-  console.log(`rule:    ${details.rule.id}`);
   console.log(`enabled: ${details.rule.enabled}`);
   console.log(`rrule:   ${details.rule.rrule}`);
   console.log(`anchor:  ${details.rule.anchor}`);
@@ -608,8 +616,8 @@ async function cmdSkip(args: Args): Promise<void> {
     `/v1/tasks/${task.id}/skip-occurrence`,
     { reason: args.flags.reason as string | undefined, actorKind: "human" }
   );
-  console.log(`✓ skipped ${result.skipped.id}`);
-  console.log(`next: ${result.next ? result.next.id : "-"}`);
+  console.log(`✓ skipped ${await entityLabel(result.skipped)}`);
+  console.log(`next: ${result.next ? await entityLabel(result.next) : "-"}`);
 }
 
 async function cmdStopRecurrence(args: Args): Promise<void> {
@@ -620,10 +628,10 @@ async function cmdStopRecurrence(args: Args): Promise<void> {
   }
   const task = await resolveEntity(identifier);
   const details = await callApi<RecurrenceDetails>("GET", `/v1/tasks/${task.id}/recurrence`);
-  const rule = await callApi<RecurrenceRule>("POST", `/v1/recurrences/${details.rule.id}/stop`, {
+  await callApi<RecurrenceRule>("POST", `/v1/recurrences/${details.rule.id}/stop`, {
     reason: args.flags.reason as string | undefined
   });
-  console.log(`✓ stopped recurrence ${rule.id}`);
+  console.log(`✓ stopped recurrence on ${identifier}`);
 }
 
 async function cmdNote(args: Args): Promise<void> {
@@ -639,7 +647,7 @@ async function cmdNote(args: Args): Promise<void> {
     actorKind: "human",
     pinned: Boolean(args.flags.pin)
   });
-  console.log(`✓ wrote note ${entity.id}`);
+  console.log(`✓ wrote note ${await entityLabel(entity)}`);
 }
 
 interface SearchHit {
