@@ -178,10 +178,15 @@ function summarizeEntity(e: EntityDTO, projectKey: string | null): string {
 const FEEDBACK_NUDGE =
   "\n\nIf this looks like a botnote bug rather than a mistake in your request, file it with submit_feedback (category 'bug', include the tool name and this error text).";
 
+/** A request the tool itself turns down: the caller's to fix, not a bug. */
+class ToolInputError extends Error {}
+
 function formatToolError(err: unknown): { isError: true; content: Array<{ type: "text"; text: string }> } {
   let text: string;
   let unexpected = false;
-  if (err instanceof BotnoteHttpError) {
+  if (err instanceof ToolInputError) {
+    text = err.message;
+  } else if (err instanceof BotnoteHttpError) {
     const body = err.body?.trim() || err.statusText;
     if (err.status === 404) {
       text = `not found: ${body}`;
@@ -443,7 +448,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 
   async function stopRecurrence(taskId: string): Promise<string> {
     const current = await recurrenceOf(taskId);
-    if (!current?.rule.enabled) throw new Error("this task has no active recurrence to stop");
+    if (!current?.rule.enabled) throw new ToolInputError("this task has no active recurrence to stop");
     const rule = await c.stopRecurrence(current.rule.id);
     return `stopped repeating (${rule.rrule})`;
   }
@@ -935,10 +940,10 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     async (input) => {
       try {
         if (input.recurrence && !input.dueAt) {
-          throw new Error("a repeating task needs `dueAt`: it is the first occurrence.");
+          throw new ToolInputError("a repeating task needs `dueAt`: it is the first occurrence.");
         }
         if (input.recurrence && (input.status === "done" || input.status === "rejected")) {
-          throw new Error("a task created as done or cancelled cannot repeat.");
+          throw new ToolInputError("a task created as done or cancelled cannot repeat.");
         }
         const resolvedParentId = input.parentId
           ? await resolveEntityRef(c, input.parentId)
@@ -964,7 +969,9 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           return { content: [{ type: "text", text: `${text}\n${recurrenceLine(rule)}` }] };
         } catch (err: unknown) {
           const failure = formatToolError(err);
-          failure.content[0]!.text = `${text}\nThe task exists but does not repeat: ${failure.content[0]!.text}`;
+          failure.content[0]!.text =
+            `${text}\nThe task exists but does not repeat: ${failure.content[0]!.text}\n` +
+            "Set the schedule with update_entity (`recurrence`) instead of creating the task again.";
           return failure;
         }
       } catch (err: unknown) {
@@ -1364,7 +1371,11 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
             {
               type: "text",
               text: `skipped ${await summarize(result.skipped)}\nnext: ${
-                result.next ? await summarize(result.next) : "-"
+                result.next
+                  ? await summarize(result.next)
+                  : result.rule.enabled && result.rule.nextOccurrenceAt
+                    ? `${result.rule.nextOccurrenceAt} (created when it comes due)`
+                    : "-"
               }`
             }
           ]

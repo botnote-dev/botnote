@@ -635,6 +635,62 @@ describe("botnote MCP", () => {
     expect(frozen.rrule).toContain("UNTIL=");
   });
 
+  it("skips the live occurrence after a schedule change and says when the next one is due", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "RSK", name: "Recurrence skip" } });
+    await client.callTool({
+      name: "create_task",
+      arguments: {
+        projectId: "RSK",
+        title: "Rescheduled then skipped",
+        dueAt: tomorrowNoon().toISOString(),
+        recurrence: { rrule: "FREQ=DAILY", timezone: "UTC" }
+      }
+    });
+    await client.callTool({ name: "update_entity", arguments: { id: "RSK-1", recurrence: { rrule: "FREQ=WEEKLY" } } });
+
+    const skipped = await client.callTool({ name: "skip_occurrence", arguments: { taskId: "RSK-1" } });
+    expect(skipped.isError).toBeFalsy();
+    expect(textOf(skipped)).toContain("skipped RSK-1");
+    expect(textOf(skipped)).toMatch(/next: \d{4}-\d{2}-\d{2}T.* \(created when it comes due\)/);
+
+    const again = await client.callTool({ name: "skip_occurrence", arguments: { taskId: "RSK-1" } });
+    expect(again.isError).toBe(true);
+    expect(textOf(again)).not.toContain("HTTP 500");
+    expect(textOf(again)).not.toContain("submit_feedback");
+  });
+
+  it("reports a bad rrule and a missing due date as the caller's mistake", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "RBAD", name: "Recurrence bad input" } });
+    const badRule = await client.callTool({
+      name: "create_task",
+      arguments: {
+        projectId: "RBAD",
+        title: "Bad rule",
+        dueAt: tomorrowNoon().toISOString(),
+        recurrence: { rrule: "NOT-A-RULE" }
+      }
+    });
+    expect(badRule.isError).toBe(true);
+    expect(textOf(badRule)).toContain("created task RBAD-1");
+    expect(textOf(badRule)).toContain("does not repeat");
+    expect(textOf(badRule)).toContain("invalid rrule");
+    expect(textOf(badRule)).toContain("update_entity");
+    expect(textOf(badRule)).not.toContain("submit_feedback");
+
+    const fixed = await client.callTool({
+      name: "update_entity",
+      arguments: { id: "RBAD-1", recurrence: { rrule: "FREQ=WEEKLY" } }
+    });
+    expect(fixed.isError).toBeFalsy();
+
+    const undated = await client.callTool({
+      name: "create_task",
+      arguments: { projectId: "RBAD", title: "Undated", recurrence: { rrule: "FREQ=WEEKLY" } }
+    });
+    expect(undated.isError).toBe(true);
+    expect(textOf(undated)).not.toContain("submit_feedback");
+  });
+
   it("update_entity stops a series with recurrence: null", async () => {
     await client.callTool({ name: "create_project", arguments: { key: "RSTOP", name: "Recurrence stop" } });
     await client.callTool({
