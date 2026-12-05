@@ -114,7 +114,6 @@ Usage:
   botnote whoami                           Show the server, token, and member in use
 
   botnote serve                            Run the daemon (botnote-server on PATH, else npx botnote-server)
-  botnote mcp                              Run the MCP stdio server (for plugin/agent integration)
 
   botnote projects [--all]                 List projects
   botnote project archive KEY|UUID         Archive a project
@@ -759,11 +758,6 @@ function cmdServe(): void {
   process.exitCode = result.status ?? 1;
 }
 
-async function cmdMcp(): Promise<void> {
-  const { runMcpStdio } = await import("./mcp/stdio.js");
-  await runMcpStdio();
-}
-
 async function main(): Promise<void> {
   const [, , subcommand, ...rest] = process.argv;
   const args = parseArgs(rest);
@@ -796,8 +790,6 @@ async function main(): Promise<void> {
       return cmdWhoami();
     case "serve":
       return cmdServe();
-    case "mcp":
-      return cmdMcp();
     case "projects":
       return cmdProjects(args);
     case "project":

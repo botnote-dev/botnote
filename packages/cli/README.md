@@ -1,6 +1,6 @@
 # botnote
 
-Command-line client and MCP stdio server for [botnote](https://botnote.net),
+Command-line client for [botnote](https://botnote.net),
 the agent-first task + memory store.
 
 This package only talks to a botnote daemon over HTTP. The daemon itself ships
@@ -31,24 +31,10 @@ botnote --help                                  # every command
 
 ## MCP
 
-A botnote daemon already serves MCP over HTTP at `<daemon-url>/mcp`; clients
-that speak Streamable HTTP can connect there directly with an API token as a
-bearer header and need nothing from this package.
-
-`botnote mcp` runs the same server on stdio. The botnote plugins for Claude
-Code, Codex and Cursor start it for you; for any other stdio MCP client:
-
-```json
-{
-  "mcpServers": {
-    "botnote": {
-      "command": "npx",
-      "args": ["-y", "botnote", "mcp"],
-      "env": { "BOTNOTE_URL": "http://127.0.0.1:4280" }
-    }
-  }
-}
-```
+A botnote daemon serves MCP over HTTP at `<daemon-url>/mcp`. Point your MCP
+client at that URL with an API token as a bearer header; nothing from this
+package is needed, and there is no stdio server. This package also exports the
+handler the daemon mounts there (`botnote/mcp`).
 
 ## Running the daemon
 

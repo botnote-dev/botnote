@@ -1,5 +1,5 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { execFile } from "node:child_process";
@@ -19,7 +19,7 @@ const embedding = new EmbeddingService(db);
 let server: FastifyInstance;
 let baseUrl: string;
 let mcpClient: Client;
-let mcpTransport: StdioClientTransport;
+let mcpTransport: StreamableHTTPClientTransport;
 
 beforeAll(async () => {
   await db.execute(sql`
@@ -36,11 +36,7 @@ beforeAll(async () => {
     throw new Error("could not derive REST baseUrl");
   }
 
-  mcpTransport = new StdioClientTransport({
-    command: "node",
-    args: ["--import", "tsx", path.join(ROOT, "packages/cli/src/bin.ts"), "mcp"],
-    env: { ...process.env, BOTNOTE_URL: baseUrl, NODE_OPTIONS: "--no-warnings" }
-  });
+  mcpTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
   mcpClient = new Client({ name: "e2e-test", version: "0.0.1" });
   await mcpClient.connect(mcpTransport);
 }, 30000);

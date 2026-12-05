@@ -1,5 +1,5 @@
 /**
- * HTTP client used by the stdio MCP server to talk to the botnote daemon.
+ * HTTP client the MCP tools and the CLI use to talk to the botnote daemon.
  *
  * The MCP server used to import drizzle and hit the DB directly. That coupled
  * the MCP process to the daemon's machine and required DATABASE_URL. The

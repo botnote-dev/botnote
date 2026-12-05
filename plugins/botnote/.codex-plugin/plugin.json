@@ -16,23 +16,10 @@
     "agents"
   ],
   "skills": "./skills/",
-  "mcpServers": {
-    "botnote": {
-      "command": "bash",
-      "args": [
-        "scripts/run-mcp.sh"
-      ],
-      "cwd": ".",
-      "env": {
-        "BOTNOTE_URL": "${user_config.botnote_url}",
-        "BOTNOTE_TOKEN": "${user_config.botnote_token}"
-      }
-    }
-  },
   "interface": {
     "displayName": "botnote",
     "shortDescription": "Tasks, notes, memory, and project context",
-    "longDescription": "Use botnote as the agent-native source of truth for projects, tasks, notes, and durable memory. The plugin bundles botnote MCP tools plus workflow skills for starting work, capturing tasks, remembering context, recalling notes, and marking work done.",
+    "longDescription": "Use botnote as the agent-native source of truth for projects, tasks, notes, and durable memory. The plugin adds workflow skills for starting work, capturing tasks, remembering context, recalling notes, and marking work done. The skills call the botnote MCP tools: add your daemon's /mcp endpoint to Codex once.",
     "developerName": "Jianhua Wang",
     "category": "Productivity",
     "capabilities": [

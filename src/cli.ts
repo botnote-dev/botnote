@@ -157,7 +157,7 @@ async function runRest(): Promise<void> {
 // Old plugin configs ran `node dist/cli.js mcp`; without this they would boot
 // a second daemon instead of an MCP server.
 if (process.argv[2] === "mcp") {
-  console.error("The MCP server moved to the botnote CLI package. Run `botnote mcp` (or `npx -y botnote mcp`).");
+  console.error("There is no stdio MCP server. Point your MCP client at the daemon's /mcp endpoint instead.");
   process.exit(2);
 }
 

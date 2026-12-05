@@ -1,7 +1,7 @@
 /**
  * Single source of truth for where a botnote daemon lives by default.
  *
- * Every client surface (CLI, MCP stdio server, plugin wrapper) falls back to
+ * Every client surface (CLI, session hooks) falls back to
  * the local daemon. A remote instance is always an explicit choice: config.json
  * written by `botnote login`, BOTNOTE_URL, or the plugin's userConfig.
  */

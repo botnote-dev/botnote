@@ -1,10 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BotnoteHttpClient } from "../packages/cli/src/mcp/http-client.js";
 import { mentionsRemainingWork } from "../packages/cli/src/mcp/server.js";
@@ -12,7 +11,6 @@ import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
 import { createTestDb } from "./test_db.js";
 
-const ROOT = path.resolve(import.meta.dirname, "..");
 
 const { db: rawDb, pool } = createTestDb();
 const embedding = new EmbeddingService(rawDb);
@@ -20,7 +18,7 @@ const embedding = new EmbeddingService(rawDb);
 let server: FastifyInstance;
 let baseUrl: string;
 let client: Client;
-let transport: StdioClientTransport;
+let transport: StreamableHTTPClientTransport;
 
 beforeAll(async () => {
   await rawDb.execute(sql`
@@ -37,11 +35,7 @@ beforeAll(async () => {
     throw new Error("could not derive REST baseUrl");
   }
 
-  transport = new StdioClientTransport({
-    command: "node",
-    args: ["--import", "tsx", path.join(ROOT, "packages/cli/src/bin.ts"), "mcp"],
-    env: { ...process.env, BOTNOTE_URL: baseUrl, NODE_OPTIONS: "--no-warnings" }
-  });
+  transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
   client = new Client({ name: "botnote-test", version: "0.0.1" });
   await client.connect(transport);
 }, 30000);
