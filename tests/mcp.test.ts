@@ -129,9 +129,13 @@ describe("botnote MCP", () => {
 
   it("surfaces server instructions with behavioral rules", async () => {
     const instructions = client.getInstructions() ?? "";
-    expect(instructions).toContain("Proactive task capture");
+    expect(instructions).toContain("create first, then tell the user");
     expect(instructions).toContain("KEY-SEQ");
-    expect(instructions).toContain("opening_brief");
+    // Clients may cut long instructions, and an agent that never reads the
+    // session-start rule does not use botnote at all.
+    expect(instructions.length).toBeLessThan(2000);
+    expect(instructions.indexOf("opening_brief")).toBeGreaterThan(-1);
+    expect(instructions.indexOf("opening_brief")).toBeLessThan(instructions.indexOf("create_task"));
   });
 
   it("annotates read/write/destructive correctly", async () => {
