@@ -1064,7 +1064,7 @@ function PluginSection() {
       label: "Codex",
       icon: TerminalWindowIcon,
       subtitle:
-        "Git marketplace flow with sparse checkout — no full botnote source checkout. Restart Codex after install or update.",
+        "The Codex plugin carries the workflow skills. Connect the MCP endpoint once with codex mcp add, then restart Codex.",
       cards: [
         {
           title: "Install",
@@ -1076,6 +1076,16 @@ function PluginSection() {
             {
               note: "Install the plugin from it:",
               code: "codex plugin add botnote@botnote-plugins"
+            },
+            {
+              note: (
+                <>
+                  Connect the MCP endpoint. Codex reads the token from the{" "}
+                  <code className="text-kumo-default">BOTNOTE_TOKEN</code> environment variable; on the daemon
+                  host leave that option out.
+                </>
+              ),
+              code: `codex mcp add botnote --url ${BOTNOTE_HOST}/mcp \\\n  --bearer-token-env-var BOTNOTE_TOKEN`
             },
             {
               note: (
@@ -1105,7 +1115,7 @@ function PluginSection() {
       label: "Cursor",
       icon: PuzzlePieceIcon,
       subtitle:
-        "Uses the same plugin bundle. Keep the CLI installed only if you want terminal commands or offline fallback.",
+        "Uses the same plugin bundle and connects straight to the MCP endpoint.",
       cards: [
         {
           title: "Install",
@@ -1122,6 +1132,15 @@ function PluginSection() {
             {
               note: "Then install:",
               code: "botnote@botnote-plugins"
+            },
+            {
+              note: (
+                <>
+                  Under Plugins → Configure set <code className="text-kumo-default">BOTNOTE_URL</code> to{" "}
+                  <code className="text-kumo-default">{BOTNOTE_HOST}</code> and{" "}
+                  <code className="text-kumo-default">BOTNOTE_TOKEN</code> to a token from Settings → API tokens.
+                </>
+              )
             }
           ]
         },
@@ -1130,10 +1149,6 @@ function PluginSection() {
           steps: [
             {
               note: "Refresh the marketplace in Cursor's plugin UI. If an explicit update action is unavailable, remove and install again from the same repository marketplace."
-            },
-            {
-              note: "Keep the shared runtime current too:",
-              code: "npm i -g botnote@latest"
             }
           ]
         }
@@ -1160,7 +1175,7 @@ function PluginSection() {
                   does not set up. Use the command for your client:
                 </>
               ),
-              code: `# Claude Code\nclaude mcp add --transport http botnote ${BOTNOTE_HOST}/mcp \\\n  --header "Authorization: Bearer <token>"\n\n# Codex: ~/.codex/config.toml, token in the BOTNOTE_TOKEN env var\n[mcp_servers.botnote]\nurl = "${BOTNOTE_HOST}/mcp"\nbearer_token_env_var = "BOTNOTE_TOKEN"`
+              code: `# Claude Code\nclaude mcp add --transport http botnote ${BOTNOTE_HOST}/mcp \\\n  --header "Authorization: Bearer <token>"\n\n# Codex, token in the BOTNOTE_TOKEN env var\ncodex mcp add botnote --url ${BOTNOTE_HOST}/mcp \\\n  --bearer-token-env-var BOTNOTE_TOKEN`
             },
             {
               note: (
@@ -1193,7 +1208,7 @@ function PluginSection() {
       label: "CLI runtime",
       icon: PackageIcon,
       subtitle:
-        "Optional helper for login, manual CLI commands, and offline fallback. Plugin MCP can run through npx without a global CLI.",
+        "Optional: terminal commands such as botnote today and botnote task. No plugin or MCP client depends on it.",
       cards: [
         {
           title: "Install runtime",
@@ -1244,14 +1259,14 @@ function PluginSection() {
     <>
       <SectionHeader
         title="Plugin"
-        blurb="Add botnote as the plugin-backed MCP + workflow layer for each agent client. Letheia / Plane MCP setup should stay retired."
+        blurb="Connect an agent to this daemon: the plugin adds the workflow skills on top of the MCP endpoint."
       />
 
       <ol className="grid grid-cols-1 gap-2 md:grid-cols-3">
         <PluginStep
           n={1}
           title="Optional CLI"
-          body="Install the npm binary when you want botnote login or terminal commands. Plugins can run without it via npx."
+          body="Install the npm binary when you want botnote login or terminal commands. No plugin needs it."
         />
         <PluginStep
           n={2}

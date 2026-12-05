@@ -3,7 +3,6 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AppLink } from "./components/AppLink";
 import { AppShell } from "./components/AppShell";
 import { ModalRoot } from "./components/ModalRoot";
-import { AgentsMdPage } from "./pages/AgentsMdPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { EntityDetailPage } from "./pages/EntityDetailPage";
 import { InboxPage } from "./pages/InboxPage";
@@ -39,7 +38,6 @@ export default function App() {
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/p/:key" element={<ProjectPage />} />
               <Route path="/p/:key/e/:id" element={<EntityDetailPage />} />
-              <Route path="/p/:key/agents-md" element={<AgentsMdPage />} />
               <Route path="/search" element={<SearchPage />} />
             </Route>
             {/* Tasks lives at "/"; send stale or mistyped paths there instead

@@ -165,7 +165,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
           }
         ],
         tags: [
-          { name: "projects", description: "Project lifecycle and AGENTS.md." },
+          { name: "projects", description: "Project lifecycle." },
           { name: "entities", description: "Tasks and notes." },
           { name: "tasks", description: "Task calendar queries (range + backlog)." },
           { name: "search", description: "Hybrid retrieval." },

@@ -342,12 +342,14 @@ function ProjectCard({
         </span>
       </div>
       <div className="text-sm font-medium text-kumo-default mt-1 truncate">{project.name}</div>
+      {project.description && (
+        <div className="text-xxs text-kumo-subtle mt-0.5 truncate">{project.description}</div>
+      )}
       <div className="text-xxs text-kumo-subtle mt-1 flex items-center gap-2">
         <span>{counts?.open ?? 0} open</span>
         {counts && counts.overdue > 0 && (
           <span className="text-kumo-danger font-medium">{counts.overdue} overdue</span>
         )}
-        {project.agentsMd && <span className="text-kumo-placeholder">· AGENTS.md</span>}
       </div>
     </Link>
   );

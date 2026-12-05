@@ -25,7 +25,7 @@ export async function createProject(
       status: input.status,
       color: input.color,
       icon: input.icon,
-      agentsMd: input.agentsMd,
+      description: input.description,
       ownerUserId: scope.userId ?? null,
       visibility: input.visibility ?? "private",
       archivedAt: input.status === "archived" ? new Date() : null

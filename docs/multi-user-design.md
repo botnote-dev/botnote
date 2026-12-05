@@ -28,7 +28,7 @@ billing) is a later, commercial-edition concern. Its foundation, isolation by
   inviting and removing people, embedding and timezone settings. No role sees
   another person's private project, the owner included.
 - Any member of a shared project can read and write everything in it,
-  including the project's name and AGENTS.md.
+  including the project's name and description.
 
 Rejected alternatives: per-entity permissions and per-project member lists
 (too much surface for two to ten people; revisit when a team asks), and

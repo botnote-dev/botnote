@@ -1,11 +1,10 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
-import { Button, LinkButton } from "@cloudflare/kumo/components/button";
+import { Button } from "@cloudflare/kumo/components/button";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
 import {
   BrainIcon,
   KanbanIcon,
   LockIcon,
-  RobotIcon,
   SlidersHorizontalIcon,
   UsersIcon
 } from "@phosphor-icons/react";
@@ -20,7 +19,7 @@ import { ProjectIcon } from "../components/ProjectIcon";
 import { PROJECT_STATUS_LABEL } from "../lib/projectStatus";
 import { useModals } from "../state/modals";
 
-type Tab = "tasks" | "notes" | "agents-md";
+type Tab = "tasks" | "notes";
 
 export function ProjectPage() {
   const { key } = useParams<{ key: string }>();
@@ -77,6 +76,11 @@ export function ProjectPage() {
             {project.key}
           </span>
           <span className="text-sm font-semibold text-kumo-default truncate">{project.name}</span>
+          {project.description && (
+            <span className="hidden lg:inline text-xs text-kumo-subtle truncate">
+              {project.description}
+            </span>
+          )}
           <Badge variant="secondary" className="hidden sm:inline-flex">
             {PROJECT_STATUS_LABEL[project.status]}
           </Badge>
@@ -125,16 +129,6 @@ export function ProjectPage() {
               }
             ]}
           />
-          <LinkButton
-            href={`/p/${project.key}/agents-md`}
-            variant="ghost"
-            size="sm"
-            icon={<RobotIcon size={14} />}
-            aria-label="AGENTS.md"
-            className="text-kumo-subtle"
-          >
-            <span className="hidden sm:inline">AGENTS.md</span>
-          </LinkButton>
         </div>
       </div>
 

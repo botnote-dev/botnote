@@ -121,22 +121,24 @@ pg_restore --no-owner --no-privileges -d botnote_restore pg-dump-botnote-<id>.dm
 
 ## Checkouts on the maintainer's machines
 
-- `/Users/jianhua/botnote-dev` is the development checkout. All branches and
-  PRs start here.
-- `/Users/jianhua/botnote` is no longer a production checkout. It is only the
-  marketplace source for the Claude Code plugin, so keep it on a release tag
-  with a clean tree.
+- `/Users/jianhua/botnote-dev` on the MacBook is the development checkout. All
+  branches and PRs start here.
+- The Claude Code plugin installs from the GitHub marketplace, not from a
+  local checkout.
 
 ## Legacy Mac instance (rollback copy)
 
-The previous production ran on a Mac: a launchd agent `com.botnote.daemon`
-serving `dist/cli.js` on port 4280 from `/Users/jianhua/botnote`, a Postgres
-container on `127.0.0.1:55434`, and a Cloudflare Tunnel in front.
+The previous production ran on a Mac mini: a launchd agent
+`com.botnote.daemon` serving `dist/cli.js` on port 4280 from
+`/Users/jianhua/botnote`, a Postgres container on `127.0.0.1:55434`, and a
+Cloudflare Tunnel in front.
 
 - The daemon and its nightly backup job are stopped and disabled.
 - The tunnel no longer has an ingress rule for `botnote.net`.
-- The old database and the final pre-cutover dump in `~/botnote-backups/` are
-  kept as the rollback copy.
+- The old database container (`botnote-postgres`) is the only rollback copy
+  left. The dump directory `~/botnote-backups/` and the development checkout
+  on that machine were deleted on 2026-12-04, once the VPS backups had been
+  restored successfully.
 
 Two scripts still target that instance and do nothing for the VPS:
 

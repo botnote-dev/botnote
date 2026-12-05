@@ -1,8 +1,8 @@
 # AGENTS.md — botnote codebase
 
 Imperative conventions for any agent working on the botnote codebase itself.
-(This is NOT the per-project AGENTS.md that botnote stores for users — that
-lives in the `projects.agents_md` column.)
+(botnote itself stores no per-project AGENTS.md: a project carries a one-line
+`description`, and conventions for agents live in pinned notes.)
 
 ## Critical
 

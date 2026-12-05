@@ -7,7 +7,7 @@ When invoked:
 
 1. Call `mcp__botnote__opening_brief` with no `projectId`.
 
-2. Render the returned `markdown` field verbatim. The daemon formats sections such as AGENTS.md, Pinned Notes, Open Tasks, and Recent Activity.
+2. Render the returned `markdown` field verbatim. The daemon formats sections such as Projects, Pinned Notes, Open Tasks, and Recent Activity.
 
 3. After the brief, add a single line if a task or project looks worth opening, suggesting `/start-work <TASK-KEY>` to pick up a task or `/start-work <PROJECT-KEY>` for project context.
 

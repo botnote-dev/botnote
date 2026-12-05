@@ -379,7 +379,7 @@ describe("projectLookup", () => {
       status: "active" as const,
       color: "#000",
       icon: "📁",
-      agentsMd: "",
+      description: "",
     ownerUserId: null,
     visibility: "private" as const,
       archivedAt: null,

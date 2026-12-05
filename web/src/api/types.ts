@@ -43,7 +43,8 @@ export interface Project {
   status: ProjectStatus;
   color: string;
   icon: string;
-  agentsMd: string;
+  /** One line saying what the project is; agents match work to it. */
+  description: string;
   /** null on an instance that has no accounts yet. */
   ownerUserId: string | null;
   visibility: ProjectVisibility;
@@ -288,7 +289,6 @@ export interface EmbeddingBackfillResponse {
 
 export interface OpeningBriefResponse {
   project: Project | null;
-  agentsMd: string;
   pinnedNotes: Entity[];
   openTasks: Entity[];
   recent: Entity[];
@@ -358,7 +358,7 @@ export interface CreateProjectInput {
   status?: ProjectStatus;
   color?: string;
   icon?: string;
-  agentsMd?: string;
+  description?: string;
   visibility?: ProjectVisibility;
 }
 
@@ -367,7 +367,7 @@ export interface UpdateProjectInput {
   status?: ProjectStatus;
   color?: string;
   icon?: string;
-  agentsMd?: string;
+  description?: string;
   visibility?: ProjectVisibility;
 }
 

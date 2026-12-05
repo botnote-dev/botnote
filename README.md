@@ -10,7 +10,7 @@ Three things only:
 
 1. **Project management** — projects and tasks with status, priority, due dates, and stable identifiers.
 2. **Memory** — Markdown notes holding conclusions to apply again: decisions and their reasons, preferences, gotchas, conventions. Project-level or workspace-wide. Tagged, optionally pinned, found by hybrid retrieval (BM25 + vector + time decay).
-3. **Worklog** — append-only progress entries on a task: what was done, what's next, what's blocking. The opening brief bundles AGENTS.md, pinned memory, open tasks, and the latest worklog of each in-progress task, so the next session resumes where the last one stopped.
+3. **Worklog** — append-only progress entries on a task: what was done, what's next, what's blocking. The opening brief bundles the project description, pinned memory, open tasks, and the latest worklog of each in-progress task, so the next session resumes where the last one stopped.
 
 ### Worklog or memory?
 
@@ -271,7 +271,7 @@ A=http://localhost:4280
 
 PID=$(curl -s -X POST $A/v1/projects \
   -H 'content-type: application/json' \
-  -d '{"key":"DEMO","name":"Demo","agentsMd":"ALWAYS run tests"}' \
+  -d '{"key":"DEMO","name":"Demo","description":"Demo project for the quick start"}' \
   | jq -r .id)
 
 curl -s -X POST $A/v1/tasks \
@@ -362,11 +362,19 @@ claude mcp add --transport http botnote https://botnote.example.com/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
+```bash
+# Codex, with the token in the BOTNOTE_TOKEN environment variable
+codex mcp add botnote --url https://botnote.example.com/mcp \
+  --bearer-token-env-var BOTNOTE_TOKEN
+```
+
+Codex reads that variable every time it starts. To keep the token out of the
+environment, write the header into `~/.codex/config.toml` instead:
+
 ```toml
-# Codex: ~/.codex/config.toml, with the token in the BOTNOTE_TOKEN env var
 [mcp_servers.botnote]
 url = "https://botnote.example.com/mcp"
-bearer_token_env_var = "BOTNOTE_TOKEN"
+http_headers = { Authorization = "Bearer <token>" }
 ```
 
 ```json
@@ -526,8 +534,8 @@ source = "/absolute/path/to/botnote"
 ```
 
 The Codex plugin carries the workflow skills only. Codex plugins cannot ask
-each user for a URL, so add your daemon's `/mcp` endpoint to
-`~/.codex/config.toml` once, as shown under [MCP](#mcp).
+each user for a URL, so connect your daemon's `/mcp` endpoint once with
+`codex mcp add`, as shown under [MCP](#mcp).
 
 ### Cursor
 
@@ -577,13 +585,13 @@ botnote exposes the following tools + resources at `/mcp`.
 
 | tool | annotations | what it does |
 |---|---|---|
-| `opening_brief` | `readOnly` | Project or workspace context bundle (AGENTS.md + pinned notes + open tasks + recent) |
+| `opening_brief` | `readOnly` | Project context bundle (description + pinned notes + open tasks + recent); without a project, the project index |
 | `search` | `readOnly` | Hybrid retrieval over tasks and notes |
 | `recent` | `readOnly` | Recent activity, filterable |
 | `list_projects` | `readOnly` | List non-archived projects (`includeArchived` includes archived) |
-| `get_project` | `readOnly` | Fetch a project by key, including AGENTS.md |
+| `get_project` | `readOnly` | Fetch a project by key, including its description |
 | `create_project` | — | Create a project |
-| `update_project` | `destructive idempotent` | Update project status, name, color, icon, or AGENTS.md |
+| `update_project` | `destructive idempotent` | Update project status, name, description, color, or icon |
 | `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID |
 | `get_entity_by_key` | `readOnly` | Fetch one task or note by human-readable identifier, e.g. `DEMO-12` |
 | `create_task` | `idempotent` | Create a structured task |
@@ -600,30 +608,18 @@ botnote exposes the following tools + resources at `/mcp`.
 
 - `botnote://workspace` — workspace overview: project index + most recent activity (text/markdown).
 
-## Per-project AGENTS.md
+## How an agent finds the right project
 
-The whole point of botnote's `agents_md` field is to push project-level conventions into agents' working context without per-session prompt engineering.
+Every project has a one-line `description` ("Marketing site for the bakery,
+repo acme/site"). `opening_brief` without a project lists every project the
+caller can see with its description and open task count, and tells the agent to
+pick the one the session's work belongs to and call `opening_brief` again with
+its key. If none fits, the agent asks or offers to create a project instead of
+filing work at workspace level.
 
-Recommended structure (< 200 lines, imperative tone):
-
-```markdown
-## Critical
-- NEVER commit .env or credentials.
-- ALWAYS run `pnpm typecheck` before commit.
-
-## Stack
-- Node 20 + TypeScript ESM, pnpm.
-- Postgres + drizzle ORM.
-
-## Layout
-- src/db/, src/service/, src/rest/, src/mcp/
-
-## Rules
-- Idempotent writes via `idempotency_key`.
-- No console.log outside cli.ts.
-```
-
-Each MCP tool call inside a project should be preceded by `opening_brief({ projectId })` so the agent has AGENTS.md + recent context loaded.
+Conventions every session in a project must follow (deploy steps, test
+commands, gotchas) go in pinned memory: `remember` with `pinned: true`. The
+project brief prints pinned notes in full.
 
 ## Status
 

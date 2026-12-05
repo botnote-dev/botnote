@@ -142,7 +142,7 @@ describe("GhostChip", () => {
       status: "active" as const,
       color: "#ff6600",
       icon: "circle",
-      agentsMd: "",
+      description: "",
     ownerUserId: null,
     visibility: "private" as const,
       archivedAt: null,

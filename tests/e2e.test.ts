@@ -68,7 +68,7 @@ describe("botnote E2E cross-transport", () => {
       body: JSON.stringify({
         key: "E2E",
         name: "Cross-transport",
-        agentsMd: "ALWAYS write idempotency_key"
+        description: "Cross-transport smoke project"
       })
     });
     expect(projectResp.ok).toBe(true);
@@ -92,7 +92,7 @@ describe("botnote E2E cross-transport", () => {
     });
     const briefText = (briefResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(briefText).toContain("Cross-transport");
-    expect(briefText).toContain("ALWAYS write idempotency_key");
+    expect(briefText).toContain("Cross-transport smoke project");
     expect(briefText).toContain("Use Reciprocal Rank Fusion");
 
     const searchResp = await mcpClient.callTool({
@@ -147,14 +147,14 @@ describe("botnote E2E cross-transport", () => {
     expect(searchData.hits[0]?.entity.title).toBe("MCP-side note about AGENTS.md");
   });
 
-  it("AGENTS.md is reachable from MCP get_project tool", async () => {
+  it("the project description is reachable from MCP get_project and list_projects", async () => {
     const projectResp = await fetch(`${baseUrl}/v1/projects`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         key: "DOC",
-        name: "AGENTS test",
-        agentsMd: "## NEVER push to main\n## ALWAYS run pnpm test before commit"
+        name: "Description test",
+        description: "Docs site for the bakery, repo acme/docs"
       })
     });
     const project = (await projectResp.json()) as { id: string };
@@ -164,8 +164,11 @@ describe("botnote E2E cross-transport", () => {
       arguments: { projectId: project.id }
     });
     const mdText = (mdResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(mdText).toContain("NEVER push to main");
-    expect(mdText).toContain("pnpm test");
+    expect(mdText).toContain("Docs site for the bakery, repo acme/docs");
+
+    const listResp = await mcpClient.callTool({ name: "list_projects", arguments: {} });
+    const listText = (listResp.content as Array<{ text: string }>)[0]?.text ?? "";
+    expect(listText).toContain("Docs site for the bakery, repo acme/docs");
   });
 
   it("REST archives projects and lists archived projects only when requested", async () => {
@@ -370,16 +373,17 @@ describe("botnote E2E cross-transport", () => {
     await fetch(`${baseUrl}/v1/projects`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ key: "HOOK", name: "Hook brief", agentsMd: "NEVER deploy on a Friday" })
+      body: JSON.stringify({ key: "HOOK", name: "Hook brief", description: "Hook brief fixture, repo acme/hook" })
     });
 
     const workspace = await runSessionStartHook({ BOTNOTE_URL: baseUrl });
     expect(workspace.status).toBe(0);
     expect(workspace.stdout).toContain("botnote opening brief");
+    expect(workspace.stdout).toContain("HOOK — Hook brief: Hook brief fixture, repo acme/hook");
 
     const project = await runSessionStartHook({ BOTNOTE_URL: baseUrl, BOTNOTE_PROJECT: "HOOK" });
     expect(project.status).toBe(0);
-    expect(project.stdout).toContain("NEVER deploy on a Friday");
+    expect(project.stdout).toContain("Hook brief fixture, repo acme/hook");
   });
 
   it("SessionStart hook stays silent when switched off or the daemon is unreachable", async () => {

@@ -244,7 +244,7 @@ const ProjectRecord = z.object({
   status: z.string().default("active"),
   color: z.string().default("#5e6ad2"),
   icon: z.string().default("circle"),
-  agentsMd: z.string().default(""),
+  description: z.string().default(""),
   visibility: z.enum(PROJECT_VISIBILITIES).default("private"),
   archivedAt: IsoNull,
   nextSeq: z.number().int().min(1).default(1),

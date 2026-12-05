@@ -162,7 +162,7 @@ describe("botnote MCP", () => {
   it("create_project + remember + search round-trip", async () => {
     const createResp = await client.callTool({
       name: "create_project",
-      arguments: { key: "MCP", name: "MCP Test", agentsMd: "## NEVER ship without tests" }
+      arguments: { key: "MCP", name: "MCP Test", description: "Fixture project for the MCP tests" }
     });
     const createText = (createResp.content as Array<{ type: string; text: string }>)[0]?.text ?? "";
     expect(createText).toMatch(/created project MCP/);
@@ -382,14 +382,14 @@ describe("botnote MCP", () => {
     expect(archiveText).toContain("archived");
   });
 
-  it("opening_brief returns AGENTS.md + open tasks markdown", async () => {
+  it("opening_brief returns the project description + open tasks markdown", async () => {
     const tools = await client.listTools();
     expect(tools.tools.length).toBeGreaterThan(0);
 
     // Re-use the project from prior test by re-creating (idempotent via key check)
     const createResp = await client.callTool({
       name: "create_project",
-      arguments: { key: "MCP", name: "MCP Test", agentsMd: "## NEVER ship without tests" }
+      arguments: { key: "MCP", name: "MCP Test", description: "Fixture project for the MCP tests" }
     });
     const text = (createResp.content as Array<{ text: string }>)[0]?.text ?? "";
     const projectId = await idFrom(text);
@@ -415,8 +415,7 @@ describe("botnote MCP", () => {
     });
     const briefText = (briefResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(briefText).toMatch(/# Project: MCP/);
-    expect(briefText).toMatch(/AGENTS.md/);
-    expect(briefText).toMatch(/NEVER ship without tests/);
+    expect(briefText).toMatch(/Fixture project for the MCP tests/);
     expect(briefText).toMatch(/Ship botnote v0/);
     expect(briefText).toMatch(/\[MCP-\d+\] Ship botnote v0/);
     expect(briefText).toMatch(/MCP-\d+ · Ship botnote v0/);

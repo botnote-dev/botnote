@@ -298,7 +298,7 @@ export interface ProjectDTO {
   status: string;
   color: string;
   icon: string;
-  agentsMd: string;
+  description: string;
   /** Absent on servers older than 0.3. */
   visibility?: "private" | "shared";
   archivedAt: string | null;
@@ -413,7 +413,6 @@ export interface OpeningBriefDTO {
   openTasks: EntityDTO[];
   latestWorklog?: EntityDTO[];
   recentActivity: EntityDTO[];
-  agentsMd: string;
   markdown: string;
 }
 
@@ -425,7 +424,7 @@ export interface CreateProjectBody {
   status?: string;
   color?: string;
   icon?: string;
-  agentsMd?: string;
+  description?: string;
   visibility?: "private" | "shared";
 }
 
@@ -434,7 +433,7 @@ export interface UpdateProjectBody {
   status?: string;
   color?: string;
   icon?: string;
-  agentsMd?: string;
+  description?: string;
   visibility?: "private" | "shared";
 }
 
