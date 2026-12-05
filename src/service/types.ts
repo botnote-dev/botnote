@@ -324,7 +324,7 @@ export const CreateProjectInput = z
     status: ProjectStatusEnum.default("active"),
     color: HexColor.default("#5e6ad2"),
     icon: IconName.default("circle"),
-    agentsMd: z.string().default(""),
+    description: z.string().max(300).default(""),
     visibility: ProjectVisibilityEnum.optional()
   })
   .strict();
@@ -336,7 +336,7 @@ export const UpdateProjectInput = z
     status: ProjectStatusEnum.optional(),
     color: HexColor.optional(),
     icon: IconName.optional(),
-    agentsMd: z.string().optional(),
+    description: z.string().max(300).optional(),
     visibility: ProjectVisibilityEnum.optional()
   })
   .strict();

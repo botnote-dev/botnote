@@ -17,6 +17,7 @@ export function EditProjectModal({ projectId }: { projectId: string }) {
   const { data: me } = useMe();
 
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [visibility, setVisibility] = useState<ProjectVisibility>("private");
   const [status, setStatus] = useState<ProjectStatus>("active");
   const [color, setColor] = useState(DEFAULT_PROJECT_COLOR);
@@ -25,6 +26,7 @@ export function EditProjectModal({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (project) {
       setName(project.name);
+      setDescription(project.description);
       setStatus(project.status);
       setColor(project.color);
       setIcon(project.icon);
@@ -33,6 +35,7 @@ export function EditProjectModal({ projectId }: { projectId: string }) {
   }, [
     project?.id,
     project?.name,
+    project?.description,
     project?.status,
     project?.color,
     project?.icon,
@@ -50,6 +53,7 @@ export function EditProjectModal({ projectId }: { projectId: string }) {
   const loadedProject = project;
   const dirty =
     name !== loadedProject.name ||
+    description.trim() !== loadedProject.description ||
     status !== loadedProject.status ||
     color !== loadedProject.color ||
     icon !== loadedProject.icon ||
@@ -68,6 +72,7 @@ export function EditProjectModal({ projectId }: { projectId: string }) {
             id: loadedProject.id,
             fields: {
               name: name.trim(),
+              description: description.trim(),
               status,
               color,
               icon,
@@ -84,6 +89,15 @@ export function EditProjectModal({ projectId }: { projectId: string }) {
           className="w-full"
           value={name}
           onChange={(e) => setName(e.target.value)}
+        />
+        <Input
+          label="Description"
+          className="w-full"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Marketing site for the bakery, repo acme/site"
+          maxLength={300}
+          description="One line on what this project is. Agents use it to pick the right project."
         />
         <IconColorPicker
           icon={icon}

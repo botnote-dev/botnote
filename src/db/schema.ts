@@ -95,7 +95,8 @@ export const projects = pgTable(
     status: text("status").notNull().default("active"),
     color: text("color").notNull().default("#5e6ad2"),
     icon: text("icon").notNull().default("circle"),
-    agentsMd: text("agents_md").notNull().default(""),
+    // One line saying what the project is; agents match it to the work at hand.
+    description: text("description").notNull().default(""),
     // null only while the instance has no accounts.
     ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
     // private: the owner and the owner's agents. shared: every member.

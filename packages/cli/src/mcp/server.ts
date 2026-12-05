@@ -292,32 +292,28 @@ const IconName = z.string().min(1).max(40).regex(/^[a-z0-9_-]+$/);
  * (Claude Code injects it into the agent's context). Keep it short — this is
  * always-on context for every session that connects to botnote.
  */
-const SERVER_INSTRUCTIONS = `botnote is the user's task + memory system. Rules for agents:
+const SERVER_INSTRUCTIONS = `botnote is the user's task + memory system. Use it in every session, without being asked.
 
-Proactive task capture (create first, then tell the user):
-- Before starting work the user asked for (build, fix, change, investigate), make sure it has a botnote task. If none matches, create one with create_task, then report it in one line ("Added BOT-55: <title>"). Do not wait to be reminded.
-- When new work emerges mid-task that is outside the current task's scope (a bug found, a follow-up, a deferred "later" item), create a task for it linked via parentId instead of silently doing it or letting it drop.
-- Ask first only when the project is ambiguous or the work needs splitting into several tasks. Otherwise just create it — tasks are cheap and the user can cancel them.
-- Your client's built-in todo/plan list is session-scratch and does not replace botnote tasks.
-- Skip trivial asks (questions, one-line tweaks finished in the same turn).
+Session start:
+- Call opening_brief before anything else. Without a project it lists the projects you can see: pick the one this session's work belongs to (match name and description to the repository or the request) and call opening_brief again with its key.
+- File tasks and memories under that project, never at workspace level. If no project fits, ask the user which to use or offer create_project. Do not guess between two plausible projects.
 
-Task scope:
-- Keep tasks small: one focused session (roughly ≤1 hour). Propose splitting bigger work into a parent milestone task plus small subtasks via parentId.
+Tasks (create first, then tell the user):
+- Before starting work the user asked for (build, fix, change, investigate), make sure it has a task. If none matches, create_task, then report it in one line ("Added BOT-55: <title>"). Skip trivial asks finished in the same turn.
+- Work that emerges outside the current task's scope (a bug found, a follow-up, a "later" item) gets its own task linked via parentId.
+- Keep tasks to one focused session; split bigger work into a parent task plus subtasks.
+- Set in_progress when you start and done when finished. Your client's todo list does not replace botnote tasks.
 
-References:
-- Refer to tasks and notes by their KEY-SEQ identifier (e.g. BOT-55) when talking to the user, never by UUID.
-- The task status value \`rejected\` means cancelled. Say "cancelled" / "cancel" when talking to the user, never "rejected" / "reject".
+Worklog vs memory:
+- What happened → add_worklog on the task: what was done, what's next, blockers. Write one when pausing or finishing.
+- A conclusion to apply next time (decision and its reason, user preference, gotcha, convention) → remember, the moment you draw it, with the source task as parentId. Pin (pinned=true) conventions every session in the project must follow.
+- When a memory is outdated, remember the new fact with supersedes=<old id> instead of keeping both.
 
-Worklog vs memory — ask "is this a record of what happened, or a conclusion about what to do next time?":
-- Record → worklog (add_worklog on the task): what was done, what's next, blockers. Task-level, chronological. The opening brief shows the latest entry per in_progress task, so write one when pausing or finishing work.
-- Conclusion → memory (remember): a rule, decision and its reason, user preference, gotcha, or convention you would apply again. Project-level or wider. Write it the moment you draw it, not only at the end. If it came out of a task, pass that task as parentId (its source); the memory still stands on its own.
-- Worklog stays searchable, so "how was X done before?" is answered from it. When the same lesson keeps coming up there, distill it into a memory.
-- When a memory becomes outdated, remember the new fact with supersedes=<old memory id> instead of leaving both. If remember reports similar memories, supersede or update instead of duplicating.
+Talking to the user:
+- Refer to tasks and notes by KEY-SEQ (BOT-55), never by UUID. Status \`rejected\` means cancelled: say "cancelled".
 
-Product feedback:
-- When botnote ITSELF gets in your way — a tool misbehaves, a capability is missing, a workflow is awkward — file it with submit_feedback (category: bug/feature/friction/idea). Do not create tasks in the user's projects for botnote product issues, and check list_feedback first to avoid duplicates.
-
-Session start: call opening_brief first to load project context.`;
+If botnote itself misbehaves or lacks something, file it with submit_feedback (check list_feedback first), not as a task in the user's projects.
+`;
 
 export function buildMcpServer(ctx: McpServerContext): McpServer {
   const server = new McpServer(
@@ -428,7 +424,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Opening Brief",
       description:
-        "CALL THIS FIRST when starting work on a project. Fetch the agent context bundle: AGENTS.md + PINNED NOTES (full text, user-curated must-read context like deployment steps, important conventions) + open tasks + recent activity. Returns markdown.",
+        "CALL THIS FIRST. With a project: its description, PINNED NOTES (full text, user-curated must-read context like deployment steps, important conventions), open tasks and recent activity. Without one: the list of projects plus what sits outside every project; then call it again with the project the work belongs to. Returns markdown.",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -562,7 +558,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         (p) =>
           `${p.key.padEnd(10)} ${p.name}  (status: ${p.status}${p.visibility ? `, ${p.visibility}` : ""}, icon: ${p.icon}, color: ${p.color}${
             p.archivedAt ? `, archived: ${p.archivedAt}` : ""
-          })`
+          })${p.description ? `\n${" ".repeat(11)}${p.description}` : ""}`
       );
       return {
         content: [{ type: "text", text: projects.length ? lines.join("\n") : "no projects" }]
@@ -577,7 +573,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Get Project",
       description:
-        "Fetch a single project, including its AGENTS.md. Accepts either the UUID or the human-readable key (e.g. 'BOT').",
+        "Fetch a single project with its description. Accepts either the UUID or the human-readable key (e.g. 'BOT').",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -620,7 +616,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         "- `status`: planned, active, watching, paused, or archived. Use archived for completed, canceled, or historical projects.\n" +
         "- `color`: hex like '#5e6ad2' (Linear blue) by default. Pick a color that contrasts with the existing palette.\n" +
         "- `icon`: lowercase kebab name from lucide-react (e.g. 'rocket', 'brain', 'package', 'archive').\n" +
-        "- `agentsMd`: write project-level conventions agents should follow (test commands, deploy steps, important gotchas). Surfaced in opening_brief.\n" +
+        "- `description`: one line saying what the project is, e.g. 'Marketing site for the bakery, Next.js repo acme/site'. Agents use it to match work to the project. Conventions agents must follow go in pinned memories, not here.\n" +
         "- `visibility`: omit for private (only the person you work for sees it). Pass 'shared' only when they ask to share the project with everyone on the instance.",
       annotations: {
         readOnlyHint: false,
@@ -634,11 +630,11 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         status: z.enum(PROJECT_STATUSES).default("active"),
         color: HexColor.default("#5e6ad2"),
         icon: IconName.default("circle"),
-        agentsMd: z.string().default(""),
+        description: z.string().max(300).default(""),
         visibility: z.enum(["private", "shared"]).optional()
       }
     },
-    async ({ key, name, status, color, icon, agentsMd, visibility }) => {
+    async ({ key, name, status, color, icon, description, visibility }) => {
       try {
         const existing = await c.getProjectByKey(key);
         return {
@@ -653,7 +649,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         status,
         color,
         icon,
-        agentsMd,
+        description,
         ...(visibility ? { visibility } : {})
       });
       return {
@@ -674,7 +670,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Update Project",
       description:
-        "Update a project's status, name, color, icon, AGENTS.md, or visibility. Use status='archived' for completed, canceled, or historical projects. Only the project's owner can change `visibility` ('private' or 'shared'); change it only when asked.",
+        "Update a project's status, name, description, color, icon, or visibility. Use status='archived' for completed, canceled, or historical projects. Only the project's owner can change `visibility` ('private' or 'shared'); change it only when asked.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -687,7 +683,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         status: z.enum(PROJECT_STATUSES).optional(),
         color: HexColor.optional(),
         icon: IconName.optional(),
-        agentsMd: z.string().optional(),
+        description: z.string().max(300).optional(),
         visibility: z.enum(["private", "shared"]).optional()
       }
     },

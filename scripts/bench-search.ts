@@ -86,7 +86,7 @@ async function main(): Promise<void> {
 
   try {
     await cleanup();
-    const projectDefaults = { status: "active" as const, color: "#5e6ad2", icon: "circle", agentsMd: "" };
+    const projectDefaults = { status: "active" as const, color: "#5e6ad2", icon: "circle", description: "" };
     const projectIds: string[] = [];
     for (let i = 0; i < PROJECT_COUNT; i++) {
       const p = await createProject(scope, db, {

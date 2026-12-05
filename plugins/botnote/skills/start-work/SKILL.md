@@ -25,7 +25,7 @@ Argument: `<task-key-or-project-key>`.
    - Render the brief and ask which task the user wants to start. Do not auto-pick a task unless the user clearly named one.
 
 4. Render the brief's `markdown` field verbatim. It includes:
-   - AGENTS.md project conventions
+   - the project description
    - pinned notes
    - open tasks
    - recent activity

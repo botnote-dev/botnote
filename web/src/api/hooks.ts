@@ -413,20 +413,6 @@ export function useDeleteEntity() {
   });
 }
 
-/** Convenience wrapper around useUpdateProject for the AGENTS.md editor. */
-export function useSetAgentsMd() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, agentsMd }: { id: string; agentsMd: string }) =>
-      api.updateProject(id, { agentsMd }),
-    onSuccess: (project) => {
-      qc.invalidateQueries({ queryKey: ["project", "by-key", project.key] });
-      qc.invalidateQueries({ queryKey: ["opening-brief", project.id] });
-      qc.invalidateQueries({ queryKey: ["projects"] });
-    }
-  });
-}
-
 export function useTokens() {
   return useQuery({
     queryKey: ["tokens"],

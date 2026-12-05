@@ -429,7 +429,7 @@ export async function registerRoutes(
 
   app.get(
     "/v1/projects/:id",
-    { schema: { tags: ["projects"], summary: "Fetch a project by id (includes AGENTS.md)", params: IdParams } },
+    { schema: { tags: ["projects"], summary: "Fetch a project by id", params: IdParams } },
     async (req, reply) => {
       const { id } = IdParams.parse(req.params);
       const p = await getProject(req.scope, ctx.db, id);
@@ -443,7 +443,7 @@ export async function registerRoutes(
     {
       schema: {
         tags: ["projects"],
-        summary: "Update project (status, name, color, icon, agents_md)",
+        summary: "Update project (status, name, description, color, icon)",
         params: IdParams,
         body: UpdateProjectInput
       }
@@ -489,7 +489,7 @@ export async function registerRoutes(
         tags: ["brief"],
         summary: "Opening brief for a project",
         description:
-          "Returns the agent context bundle: AGENTS.md, pinned notes, open tasks, and recent activity. Also returns a markdown-formatted version.",
+          "Returns the agent context bundle: pinned notes, open tasks, and recent activity. Also returns a markdown-formatted version.",
         params: IdParams,
         body: OpeningBriefBody
       }

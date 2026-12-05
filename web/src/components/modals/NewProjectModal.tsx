@@ -1,5 +1,5 @@
 import { Button } from "@cloudflare/kumo/components/button";
-import { Input, InputArea } from "@cloudflare/kumo/components/input";
+import { Input } from "@cloudflare/kumo/components/input";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCreateProject } from "../../api/hooks";
@@ -16,7 +16,7 @@ export function NewProjectModal() {
   const [name, setName] = useState("");
   const [status, setStatus] = useState<ProjectStatus>("active");
   const [visibility, setVisibility] = useState<ProjectVisibility>("private");
-  const [agentsMd, setAgentsMd] = useState("");
+  const [description, setDescription] = useState("");
   const [color, setColor] = useState(DEFAULT_PROJECT_COLOR);
   const [icon, setIcon] = useState(DEFAULT_PROJECT_ICON);
   const create = useCreateProject();
@@ -38,7 +38,7 @@ export function NewProjectModal() {
             color,
             icon,
             visibility,
-            agentsMd: agentsMd.trim()
+            description: description.trim()
           });
           close();
           navigate(`/p/${p.key}`);
@@ -88,12 +88,14 @@ export function NewProjectModal() {
           <option value="private">Private · only you and your agents</option>
           <option value="shared">Shared · everyone on this botnote</option>
         </NativeSelect>
-        <InputArea
-          label="AGENTS.md (optional)"
-          className="h-24 w-full resize-y py-1.5 font-mono text-xs leading-snug"
-          value={agentsMd}
-          onChange={(e) => setAgentsMd(e.target.value)}
-          placeholder="## Critical&#10;- ALWAYS run pnpm typecheck before commit."
+        <Input
+          label="Description (optional)"
+          className="w-full"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Marketing site for the bakery, repo acme/site"
+          maxLength={300}
+          description="One line on what this project is. Agents use it to pick the right project."
         />
         <div className="flex justify-end gap-2 pt-1">
           <Button type="button" onClick={close}>

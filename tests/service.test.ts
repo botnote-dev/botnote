@@ -92,7 +92,7 @@ describe("botnote service", () => {
     const p = await createProject(S, db, {
       key: "TEST",
       name: "Test Project",
-      agentsMd: "## Rules\nALWAYS test."
+      description: "Fixture project"
     });
     expect(p.key).toBe("TEST");
     expect(p.status).toBe("active");
@@ -1012,11 +1012,11 @@ describe("botnote service", () => {
     expect(dup.created).toBe(false);
   });
 
-  it("updateProject edits AGENTS.md", async () => {
+  it("updateProject edits the description", async () => {
     const p = await createProject(S, db, { key: "AGT", name: "Agt" });
-    expect(p.agentsMd).toBe("");
-    const updated = await updateProject(S, db, p.id, { agentsMd: "## Be brief." });
-    expect(updated.agentsMd).toBe("## Be brief.");
+    expect(p.description).toBe("");
+    const updated = await updateProject(S, db, p.id, { description: "Agent test fixture" });
+    expect(updated.description).toBe("Agent test fixture");
   });
 
   it("search returns BM25 hit on tsvector match", async () => {
@@ -1563,7 +1563,7 @@ describe("botnote service", () => {
     const p = await createProject(S, db, {
       key: "OBR",
       name: "OBR Project",
-      agentsMd: "## NEVER push to main"
+      description: "Opening brief fixture, repo acme/obr"
     });
     const openTask = await write(S, db, {
       kind: "task",
@@ -1598,17 +1598,51 @@ describe("botnote service", () => {
     });
     const brief = await openingBrief(S, db, { projectId: p.id, recentLimit: 10 });
     expect(brief.project?.key).toBe("OBR");
-    expect(brief.agentsMd).toContain("NEVER push");
+    expect(brief.projects).toEqual([]);
     expect(brief.openTasks.length).toBe(1);
     expect(brief.pinnedNotes.length).toBe(1);
     expect(brief.recent.length).toBe(3);
 
     const formatted = formatOpeningBrief(brief);
     expect(formatted).toContain("# Project: OBR");
+    expect(formatted).toContain("Opening brief fixture, repo acme/obr");
     expect(formatted).toContain("## Open Tasks");
     expect(formatted).toContain("## Pinned Notes");
     expect(formatted).toContain(`[OBR-${openTask.sequenceId}]`);
     expect(formatted).toMatch(/OBR-\d+ · Open task A/);
+  });
+
+  it("workspace openingBrief lists projects with their description and open task count", async () => {
+    const p = await createProject(S, db, {
+      key: "OBIX",
+      name: "Index Project",
+      description: "CLI calculator, repo acme/calc"
+    });
+    const base = {
+      kind: "task" as const,
+      projectId: p.id,
+      body: "",
+      tags: [],
+      actorKind: "human" as const,
+      metadata: {}
+    };
+    await write(S, db, { ...base, title: "Index open", status: "open" });
+    await write(S, db, { ...base, title: "Index started", status: "in_progress" });
+    await write(S, db, { ...base, title: "Index done", status: "done" });
+
+    const brief = await openingBrief(S, db, { recentLimit: 5 });
+    const entry = brief.projects?.find((x) => x.key === "OBIX");
+    expect(entry).toEqual({
+      key: "OBIX",
+      name: "Index Project",
+      description: "CLI calculator, repo acme/calc",
+      openTasks: 2
+    });
+
+    const formatted = formatOpeningBrief(brief);
+    expect(formatted).toContain("## Projects (");
+    expect(formatted).toContain("- OBIX — Index Project: CLI calculator, repo acme/calc (2 open tasks)");
+    expect(formatted).toContain("call opening_brief again with its key");
   });
 
   it("openingBrief surfaces in_progress tasks first and orders open tasks by urgency", async () => {

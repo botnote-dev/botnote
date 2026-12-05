@@ -4,7 +4,7 @@ import { entities, type Entity, type Project } from "../db/schema.js";
 import { blockersFor, type Blocker } from "./blockers.js";
 import { briefOkr, type BriefOkr } from "./okr.js";
 import { callerIdentity, formatIdentity, type CallerIdentity } from "./identity.js";
-import { getProject } from "./projects.js";
+import { getProject, listProjects } from "./projects.js";
 import { entityInScope, type Scope } from "./scope.js";
 import { readSessionSnapshot } from "./session_snapshot.js";
 import { tokenLabels } from "./tokens.js";
@@ -16,9 +16,18 @@ import {
 } from "./workspace_settings.js";
 import type { OpeningBriefInput } from "./types.js";
 
+export interface ProjectSummary {
+  key: string;
+  name: string;
+  description: string;
+  openTasks: number;
+}
+
 export interface OpeningBrief {
   project: Project | null;
-  agentsMd: string;
+  /** The projects this session can see, on the workspace brief only: an agent
+   *  that starts there has to find the project its work belongs to. */
+  projects: ProjectSummary[];
   pinnedNotes: Entity[];
   openTasks: Entity[];
   /** Latest worklog entry per in_progress task, so a resuming session sees
@@ -53,6 +62,34 @@ function formatSnapshot(snap: NonNullable<ReturnType<typeof readSessionSnapshot>
     .join("; ");
   if (filesLine) line += ` [${filesLine}]`;
   return line;
+}
+
+async function projectSummaries(scope: Scope, db: Database["db"]): Promise<ProjectSummary[]> {
+  const visible = await listProjects(scope, db);
+  if (visible.length === 0) return [];
+  const counts = await db
+    .select({ projectId: entities.projectId, n: sql<number>`count(*)::int` })
+    .from(entities)
+    .where(
+      and(
+        entityInScope(scope),
+        eq(entities.kind, "task"),
+        inArray(entities.status, ["open", "in_progress"]),
+        inArray(
+          entities.projectId,
+          visible.map((p) => p.id)
+        ),
+        isNull(entities.deletedAt)
+      )
+    )
+    .groupBy(entities.projectId);
+  const open = new Map(counts.map((c) => [c.projectId, c.n]));
+  return visible.map((p) => ({
+    key: p.key,
+    name: p.name,
+    description: p.description,
+    openTasks: open.get(p.id) ?? 0
+  }));
 }
 
 export async function openingBrief(
@@ -150,6 +187,7 @@ export async function openingBrief(
 
   const okr = await briefOkr(scope, db, input.projectId ?? null);
   const identity = await callerIdentity(scope, db, caller.tokenId);
+  const projectIndex = input.projectId ? [] : await projectSummaries(scope, db);
 
   const actorLabels: Record<string, string> = {};
   const people = await userNames(
@@ -167,7 +205,7 @@ export async function openingBrief(
 
   return {
     project,
-    agentsMd: project?.agentsMd ?? "",
+    projects: projectIndex,
     pinnedNotes,
     openTasks,
     latestWorklog,
@@ -251,6 +289,7 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
   const projectKey = brief.project?.key ?? null;
   if (brief.project) {
     lines.push(`# Project: ${brief.project.key} — ${brief.project.name}`);
+    if (brief.project.description) lines.push("", brief.project.description);
   } else {
     lines.push(`# Workspace`);
   }
@@ -266,9 +305,18 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     lines.push("");
   }
 
-  if (brief.agentsMd) {
-    lines.push("## AGENTS.md");
-    lines.push(brief.agentsMd.trim());
+  if (!brief.project) {
+    lines.push(`## Projects (${brief.projects.length})`);
+    for (const p of brief.projects) {
+      const about = p.description ? `: ${p.description}` : "";
+      const open = p.openTasks === 1 ? "1 open task" : `${p.openTasks} open tasks`;
+      lines.push(`- ${p.key} — ${p.name}${about} (${open})`);
+    }
+    lines.push(
+      brief.projects.length
+        ? "_This brief covers only what sits outside every project. Find the project this session's work belongs to (match its name and description to the repository or the request) and call opening_brief again with its key. If none fits, ask the user which project to use, or offer to create one; do not file project work at workspace level._"
+        : "_No projects yet. Before filing tasks or notes for a piece of work, offer to create a project for it with create_project._"
+    );
     lines.push("");
   }
 
@@ -369,7 +417,7 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
   }
 
   lines.push(
-    "_Reminders: when discussion turns into work, or new out-of-scope work appears mid-task, propose creating a task (confirm before creating; keep each task ≤1 focused session). Refer to entities by KEY-SEQ (e.g. BOT-55), never UUID._"
+    "_Reminders: when discussion turns into work, or new out-of-scope work appears mid-task, create a task for it, then tell the user in one line (keep each task ≤1 focused session; ask first only when the project is unclear). Refer to entities by KEY-SEQ (e.g. BOT-55), never UUID._"
   );
   lines.push("");
   lines.push(
