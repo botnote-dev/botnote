@@ -1,6 +1,18 @@
 {
-  "description": "botnote session tracking: remembers which botnote task this session works on, keeps one auto-captured session snapshot on it, and reminds the agent to write a worklog only after a long stretch without one. Never blocks the session.",
+  "description": "botnote session hooks: loads the opening brief into a new session, remembers which botnote task this session works on, keeps one auto-captured session snapshot on it, and reminds the agent to write a worklog only after a long stretch without one. Never blocks the session.",
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v node >/dev/null 2>&1 && node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-hook.mjs\" session-start || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "mcp__plugin_botnote_botnote__.*",
