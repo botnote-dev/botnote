@@ -3540,6 +3540,67 @@ describe("botnote service", () => {
     expect(nextDue).toBeGreaterThan(Date.now());
   });
 
+  it("skips the live occurrence of a scheduled series whose schedule was changed", async () => {
+    const p = await createProject(S, db, { key: "SPK", name: "Split then skip" });
+    const dueAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    dueAt.setUTCHours(12, 0, 0, 0);
+    const base = { body: "", tags: [], status: "open" as const, actorKind: "human" as const, metadata: {} };
+    const task = await write(S, db, { kind: "task", projectId: p.id, title: "Rescheduled", dueAt, ...base });
+    const rule = await createRecurrenceRule(S, db, task.id, {
+      preset: "daily",
+      interval: 1,
+      timezone: "UTC",
+      allDay: true,
+      anchor: "scheduled"
+    });
+    const newRule = await splitRecurrence(S, db, rule.id, { preset: "weekly", interval: 1 });
+
+    const result = await skipOccurrence(S, db, task.id, { reason: "holiday", actorKind: "agent" });
+    expect(result.skipped.status).toBe("rejected");
+    expect(result.next).toBeNull();
+    expect(result.rule.id).toBe(newRule.id);
+    expect(result.rule.nextOccurrenceAt?.getTime()).toBe(dueAt.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+    // The new schedule still produces its first occurrence when it comes due.
+    const created = await materializeScheduledRecurrences(db, new Date(dueAt.getTime() + 8 * 24 * 60 * 60 * 1000));
+    expect(created.filter((e) => e.projectId === p.id).map((e) => e.dueAt?.getTime())).toContain(
+      dueAt.getTime() + 7 * 24 * 60 * 60 * 1000
+    );
+
+    await expect(skipOccurrence(S, db, task.id, {})).rejects.toMatchObject({ statusCode: 409 });
+    const plain = await write(S, db, { kind: "task", projectId: p.id, title: "Never repeated", ...base });
+    await expect(skipOccurrence(S, db, plain.id, {})).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it("rejects an rrule that does not parse as a client error", async () => {
+    const p = await createProject(S, db, { key: "BRR", name: "Bad rrule" });
+    const dueAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const task = await write(S, db, {
+      kind: "task",
+      projectId: p.id,
+      title: "Bad rule",
+      body: "",
+      tags: [],
+      status: "open",
+      actorKind: "human",
+      metadata: {},
+      dueAt
+    });
+    for (const rrule of ["NOT-A-RULE", "FREQ=SOMETIMES", "INTERVAL=2"]) {
+      await expect(
+        createRecurrenceRule(S, db, task.id, { rrule, interval: 1, allDay: true, anchor: "scheduled" })
+      ).rejects.toMatchObject({ statusCode: 400 });
+    }
+    expect(await getRecurrenceForTask(S, db, task.id)).toBeNull();
+    const ok = await createRecurrenceRule(S, db, task.id, {
+      rrule: "RRULE:FREQ=WEEKLY;BYDAY=MO",
+      interval: 1,
+      allDay: true,
+      anchor: "scheduled"
+    });
+    expect(ok.rrule).toBe("FREQ=WEEKLY;BYDAY=MO");
+  });
+
   it("splitRecurrence rejects unknown and disabled rules", async () => {
     await expect(
       splitRecurrence(S, db, "00000000-0000-0000-0000-000000000000", { preset: "daily" })

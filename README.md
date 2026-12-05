@@ -595,15 +595,12 @@ botnote exposes the following tools + resources at `/mcp`.
 | `get_project` | `readOnly` | Fetch a project by key, including its description |
 | `create_project` | — | Create a project |
 | `update_project` | `destructive idempotent` | Update project status, name, description, color, or icon |
-| `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID |
+| `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID. A repeating task comes with its schedule |
 | `get_entity_by_key` | `readOnly` | Fetch one task or note by human-readable identifier, e.g. `DEMO-12` |
-| `create_task` | `idempotent` | Create a structured task |
-| `configure_recurrence` | `idempotent` | Attach or update a recurrence rule for a dated task |
-| `get_recurrence` | `readOnly` | Read a task's recurrence rule and current series state |
+| `create_task` | `idempotent` | Create a structured task; `recurrence` makes it repeat |
 | `skip_occurrence` | `destructive` | Skip the current recurring occurrence and advance the series |
-| `stop_recurrence` | `destructive` | Disable future occurrences for a recurrence series |
 | `remember` | `idempotent` | Create a free-form note |
-| `update_entity` | `destructive` | Mutate task or note fields |
+| `update_entity` | `destructive` | Mutate task or note fields; `recurrence` sets or changes a task's repeat schedule, `null` stops it |
 | `delete_entities` | `destructive idempotent` | Move up to 50 tasks or notes to the trash |
 | `restore_entities` | `idempotent` | Bring trashed tasks or notes back |
 | `related` | `readOnly` | List child notes/tasks for an entity |

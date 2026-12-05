@@ -109,7 +109,15 @@ type RRuleFieldsInput = Pick<
 >;
 
 function buildRRuleFromInput(input: RRuleFieldsInput, dtstart: Date): string {
-  if (input.rrule) return normalizeRRuleText(input.rrule);
+  if (input.rrule) {
+    const text = normalizeRRuleText(input.rrule);
+    try {
+      if (RRule.parseString(text).freq == null) throw new Error("FREQ is missing");
+    } catch (err) {
+      throw clientError(`invalid rrule "${input.rrule}": ${err instanceof Error ? err.message : String(err)}`, 400);
+    }
+    return text;
+  }
   if (!input.preset) throw new Error("recurrence preset is required");
 
   const options: ConstructorParameters<typeof RRule>[0] = {
@@ -816,15 +824,36 @@ export async function skipOccurrence(
   input: { reason?: string; actorKind?: string } = {}
 ): Promise<{ skipped: Entity; next: Entity | null; rule: RecurrenceRule }> {
   const task = await fetchEntityInScope(scope, db, taskId);
-  if (task.kind !== "task") throw new Error("only tasks can be skipped");
-  const rule = await findRuleForTask(db, task, false);
-  if (!rule) throw new Error("task is not an active recurring occurrence");
+  if (task.kind !== "task") throw clientError("only tasks can be skipped", 400);
+  if (task.status === "done" || task.status === "rejected") {
+    throw clientError("this occurrence is already closed", 409);
+  }
+  const own = await findRuleForTask(db, task);
+  // Changing the schedule of a scheduled series freezes its rule and leaves
+  // the live occurrence on it; the rule that replaced it carries the series on.
+  const rule = own?.enabled
+    ? own
+    : own &&
+      (
+        await db
+          .select()
+          .from(recurrenceRules)
+          .where(
+            and(
+              eq(recurrenceRules.seriesId, own.seriesId),
+              eq(recurrenceRules.enabled, true),
+              eq(recurrenceRules.currentOccurrenceId, task.id)
+            )
+          )
+          .limit(1)
+      )[0];
+  if (!own || !rule) throw clientError("task is not an occurrence of an active recurrence", 409);
   if (rule.currentOccurrenceId && rule.currentOccurrenceId !== task.id) {
-    throw new Error("only the current recurring occurrence can be skipped");
+    throw clientError("only the current recurring occurrence can be skipped", 409);
   }
 
   await db.insert(recurrenceExceptions).values({
-    ruleId: rule.id,
+    ruleId: own.id,
     occurrenceAt: task.dueAt ?? rule.dtstart,
     action: "skipped",
     entityId: task.id,
@@ -847,7 +876,9 @@ export async function skipOccurrence(
     .returning();
   if (!skipped) throw new Error(`entity ${task.id} not found`);
 
-  const next = await advanceRuleFromOccurrence(db, rule, skipped, new Date());
+  // A replaced rule has no next occurrence of its own: the daemon creates the
+  // new schedule's first one when it comes due.
+  const next = own.enabled ? await advanceRuleFromOccurrence(db, own, skipped, new Date()) : null;
   return { skipped, next, rule };
 }
 
@@ -906,8 +937,8 @@ export async function splitRecurrence(
       .where(ruleInScope(scope, ruleId))
       .limit(1);
     const oldRule = ruleRows[0];
-    if (!oldRule) throw new Error(`recurrence rule ${ruleId} not found`);
-    if (!oldRule.enabled) throw new Error("only an active recurrence can be split");
+    if (!oldRule) throw clientError(`recurrence rule ${ruleId} not found`, 404);
+    if (!oldRule.enabled) throw clientError("only an active recurrence can be split", 409);
     if (!oldRule.currentOccurrenceId) {
       throw new Error("recurrence has no current occurrence to fork from");
     }
@@ -944,7 +975,7 @@ export async function splitRecurrence(
     } else {
       const firstRaw = buildRRule({ rrule: newRrule, dtstart: forkAfter }).after(forkAfter, false);
       if (!firstRaw) {
-        throw new Error("new recurrence has no occurrences after the fork point");
+        throw clientError("new recurrence has no occurrences after the fork point", 400);
       }
       dtstart = normalizeOccurrenceDueAt(ruleShape, firstRaw);
       nextOccurrenceAt = dtstart;
