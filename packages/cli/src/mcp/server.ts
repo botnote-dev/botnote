@@ -17,6 +17,17 @@ export interface McpServerContext {
   version?: string;
 }
 
+// The opening brief shows the auto-captured session snapshot as one short
+// line. Printed in full with a task it costs up to 6000 characters of a
+// session's last reply, which often has nothing to do with the task.
+function withoutSessionSnapshot<T extends { metadata?: unknown }>(entity: T): T {
+  const metadata = entity.metadata;
+  if (!metadata || typeof metadata !== "object" || !("sessionSnapshot" in metadata)) return entity;
+  const rest: Record<string, unknown> = { ...metadata };
+  delete rest.sessionSnapshot;
+  return { ...entity, metadata: rest };
+}
+
 // Inline kind constants so the MCP package can be packaged without pulling
 // drizzle / the db schema module at runtime.
 const ENTITY_KINDS = [
@@ -372,7 +383,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     const keys = await projectKeysFor([e]);
     const parentRef = e.parentId ? ((await refLabelsFor([e.parentId])).get(e.parentId) ?? null) : null;
     const projectKey = e.projectId ? (keys.get(e.projectId) ?? null) : null;
-    return { ref: entityRefLabel(e, projectKey), projectKey, parentRef, ...serializeEntity(e) };
+    return { ref: entityRefLabel(e, projectKey), projectKey, parentRef, ...withoutSessionSnapshot(serializeEntity(e)) };
   }
 
   /** The rule behind a recurrence tool call, named directly or through any
@@ -1322,7 +1333,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       const serialized = {
         ...details,
         currentOccurrence: details.currentOccurrence
-          ? serializeEntity(details.currentOccurrence)
+          ? withoutSessionSnapshot(serializeEntity(details.currentOccurrence))
           : null
       };
       return { content: [{ type: "text", text: JSON.stringify(serialized, null, 2) }] };

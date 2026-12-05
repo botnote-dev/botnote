@@ -275,6 +275,36 @@ describe("botnote E2E cross-transport", () => {
     expect(missing.status).toBe(404);
   });
 
+  it("MCP prints a task without its session snapshot, which the brief still shows", async () => {
+    await fetch(`${baseUrl}/v1/tasks/SNPE-1/session-snapshot`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        sessionId: "sess-2",
+        client: "claude-code",
+        summary: "snapshot-only reply",
+        changedFiles: " src/a.ts | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)"
+      })
+    });
+
+    for (const call of [
+      { name: "get_entity", arguments: { id: "SNPE-1" } },
+      { name: "get_entity_by_key", arguments: { key: "SNPE-1" } }
+    ]) {
+      const result = await mcpClient.callTool(call);
+      const text = (result.content as Array<{ type: string; text: string }>)[0]!.text;
+      expect(text).toContain("Hooked task");
+      expect(text).not.toContain("sessionSnapshot");
+      expect(text).not.toContain("snapshot-only reply");
+      expect(text).not.toContain("src/a.ts");
+    }
+
+    const brief = await mcpClient.callTool({ name: "opening_brief", arguments: { projectId: "SNPE" } });
+    const briefText = (brief.content as Array<{ type: string; text: string }>)[0]!.text;
+    expect(briefText).toContain("session activity after the last log");
+    expect(briefText).toContain("snapshot-only reply");
+  });
+
   it("REST recurrence completion creates the next occurrence", async () => {
     const projectResp = await fetch(`${baseUrl}/v1/projects`, {
       method: "POST",
