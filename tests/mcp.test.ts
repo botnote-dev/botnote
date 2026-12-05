@@ -88,7 +88,6 @@ describe("botnote MCP", () => {
     const tools = await client.listTools();
     expect(tools.tools.map((t) => t.name).sort()).toEqual([
       "add_worklog",
-      "configure_recurrence",
       "context",
       "create_project",
       "create_task",
@@ -97,7 +96,6 @@ describe("botnote MCP", () => {
       "get_links",
       "get_okr",
       "get_project",
-      "get_recurrence",
       "link",
       "list_feedback",
       "list_projects",
@@ -113,8 +111,6 @@ describe("botnote MCP", () => {
       "score_key_result",
       "search",
       "skip_occurrence",
-      "split_recurrence",
-      "stop_recurrence",
       "submit_feedback",
       "update_entities",
       "update_entity",
@@ -147,11 +143,7 @@ describe("botnote MCP", () => {
     expect(byName.get("update_entity")?.annotations?.destructiveHint).toBe(true);
     expect(byName.get("link")?.annotations?.idempotentHint).toBe(true);
     expect(byName.get("update_project")?.annotations?.destructiveHint).toBe(true);
-    expect(byName.get("configure_recurrence")?.annotations?.idempotentHint).toBe(true);
-    expect(byName.get("get_recurrence")?.annotations?.readOnlyHint).toBe(true);
     expect(byName.get("skip_occurrence")?.annotations?.destructiveHint).toBe(true);
-    expect(byName.get("split_recurrence")?.annotations?.readOnlyHint).toBe(false);
-    expect(byName.get("split_recurrence")?.annotations?.idempotentHint).toBe(false);
     expect(byName.get("get_okr")?.annotations?.readOnlyHint).toBe(true);
     expect(byName.get("list_reviews")?.annotations?.readOnlyHint).toBe(true);
     for (const name of ["upsert_objective", "upsert_key_result", "score_key_result", "record_review"]) {
@@ -541,143 +533,138 @@ describe("botnote MCP", () => {
     expect(textOf(second)).toContain("IDP2-1 · Once");
   });
 
-  it("configures and advances recurrence via MCP", async () => {
-    const createResp = await client.callTool({
-      name: "create_project",
-      arguments: { key: "RMC", name: "Recurrence MCP" }
-    });
-    const projectId = await idFrom(createResp);
-    expect(projectId).toBeTruthy();
-
+  const tomorrowNoon = () => {
     const dueAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     dueAt.setUTCHours(12, 0, 0, 0);
-    const taskResp = await client.callTool({
+    return dueAt;
+  };
+  const describeTask = async (id: string) =>
+    JSON.parse(textOf(await client.callTool({ name: "get_entity", arguments: { id } })).split("\n\n## ")[0]!) as {
+      ref: string;
+      recurrence?: {
+        rrule: string;
+        anchor: string;
+        active: boolean;
+        nextOccurrenceAt: string | null;
+        currentOccurrence: string | null;
+      };
+    };
+
+  it("create_task makes a task repeat and get_entity shows the series", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "RMC", name: "Recurrence MCP" } });
+    const dueAt = tomorrowNoon();
+    const created = await client.callTool({
       name: "create_task",
       arguments: {
-        projectId,
+        projectId: "RMC",
         title: "Review recurring MCP task",
-        actorKind: "agent",
         dueAt: dueAt.toISOString(),
+        recurrence: { rrule: "FREQ=DAILY", timezone: "UTC" },
         idempotencyKey: "mcp-recurring-task-1"
       }
     });
-    const taskId = await idFrom(taskResp);
-    expect(taskId).toBeTruthy();
+    expect(created.isError).toBeFalsy();
+    expect(textOf(created)).toContain("created task RMC-1");
+    expect(textOf(created)).toMatch(/repeats: .*FREQ=DAILY.* \(scheduled\), next: /);
 
-    const configureResp = await client.callTool({
-      name: "configure_recurrence",
-      arguments: {
-        taskId,
-        preset: "daily",
-        interval: 1,
-        anchor: "scheduled",
-        timezone: "UTC",
-        allDay: true
-      }
+    const first = await describeTask("RMC-1");
+    expect(first.recurrence).toMatchObject({ anchor: "scheduled", active: true, currentOccurrence: "RMC-1" });
+    expect(first.recurrence!.rrule).toContain("FREQ=DAILY");
+
+    await client.callTool({ name: "update_entity", arguments: { id: "RMC-1", status: "done" } });
+    const afterDone = await describeTask("RMC-1");
+    expect(afterDone.recurrence!.currentOccurrence).toBe("RMC-2");
+    const next = JSON.parse(
+      textOf(await client.callTool({ name: "get_entity", arguments: { id: "RMC-2" } })).split("\n\n## ")[0]!
+    ) as { dueAt: string };
+    expect(next.dueAt).toBe(new Date(dueAt.getTime() + 24 * 60 * 60 * 1000).toISOString());
+
+    const plain = await client.callTool({
+      name: "create_task",
+      arguments: { projectId: "RMC", title: "One-off task" }
     });
-    const configureText = (configureResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(configureText).toMatch(/configured recurrence/);
+    expect(textOf(plain)).not.toContain("repeats:");
+    expect((await describeTask("RMC-3")).recurrence).toBeUndefined();
+  });
 
+  it("create_task refuses a repeat without a due date and creates nothing", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "RND", name: "Recurrence no date" } });
+    const refused = await client.callTool({
+      name: "create_task",
+      arguments: { projectId: "RND", title: "Undated repeat", recurrence: { rrule: "FREQ=WEEKLY" } }
+    });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain("dueAt");
+    const listed = await client.callTool({ name: "recent", arguments: { projectId: "RND" } });
+    expect(textOf(listed)).not.toContain("Undated repeat");
+  });
+
+  it("update_entity sets a schedule, then changes it without rewriting history", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "SMC", name: "Split MCP" } });
     await client.callTool({
+      name: "create_task",
+      arguments: { projectId: "SMC", title: "Splittable MCP task", dueAt: tomorrowNoon().toISOString() }
+    });
+
+    const set = await client.callTool({
       name: "update_entity",
-      arguments: {
-        id: taskId,
-        status: "done"
-      }
+      arguments: { id: "SMC-1", recurrence: { rrule: "FREQ=DAILY", timezone: "UTC" } }
     });
+    expect(set.isError).toBeFalsy();
+    expect(textOf(set)).toContain("updated SMC-1");
+    expect(textOf(set)).toMatch(/repeats: .*FREQ=DAILY/);
+    expect((await describeTask("SMC-1")).recurrence).toMatchObject({ active: true });
 
-    const recurrenceResp = await client.callTool({
-      name: "get_recurrence",
-      arguments: { taskId }
+    const changed = await client.callTool({
+      name: "update_entity",
+      arguments: { id: "SMC-1", recurrence: { rrule: "FREQ=WEEKLY" } }
     });
-    const recurrence = JSON.parse(
-      (recurrenceResp.content as Array<{ text: string }>)[0]?.text ?? "{}"
-    ) as { currentOccurrence?: { id?: string; dueAt?: string } };
-    expect(recurrence.currentOccurrence?.id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(recurrence.currentOccurrence?.id).not.toBe(taskId);
-    expect(recurrence.currentOccurrence?.dueAt).toBe(
-      new Date(dueAt.getTime() + 24 * 60 * 60 * 1000).toISOString()
-    );
+    expect(changed.isError).toBeFalsy();
+    expect(textOf(changed)).toMatch(/repeats: .*FREQ=WEEKLY/);
+    expect(textOf(changed)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+
+    // The live occurrence stays on the old rule, now frozen with an end date.
+    const frozen = (await describeTask("SMC-1")).recurrence!;
+    expect(frozen.active).toBe(false);
+    expect(frozen.rrule).toContain("FREQ=DAILY");
+    expect(frozen.rrule).toContain("UNTIL=");
   });
 
-  it("splits a recurrence series via MCP", async () => {
-    const createResp = await client.callTool({
-      name: "create_project",
-      arguments: { key: "SMC", name: "Split MCP" }
-    });
-    const projectId = await idFrom(createResp);
-
-    const dueAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    dueAt.setUTCHours(12, 0, 0, 0);
-    const taskResp = await client.callTool({
-      name: "create_task",
-      arguments: {
-        projectId,
-        title: "Splittable MCP task",
-        actorKind: "agent",
-        dueAt: dueAt.toISOString(),
-        idempotencyKey: "mcp-split-task-1"
-      }
-    });
-    const taskId = await idFrom(taskResp);
-
-    await client.callTool({
-      name: "configure_recurrence",
-      arguments: { taskId, preset: "daily", interval: 1, anchor: "scheduled", timezone: "UTC", allDay: true }
-    });
-
-    const beforeResp = await client.callTool({ name: "get_recurrence", arguments: { taskId } });
-    const before = JSON.parse(
-      (beforeResp.content as Array<{ text: string }>)[0]?.text ?? "{}"
-    ) as { rule: { id: string; seriesId: string } };
-    const ruleId = before.rule.id;
-    expect(ruleId).toMatch(/^[0-9a-f-]{36}$/);
-
-    const splitResp = await client.callTool({
-      name: "split_recurrence",
-      arguments: { taskId, preset: "weekly", interval: 1 }
-    });
-    const splitText = (splitResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(splitText).toMatch(/split into a new recurrence/);
-    expect(splitText).toContain("FREQ=WEEKLY");
-    expect(splitText).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
-
-    // The original occurrence still routes to the frozen old rule (same series).
-    const afterResp = await client.callTool({ name: "get_recurrence", arguments: { taskId } });
-    const after = JSON.parse(
-      (afterResp.content as Array<{ text: string }>)[0]?.text ?? "{}"
-    ) as { rule: { id: string; seriesId: string; enabled: boolean; rrule: string } };
-    expect(after.rule.id).toBe(ruleId);
-    expect(after.rule.seriesId).toBe(before.rule.seriesId);
-    expect(after.rule.enabled).toBe(false);
-    expect(after.rule.rrule).toContain("UNTIL=");
-  });
-
-  it("stops a recurrence through any task of its series", async () => {
+  it("update_entity stops a series with recurrence: null", async () => {
     await client.callTool({ name: "create_project", arguments: { key: "RSTOP", name: "Recurrence stop" } });
-    const dueAt = new Date();
-    dueAt.setUTCDate(dueAt.getUTCDate() + 1);
     await client.callTool({
       name: "create_task",
-      arguments: { projectId: "RSTOP", title: "Recurring task to stop", dueAt: dueAt.toISOString() }
+      arguments: {
+        projectId: "RSTOP",
+        title: "Recurring task to stop",
+        dueAt: tomorrowNoon().toISOString(),
+        recurrence: { rrule: "FREQ=DAILY" }
+      }
     });
-    const configured = await client.callTool({
-      name: "configure_recurrence",
-      arguments: { taskId: "RSTOP-1", preset: "daily", interval: 1 }
-    });
-    expect(textOf(configured)).toContain("configured recurrence on RSTOP-1");
 
-    const stopped = await client.callTool({ name: "stop_recurrence", arguments: { taskId: "RSTOP-1" } });
+    const stopped = await client.callTool({
+      name: "update_entity",
+      arguments: { id: "RSTOP-1", recurrence: null, priority: "low" }
+    });
     expect(stopped.isError).toBeFalsy();
-    expect(textOf(stopped)).toMatch(/^stopped recurrence/);
-    const details = JSON.parse(
-      textOf(await client.callTool({ name: "get_recurrence", arguments: { taskId: "RSTOP-1" } }))
-    ) as { rule: { enabled: boolean } };
-    expect(details.rule.enabled).toBe(false);
+    expect(textOf(stopped)).toContain("stopped repeating");
+    expect(textOf(stopped)).toContain("low");
+    expect((await describeTask("RSTOP-1")).recurrence!.active).toBe(false);
 
-    const neither = await client.callTool({ name: "stop_recurrence", arguments: {} });
-    expect(neither.isError).toBe(true);
-    expect(textOf(neither)).toContain("taskId");
+    const again = await client.callTool({ name: "update_entity", arguments: { id: "RSTOP-1", recurrence: null } });
+    expect(again.isError).toBe(true);
+    expect(textOf(again)).toContain("no active recurrence");
+
+    await client.callTool({ name: "create_task", arguments: { projectId: "RSTOP", title: "Never repeated" } });
+    const none = await client.callTool({ name: "update_entity", arguments: { id: "RSTOP-2", recurrence: null } });
+    expect(none.isError).toBe(true);
+
+    const resumed = await client.callTool({
+      name: "update_entity",
+      arguments: { id: "RSTOP-1", recurrence: { rrule: "FREQ=WEEKLY" } }
+    });
+    expect(resumed.isError).toBeFalsy();
+    expect((await describeTask("RSTOP-1")).recurrence).toMatchObject({ active: true });
   });
 
   it("write tools and listings print references, never UUIDs", async () => {
@@ -806,27 +793,19 @@ describe("botnote MCP", () => {
     const searchText = (searchResp.content as Array<{ text: string }>)[0]?.text ?? "";
     assertNoInternalFields(searchText, "search");
 
-    // configure_recurrence + get_recurrence — JSON format for get_recurrence
+    // a repeating task — text from update_entity, JSON from get_entity
     const configResp = await client.callTool({
-      name: "configure_recurrence",
-      arguments: {
-        taskId: taskId!,
-        preset: "daily",
-        interval: 1,
-        anchor: "scheduled",
-        timezone: "UTC",
-        allDay: true
-      }
+      name: "update_entity",
+      arguments: { id: taskId!, recurrence: { rrule: "FREQ=DAILY", timezone: "UTC" } }
     });
     const configText = (configResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    assertNoInternalFields(configText, "configure_recurrence");
+    expect(configText).toContain("repeats:");
+    assertNoInternalFields(configText, "update_entity (recurrence)");
 
-    const recurrenceResp = await client.callTool({
-      name: "get_recurrence",
-      arguments: { taskId: taskId! }
-    });
+    const recurrenceResp = await client.callTool({ name: "get_entity", arguments: { id: taskId! } });
     const recurrenceText = (recurrenceResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    assertNoInternalFields(recurrenceText, "get_recurrence (JSON with currentOccurrence)");
+    expect(recurrenceText).toContain('"recurrence"');
+    assertNoInternalFields(recurrenceText, "get_entity (repeating task)");
 
     // opening_brief — markdown format
     const briefResp = await client.callTool({

@@ -4,6 +4,8 @@ import {
   BotnoteHttpClient,
   BotnoteHttpError,
   type EntityDTO,
+  type RecurrenceDetailsDTO,
+  type RecurrenceRuleDTO,
   type LinkKind,
   type OkrQuarterDTO,
   type VirtualOccurrenceDTO,
@@ -49,9 +51,7 @@ const TASK_STATUSES = [
 ] as const;
 const PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const;
 const EDGE_KINDS = ["blocks", "references", "parent_of", "supersedes"] as const;
-const RECURRENCE_PRESETS = ["hourly", "daily", "weekly", "monthly", "yearly"] as const;
 const RECURRENCE_ANCHORS = ["scheduled", "completion"] as const;
-const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] as const;
 const PROJECT_STATUSES = ["planned", "active", "watching", "paused", "archived"] as const;
 /** Accepts a full UUID, a unique UUID prefix (≥8 hex chars), or a human-readable KEY-SEQ such as BOT-55. */
 const EntityRef = z
@@ -235,10 +235,20 @@ const ProjectRef = z
   .min(1)
   .max(40)
   .describe("Project key such as BOT, or the project's UUID.");
-const RecurrenceTaskRef = EntityRef.optional().describe(
-  "Any task in the series: KEY-SEQ such as BOT-55, UUID, or UUID prefix. Preferred."
-);
-const RecurrenceRuleId = z.string().uuid().optional().describe("The rule's UUID, instead of taskId.");
+const RecurrenceSpec = z.object({
+  rrule: z
+    .string()
+    .min(1)
+    .max(1000)
+    .describe("RRULE such as FREQ=WEEKLY;BYDAY=MO. COUNT= or UNTIL= ends the series."),
+  anchor: z
+    .enum(RECURRENCE_ANCHORS)
+    .optional()
+    .describe("'scheduled' (default) repeats on the calendar; 'completion' counts from when the task was done."),
+  timezone: z.string().min(1).max(80).optional().describe("IANA zone; defaults to the workspace's."),
+  allDay: z.boolean().optional()
+});
+type RecurrenceSpec = z.infer<typeof RecurrenceSpec>;
 const OKR_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function formatScore(score: number | null): string {
@@ -383,15 +393,59 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     const keys = await projectKeysFor([e]);
     const parentRef = e.parentId ? ((await refLabelsFor([e.parentId])).get(e.parentId) ?? null) : null;
     const projectKey = e.projectId ? (keys.get(e.projectId) ?? null) : null;
-    return { ref: entityRefLabel(e, projectKey), projectKey, parentRef, ...withoutSessionSnapshot(serializeEntity(e)) };
+    const described: Record<string, unknown> = {
+      ref: entityRefLabel(e, projectKey),
+      projectKey,
+      parentRef,
+      ...withoutSessionSnapshot(serializeEntity(e))
+    };
+    const marker = (e.metadata as Record<string, unknown> | null)?.recurrence;
+    const details = e.kind === "task" && marker ? await recurrenceOf(e.id) : null;
+    if (details) {
+      const { rule } = details;
+      described.recurrence = {
+        rrule: rule.rrule,
+        anchor: rule.anchor,
+        timezone: rule.timezone,
+        allDay: rule.allDay,
+        active: rule.enabled,
+        nextOccurrenceAt: rule.nextOccurrenceAt,
+        currentOccurrence: rule.currentOccurrenceId
+          ? ((await refLabelsFor([rule.currentOccurrenceId])).get(rule.currentOccurrenceId) ?? null)
+          : null
+      };
+    }
+    return described;
   }
 
-  /** The rule behind a recurrence tool call, named directly or through any
-   *  task of its series. */
-  async function resolveRuleId(input: { ruleId?: string; taskId?: string }): Promise<string> {
-    if (input.ruleId) return input.ruleId;
-    if (!input.taskId) throw new Error("missing target: pass `taskId` (a task in the series, e.g. BOT-55) or `ruleId`.");
-    return (await c.getRecurrence(await resolveEntityRef(c, input.taskId))).rule.id;
+  async function recurrenceOf(taskId: string): Promise<RecurrenceDetailsDTO | null> {
+    try {
+      return await c.getRecurrence(taskId);
+    } catch (err: unknown) {
+      if (err instanceof BotnoteHttpError && err.status === 404) return null;
+      throw err;
+    }
+  }
+
+  function recurrenceLine(rule: RecurrenceRuleDTO): string {
+    return `repeats: ${rule.rrule} (${rule.anchor}), next: ${rule.nextOccurrenceAt ?? "-"}`;
+  }
+
+  /** A series that is already running is forked, so the occurrences it has
+   *  produced keep the rule they were made under. */
+  async function setRecurrence(taskId: string, spec: RecurrenceSpec): Promise<string> {
+    const current = await recurrenceOf(taskId);
+    const rule = current?.rule.enabled
+      ? await c.splitRecurrence(current.rule.id, spec)
+      : await c.configureRecurrence(taskId, spec);
+    return recurrenceLine(rule);
+  }
+
+  async function stopRecurrence(taskId: string): Promise<string> {
+    const current = await recurrenceOf(taskId);
+    if (!current?.rule.enabled) throw new Error("this task has no active recurrence to stop");
+    const rule = await c.stopRecurrence(current.rule.id);
+    return `stopped repeating (${rule.rrule})`;
   }
 
   const projectIdByKey = new Map<string, string>();
@@ -840,6 +894,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         "- `dueAt`: include when the user mentions a date. Use an ISO datetime in UTC.\n" +
         "- `tags`: 2-4 short lowercase kebab-case tokens. Re-use existing tags when possible — search first if unsure.\n" +
         "- `parentId`: include when this task is a follow-up under another task or note.\n" +
+        "- `recurrence`: only when the user asks for a repeating task and states the cadence. Needs `dueAt`, which is the first occurrence.\n" +
         "- `assignee`: omit it. The task then belongs to the person you work for. Pass a member's name or email only when they ask to give the task to someone else, or 'none' to leave it unassigned.\n" +
         "\n" +
         "Scope — keep tasks small:\n" +
@@ -876,11 +931,18 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           .describe(
             "Only with status 'done': when the work was actually finished (ISO datetime). Use to backdate completions, e.g. the user says they finished it yesterday. Defaults to now."
           ),
+        recurrence: RecurrenceSpec.optional().describe("Make the task repeat."),
         idempotencyKey: z.string().min(1).max(200).optional()
       }
     },
     async (input) => {
       try {
+        if (input.recurrence && !input.dueAt) {
+          throw new Error("a repeating task needs `dueAt`: it is the first occurrence.");
+        }
+        if (input.recurrence && (input.status === "done" || input.status === "rejected")) {
+          throw new Error("a task created as done or cancelled cannot repeat.");
+        }
         const resolvedParentId = input.parentId
           ? await resolveEntityRef(c, input.parentId)
           : null;
@@ -898,7 +960,16 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           ...(input.assignee ? { assignee: input.assignee } : {}),
           idempotencyKey: input.idempotencyKey
         });
-        return { content: [{ type: "text", text: `created task ${await summarize(entity)}` }] };
+        const text = `created task ${await summarize(entity)}`;
+        if (!input.recurrence) return { content: [{ type: "text", text }] };
+        try {
+          const rule = await c.configureRecurrence(entity.id, input.recurrence);
+          return { content: [{ type: "text", text: `${text}\n${recurrenceLine(rule)}` }] };
+        } catch (err: unknown) {
+          const failure = formatToolError(err);
+          failure.content[0]!.text = `${text}\nThe task exists but does not repeat: ${failure.content[0]!.text}`;
+          return failure;
+        }
       } catch (err: unknown) {
         return formatToolError(err);
       }
@@ -997,7 +1068,8 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         "- pin/unpin: `pinned: true/false`. Pinned notes drive opening_brief — use sparingly.\n" +
         "- assign a task: `assignee` = 'me', 'none', or another member's name or email. Only when asked; the person must be able to see the task's project.\n" +
         "- title=null clears the title (notes only).\n" +
-        "- fix completion time: `completedAt` overrides the automatic stamp on a done task (e.g. the user actually finished it yesterday). Combine with `status='done'` in the same call to complete-and-backdate at once.",
+        "- fix completion time: `completedAt` overrides the automatic stamp on a done task (e.g. the user actually finished it yesterday). Combine with `status='done'` in the same call to complete-and-backdate at once.\n" +
+        "- repeat: `recurrence` makes a dated task repeat, or changes the schedule of a repeating one from its current occurrence on (earlier occurrences are kept). `recurrence: null` stops the series. Only when the user asks.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -1046,10 +1118,11 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           .optional()
           .describe(
             "For recurring task occurrences: 'this' applies the edit to this occurrence only (does not propagate to future); 'future' (default) propagates the edit to future occurrences."
-          )
+          ),
+        recurrence: RecurrenceSpec.nullable().optional().describe("Set or change the repeat schedule; null stops it.")
       }
     },
-    async ({ id, parentId, ...fields }) => {
+    async ({ id, parentId, recurrence, ...fields }) => {
       try {
         const resolvedId = await resolveEntityRef(c, id);
         const resolvedParentId =
@@ -1060,8 +1133,12 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         if (typeof defined.projectId === "string") defined.projectId = await resolveProjectRef(defined.projectId);
         if (resolvedParentId !== undefined) defined.parentId = resolvedParentId;
         const before = defined.projectId !== undefined ? await c.getEntity(resolvedId) : null;
-        const updated = await c.updateEntity(resolvedId, defined);
+        const onlyRecurrence = recurrence !== undefined && Object.keys(defined).length === 0;
+        const updated = onlyRecurrence ? await c.getEntity(resolvedId) : await c.updateEntity(resolvedId, defined);
         let text = `updated ${await summarize(updated)}`;
+        if (recurrence !== undefined) {
+          text += `\n${recurrence === null ? await stopRecurrence(resolvedId) : await setRecurrence(resolvedId, recurrence)}`;
+        }
         if (before && before.projectId !== updated.projectId) {
           const keys = await projectKeysFor([before, updated]);
           const label = (e: EntityDTO) =>
@@ -1265,87 +1342,11 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
   // ----- 13. recurrence -----
 
   server.registerTool(
-    "configure_recurrence",
-    {
-      title: "Configure Recurrence",
-      description:
-        "Attach a recurrence rule to an existing dated task. Use this only when the user explicitly asks for a repeating task; meetings and calendar-like work should usually use anchor='scheduled', while maintenance routines can use anchor='completion'.",
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false
-      },
-      inputSchema: {
-        taskId: EntityRef.describe("Task UUID, unique UUID prefix, or KEY-SEQ such as BOT-55."),
-        rrule: z.string().min(1).max(1000).optional().describe("Raw RRULE such as FREQ=WEEKLY;BYDAY=MO."),
-        preset: z.enum(RECURRENCE_PRESETS).optional(),
-        interval: z.number().int().min(1).max(999).optional(),
-        byWeekday: z.array(z.enum(WEEKDAYS)).optional(),
-        byMonthDay: z.array(z.number().int().min(1).max(31)).optional(),
-        bySetPos: z.number().int().min(-5).max(5).optional(),
-        byMonth: z.array(z.number().int().min(1).max(12)).optional(),
-        until: z.string().datetime().nullable().optional(),
-        count: z.number().int().min(1).max(10000).nullable().optional(),
-        dtstart: z.string().datetime().optional(),
-        timezone: z.string().min(1).max(80).optional(),
-        allDay: z.boolean().optional(),
-        anchor: z.enum(RECURRENCE_ANCHORS).optional()
-      }
-    },
-    async ({ taskId, ...fields }) => {
-      try {
-        const resolvedTaskId = await resolveEntityRef(c, taskId);
-        const body = Object.fromEntries(
-          Object.entries(fields).filter(([, v]) => v !== undefined)
-        );
-        const rule = await c.configureRecurrence(resolvedTaskId, body);
-        return {
-          content: [
-            {
-              type: "text",
-              text: `configured recurrence on ${(await refLabelsFor([resolvedTaskId])).get(resolvedTaskId) ?? taskId}\nrrule: ${rule.rrule}\nanchor: ${rule.anchor}\nnext: ${rule.nextOccurrenceAt ?? "-"}`
-            }
-          ]
-        };
-      } catch (err: unknown) {
-        return formatToolError(err);
-      }
-    }
-  );
-
-  server.registerTool(
-    "get_recurrence",
-    {
-      title: "Get Recurrence",
-      description: "Fetch the recurrence rule attached to a task occurrence.",
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false
-      },
-      inputSchema: { taskId: EntityRef.describe("Task UUID, unique UUID prefix, or KEY-SEQ such as BOT-55.") }
-    },
-    async ({ taskId }) => {
-      const resolvedTaskId = await resolveEntityRef(c, taskId);
-      const details = await c.getRecurrence(resolvedTaskId);
-      const serialized = {
-        ...details,
-        currentOccurrence: details.currentOccurrence
-          ? withoutSessionSnapshot(serializeEntity(details.currentOccurrence))
-          : null
-      };
-      return { content: [{ type: "text", text: JSON.stringify(serialized, null, 2) }] };
-    }
-  );
-
-  server.registerTool(
     "skip_occurrence",
     {
       title: "Skip Recurring Occurrence",
       description:
-        "Skip the current recurring occurrence without marking it done, then create the next occurrence when the series continues.",
+        "Skip the current occurrence of a repeating task without marking it done; the series moves on to the next one. To set, change or stop the schedule, pass `recurrence` to `update_entity`.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -1368,82 +1369,6 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
               text: `skipped ${await summarize(result.skipped)}\nnext: ${
                 result.next ? await summarize(result.next) : "-"
               }`
-            }
-          ]
-        };
-      } catch (err: unknown) {
-        return formatToolError(err);
-      }
-    }
-  );
-
-  server.registerTool(
-    "stop_recurrence",
-    {
-      title: "Stop Recurrence",
-      description: "Disable a recurrence series so no future occurrences are generated.",
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: false
-      },
-      inputSchema: {
-        taskId: RecurrenceTaskRef,
-        ruleId: RecurrenceRuleId,
-        reason: z.string().max(500).optional()
-      }
-    },
-    async ({ ruleId, taskId, reason }) => {
-      try {
-        const rule = await c.stopRecurrence(await resolveRuleId({ ruleId, taskId }), { reason });
-        return { content: [{ type: "text", text: `stopped recurrence (${rule.rrule})` }] };
-      } catch (err: unknown) {
-        return formatToolError(err);
-      }
-    }
-  );
-
-  server.registerTool(
-    "split_recurrence",
-    {
-      title: "Split Recurrence",
-      description:
-        "Fork a recurring series at its current occurrence: freeze the existing rule (history stays intact) and apply a new cadence going forward, keeping it the same series. Use this when the schedule should change from now on but past occurrences must be preserved; use configure_recurrence to rewrite the whole rule in place instead.",
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: false
-      },
-      inputSchema: {
-        taskId: RecurrenceTaskRef,
-        ruleId: RecurrenceRuleId,
-        rrule: z.string().min(1).max(1000).optional().describe("Raw RRULE such as FREQ=WEEKLY;BYDAY=MO."),
-        preset: z.enum(RECURRENCE_PRESETS).optional(),
-        interval: z.number().int().min(1).max(999).optional(),
-        byWeekday: z.array(z.enum(WEEKDAYS)).optional(),
-        byMonthDay: z.array(z.number().int().min(1).max(31)).optional(),
-        bySetPos: z.number().int().min(-5).max(5).optional(),
-        byMonth: z.array(z.number().int().min(1).max(12)).optional(),
-        until: z.string().datetime().nullable().optional(),
-        count: z.number().int().min(1).max(10000).nullable().optional(),
-        timezone: z.string().min(1).max(80).optional(),
-        allDay: z.boolean().optional(),
-        anchor: z.enum(RECURRENCE_ANCHORS).optional()
-      }
-    },
-    async ({ ruleId, taskId, ...fields }) => {
-      try {
-        const body = Object.fromEntries(
-          Object.entries(fields).filter(([, v]) => v !== undefined)
-        );
-        const rule = await c.splitRecurrence(await resolveRuleId({ ruleId, taskId }), body);
-        return {
-          content: [
-            {
-              type: "text",
-              text: `split into a new recurrence\nrrule: ${rule.rrule}\nanchor: ${rule.anchor}\nnext: ${rule.nextOccurrenceAt ?? "-"}`
             }
           ]
         };

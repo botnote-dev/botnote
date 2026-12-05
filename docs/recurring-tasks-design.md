@@ -360,16 +360,24 @@ Agents should create recurring tasks only when the user explicitly asks for a
 repeat. They should not infer recurrence from vague wording like "later" or
 "ongoing" unless the user states a cadence.
 
-MCP additions:
+MCP surface:
 
-- `configure_recurrence`
-- `get_recurrence`
-- `skip_occurrence`
-- `stop_recurrence`
+- `create_task` takes `recurrence` (`rrule`, optional `anchor`, `timezone`,
+  `allDay`) and needs `dueAt` as the first occurrence.
+- `update_entity` takes `recurrence` to make a dated task repeat or to change
+  the schedule of a repeating one. A running series is split at its current
+  occurrence, so earlier occurrences keep their rule. `recurrence: null` stops
+  the series.
+- `get_entity` prints a repeating task with its schedule and the reference of
+  the series' current occurrence.
+- `skip_occurrence` stays a tool of its own: skipping is an action, not a
+  property of the task.
 
-`create_task` can optionally accept a simple recurrence object, but a dedicated
-tool is clearer and safer. It lets agents create the task first, confirm the
-due date/project/title, then attach recurrence.
+This replaced four dedicated tools (`configure_recurrence`, `get_recurrence`,
+`stop_recurrence`, `split_recurrence`). Users think of repeating as a property
+of a task, and the dedicated tools cost every session about 4,700 characters
+of tool definitions for something rarely called. REST keeps its recurrence
+routes unchanged.
 
 Tool descriptions should remind agents:
 
