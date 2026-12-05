@@ -143,7 +143,7 @@ export async function openingBrief(
         sql`CASE ${entities.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END`,
         desc(entities.createdAt)
       )
-      .limit(20),
+      .limit(OPEN_TASK_LIMIT),
     db
       .select()
       .from(entities)
@@ -228,6 +228,11 @@ function refFor(e: Entity, projectKey: string | null): string {
   if (projectKey && e.sequenceId != null) return `${projectKey}-${e.sequenceId}`;
   return `${e.kind}/${e.id.slice(0, 8)}`;
 }
+
+// The brief is cut to fit a session-start hook's output, so the tasks come
+// before the pinned notes and stay few: a cut then costs note text, not the
+// work the session is here to resume.
+const OPEN_TASK_LIMIT = 10;
 
 // Character budgets for pinned-note bodies. Pinned notes are injected into
 // every session start, so an unbounded dump can eat a large slice of the
@@ -322,36 +327,6 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
 
   if (brief.okr) lines.push(...formatOkrSection(brief.okr, Boolean(brief.project)), "");
 
-  if (brief.pinnedNotes.length) {
-    lines.push(`## Pinned Notes (${brief.pinnedNotes.length})`);
-    lines.push("_These are pinned by the user as always-relevant context for this project. Read them before acting._");
-    lines.push("");
-    let remaining = PINNED_TOTAL_CHAR_BUDGET;
-    for (const n of brief.pinnedNotes) {
-      const ref = refFor(n, projectKey);
-      const body = n.body.trim();
-      if (remaining <= 0) {
-        lines.push(`### 📌 ${titleFor(n)}`);
-        lines.push(`_[body omitted — pinned budget spent; fetch ${ref} to read it]_`);
-        lines.push("");
-        continue;
-      }
-      lines.push(`### 📌 ${titleFor(n)}`);
-      if (body) {
-        const cap = Math.min(PINNED_NOTE_CHAR_BUDGET, remaining);
-        if (body.length > cap) {
-          lines.push(body.slice(0, cap));
-          lines.push(`_[truncated — fetch ${ref} for the full note]_`);
-          remaining -= cap;
-        } else {
-          lines.push(body);
-          remaining -= body.length;
-        }
-      }
-      lines.push("");
-    }
-  }
-
   // Blocked tasks sink below unblocked ones within their group: a resuming
   // agent should not pick up work whose blocker is still open.
   const blockersOf = (t: Entity): Blocker[] => brief.blockedBy?.[t.id] ?? [];
@@ -405,6 +380,36 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     lines.push(`## Open Tasks (${openOnly.length})`);
     for (const t of openOnly) lines.push(taskLine(t));
     lines.push("");
+  }
+
+  if (brief.pinnedNotes.length) {
+    lines.push(`## Pinned Notes (${brief.pinnedNotes.length})`);
+    lines.push("_These are pinned by the user as always-relevant context for this project. Read them before acting._");
+    lines.push("");
+    let remaining = PINNED_TOTAL_CHAR_BUDGET;
+    for (const n of brief.pinnedNotes) {
+      const ref = refFor(n, projectKey);
+      const body = n.body.trim();
+      if (remaining <= 0) {
+        lines.push(`### 📌 ${titleFor(n)}`);
+        lines.push(`_[body omitted — pinned budget spent; fetch ${ref} to read it]_`);
+        lines.push("");
+        continue;
+      }
+      lines.push(`### 📌 ${titleFor(n)}`);
+      if (body) {
+        const cap = Math.min(PINNED_NOTE_CHAR_BUDGET, remaining);
+        if (body.length > cap) {
+          lines.push(body.slice(0, cap));
+          lines.push(`_[truncated — fetch ${ref} for the full note]_`);
+          remaining -= cap;
+        } else {
+          lines.push(body);
+          remaining -= body.length;
+        }
+      }
+      lines.push("");
+    }
   }
 
   if (brief.recent.length) {

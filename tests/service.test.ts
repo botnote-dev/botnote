@@ -1678,6 +1678,27 @@ describe("botnote service", () => {
     expect(formatted).toContain("!urgent");
   });
 
+  it("opening brief lists at most 10 tasks and puts them before the pinned notes", async () => {
+    const p = await createProject(S, db, { key: "OBO", name: "Brief order" });
+    const base = { body: "", tags: [], status: "open" as const, actorKind: "agent" as const, metadata: {} };
+    for (let i = 0; i < 12; i++) {
+      await write(S, db, { kind: "task", projectId: p.id, title: `Queued ${i}`, ...base });
+    }
+    await write(S, db, { kind: "task", projectId: p.id, title: "Started", ...base, status: "in_progress" });
+    await write(S, db, { kind: "note", projectId: p.id, title: "Deploy steps", ...base, body: "ship it", pinned: true });
+
+    const brief = await openingBrief(S, db, { projectId: p.id, recentLimit: 3 });
+    expect(brief.openTasks).toHaveLength(10);
+    expect(brief.openTasks[0]!.title).toBe("Started");
+
+    const formatted = formatOpeningBrief(brief);
+    const at = (heading: string) => formatted.indexOf(heading);
+    expect(at("## In Progress (1)")).toBeGreaterThan(-1);
+    expect(at("## Open Tasks (9)")).toBeGreaterThan(at("## In Progress (1)"));
+    expect(at("## Pinned Notes (1)")).toBeGreaterThan(at("## Open Tasks (9)"));
+    expect(at("## Recent Activity (3)")).toBeGreaterThan(at("## Pinned Notes (1)"));
+  });
+
   it("concurrent writes to one project get distinct consecutive sequence ids", async () => {
     const p = await createProject(S, db, { key: "SEQ", name: "Seq Project" });
     const rows = await Promise.all(
