@@ -1699,6 +1699,47 @@ describe("botnote service", () => {
     expect(at("## Recent Activity (3)")).toBeGreaterThan(at("## Pinned Notes (1)"));
   });
 
+  it("an entity filed without a project takes its parent's project", async () => {
+    const p = await createProject(S, db, { key: "INH", name: "Inherit" });
+    const other = await createProject(S, db, { key: "INO", name: "Inherit other" });
+    const base = { body: "", tags: [], status: "open" as const, actorKind: "agent" as const, metadata: {} };
+    const task = await write(S, db, { kind: "task", projectId: p.id, title: "Source task", ...base });
+    const loose = await write(S, db, { kind: "task", title: "Workspace task", ...base });
+
+    const note = await write(S, db, { kind: "note", title: "From the task", parentId: task.id, ...base });
+    expect(note.projectId).toBe(p.id);
+    expect(note.sequenceId).toBeGreaterThan(task.sequenceId!);
+
+    const explicit = await write(S, db, {
+      kind: "note",
+      projectId: other.id,
+      title: "Filed elsewhere",
+      parentId: task.id,
+      ...base
+    });
+    expect(explicit.projectId).toBe(other.id);
+
+    const unscoped = await write(S, db, { kind: "note", title: "Under a workspace task", parentId: loose.id, ...base });
+    expect(unscoped.projectId).toBeNull();
+
+    const again = await write(S, db, {
+      kind: "note",
+      title: "Keyed",
+      parentId: task.id,
+      idempotencyKey: "inherit-project-note",
+      ...base
+    });
+    const replay = await write(S, db, {
+      kind: "note",
+      title: "Keyed",
+      parentId: task.id,
+      idempotencyKey: "inherit-project-note",
+      ...base
+    });
+    expect(again.projectId).toBe(p.id);
+    expect(replay.id).toBe(again.id);
+  });
+
   it("concurrent writes to one project get distinct consecutive sequence ids", async () => {
     const p = await createProject(S, db, { key: "SEQ", name: "Seq Project" });
     const rows = await Promise.all(

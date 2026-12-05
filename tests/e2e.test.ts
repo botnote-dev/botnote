@@ -305,6 +305,20 @@ describe("botnote E2E cross-transport", () => {
     expect(briefText).toContain("snapshot-only reply");
   });
 
+  it("MCP remember files a memory under its source task's project", async () => {
+    const remembered = await mcpClient.callTool({
+      name: "remember",
+      arguments: { body: "Snapshots are replaced, never appended.", parentId: "SNPE-1" }
+    });
+    const text = (remembered.content as Array<{ type: string; text: string }>)[0]!.text;
+    expect(text).toMatch(/^remembered SNPE-\d+ /);
+
+    const tools = await mcpClient.listTools();
+    const description = tools.tools.find((t) => t.name === "remember")!.description!;
+    expect(description).not.toContain("omit if unclear");
+    expect(description).toContain("If no project fits, ask the user");
+  });
+
   it("REST recurrence completion creates the next occurrence", async () => {
     const projectResp = await fetch(`${baseUrl}/v1/projects`, {
       method: "POST",

@@ -917,7 +917,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         "Conventions:\n" +
         "- `body`: the fact, with the WHY. Markdown OK. `title` only when the body is long-form.\n" +
         "- `tags`: 2-4 short lowercase kebab-case tokens; re-use existing ones.\n" +
-        "- `projectId`: the most specific project; omit if unclear (workspace scope beats the wrong project).\n" +
+        "- `projectId`: the project the memory is about. Omit it only when you pass `parentId` (the memory then takes that task's project) or when the memory applies to every project, such as a preference of the user. If no project fits, ask the user instead of leaving it out.\n" +
         "- `parentId`: the task this memory came out of, if any. It records the source and shows the memory on that task; the memory still applies beyond it.\n" +
         "- `pinned=true`: ONLY for must-read context (deploy steps, hidden gotchas, conventions). Pinned memories appear in every opening_brief.\n" +
         "- `supersedes`: the id of an outdated memory this one replaces. The old one is downweighted in search but stays readable.\n" +

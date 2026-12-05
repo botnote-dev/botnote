@@ -174,23 +174,32 @@ export async function write(scope: Scope, db: Database["db"], input: WriteInput)
   if (input.completedAt != null && !(input.kind === "task" && status === "done")) {
     throw clientError("completedAt is only valid on a task created with status 'done'", 400);
   }
-  if (input.parentId && !(await existsInScope(scope, db, input.parentId))) {
-    throw clientError(`parent entity ${input.parentId} not found`, 404);
+  let projectId = input.projectId ?? null;
+  if (input.parentId) {
+    const [parent] = await db
+      .select({ projectId: entities.projectId })
+      .from(entities)
+      .where(and(eq(entities.id, input.parentId), inScope(scope)))
+      .limit(1);
+    if (!parent) throw clientError(`parent entity ${input.parentId} not found`, 404);
+    // A child filed without a project belongs with its parent: left at
+    // workspace level it would show up in every project's sessions.
+    projectId ??= parent.projectId;
   }
-  if (input.projectId) await assertProjectInScope(scope, db, input.projectId);
+  if (projectId) await assertProjectInScope(scope, db, projectId);
   // A task is its creator's unless the caller names someone else.
   let assigneeUserId: string | null = null;
   if (input.kind === "task") {
     assigneeUserId =
       input.assignee == null ? (scope.userId ?? null) : await resolveAssignee(scope, db, input.assignee);
-    await assertAssignable(scope, db, assigneeUserId, input.projectId ?? null, scope.userId ?? null);
+    await assertAssignable(scope, db, assigneeUserId, projectId, scope.userId ?? null);
   }
   const [row] = await db
     .insert(entities)
     .values({
       workspaceId: scope.workspaceId,
       kind: input.kind,
-      projectId: input.projectId ?? null,
+      projectId,
       title: input.title ?? null,
       body: input.body,
       tags: input.tags,
