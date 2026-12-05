@@ -34,8 +34,8 @@ src/                # npm `botnote-server` (repo root package), AGPL-3.0-only
 web/                # web UI served by the daemon, AGPL-3.0-only, own lockfile
 packages/cli/       # npm `botnote`, MIT
   src/bin.ts        # `botnote` CLI; `serve` launches botnote-server
-  src/mcp/          # MCP server — an HTTP client of the REST API; stdio entry
-                    # plus the Streamable HTTP handler the daemon mounts at /mcp
+  src/mcp/          # MCP server — an HTTP client of the REST API, exported as
+                    # the Streamable HTTP handler the daemon mounts at /mcp
 plugins/botnote/    # Claude Code / Codex / Cursor plugin + skills, MIT
 ```
 
@@ -85,7 +85,8 @@ duplicated on purpose and pinned equal by a test.
 - Tool descriptions are agent-facing. Keep them imperative, < 3 sentences.
 - Expose `opening_brief` as both a tool AND a resource. The resource is
   what gets auto-injected when an MCP client opens a session.
-- The daemon serves the same server at `/mcp` (Streamable HTTP, stateless).
+- `/mcp` on the daemon (Streamable HTTP, stateless) is the only MCP transport.
+  There is no stdio server; do not add one.
   `/mcp` goes through the same auth gate as `/v1`, and every REST call a tool
   makes is replayed in-process with the caller's credentials and peer address.
   NEVER give those inner calls an identity of their own.

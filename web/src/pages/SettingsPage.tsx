@@ -1160,7 +1160,7 @@ function PluginSection() {
                   does not set up. Use the command for your client:
                 </>
               ),
-              code: `# Claude Code\nclaude mcp add botnote \\\n  -e BOTNOTE_URL=${BOTNOTE_HOST} \\\n  -e BOTNOTE_TOKEN=<token> \\\n  -- npx -y botnote mcp\n\n# Codex\ncodex mcp add botnote \\\n  --env BOTNOTE_URL=${BOTNOTE_HOST} \\\n  --env BOTNOTE_TOKEN=<token> \\\n  -- npx -y botnote mcp`
+              code: `# Claude Code\nclaude mcp add --transport http botnote ${BOTNOTE_HOST}/mcp \\\n  --header "Authorization: Bearer <token>"\n\n# Codex: ~/.codex/config.toml, token in the BOTNOTE_TOKEN env var\n[mcp_servers.botnote]\nurl = "${BOTNOTE_HOST}/mcp"\nbearer_token_env_var = "BOTNOTE_TOKEN"`
             },
             {
               note: (
@@ -1630,32 +1630,26 @@ function McpSection() {
   const claudeJson = `{
   "mcpServers": {
     "botnote": {
-      "command": "botnote",
-      "args": ["mcp"],
-      "env": {
-        "BOTNOTE_URL": "${BOTNOTE_HOST}",
-        "BOTNOTE_TOKEN": "bn_..."
+      "type": "http",
+      "url": "${BOTNOTE_HOST}/mcp",
+      "headers": {
+        "Authorization": "Bearer bn_..."
       }
     }
   }
 }`;
 
   const codexToml = `[mcp_servers.botnote]
-command = "botnote"
-args = ["mcp"]
-
-[mcp_servers.botnote.env]
-BOTNOTE_URL = "${BOTNOTE_HOST}"
-BOTNOTE_TOKEN = "bn_..."`;
+url = "${BOTNOTE_HOST}/mcp"
+bearer_token_env_var = "BOTNOTE_TOKEN"`;
 
   const codexSteps: Step[] = [
     {
       note: (
         <>
-          Add to <code className="text-kumo-default">~/.codex/config.toml</code>. On the daemon host, drop{" "}
-          <code className="text-kumo-default">BOTNOTE_TOKEN</code> and set{" "}
-          <code className="text-kumo-default">BOTNOTE_URL = "http://127.0.0.1:4280"</code> (loopback is
-          trusted).
+          Add to <code className="text-kumo-default">~/.codex/config.toml</code> and export the token as{" "}
+          <code className="text-kumo-default">BOTNOTE_TOKEN</code>. On the daemon host, drop the{" "}
+          <code className="text-kumo-default">bearer_token_env_var</code> line (loopback is trusted).
         </>
       ),
       code: codexToml
@@ -1694,7 +1688,7 @@ BOTNOTE_TOKEN = "bn_..."`;
     <>
       <SectionHeader
         title="MCP (raw integration)"
-        blurb="Skip the Claude Code plugin and wire the MCP server in by hand — for Codex, custom agents, or any MCP-aware client. The botnote binary doubles as the MCP stdio server."
+        blurb="Skip the Claude Code plugin and wire the MCP server in by hand — for Codex, custom agents, or any MCP-aware client. The daemon serves MCP over HTTP at /mcp; nothing is installed on the client."
       />
 
       <CodeBlock title="Claude Code (~/.claude.json or project-local .mcp.json)" code={claudeJson} />
@@ -1702,12 +1696,9 @@ BOTNOTE_TOKEN = "bn_..."`;
       <StepsCard title="REST · curl" steps={curlSteps} />
 
       <div className={cn(CARD, "px-4 py-3 text-xs leading-relaxed text-kumo-subtle")}>
-        Raw MCP configuration requires the <code className="text-kumo-default">botnote</code> binary in
-        <code className="text-kumo-default"> PATH</code>{" "}
-        (<code className="text-kumo-default">npm i -g botnote</code>). The Claude Code and Codex plugins do not
-        require a global CLI install; they run the matching npm package version automatically. The
-        MCP server has no DB connection of its own; it speaks HTTP to whichever{" "}
-        <code className="text-kumo-default">BOTNOTE_URL</code> you set.
+        Every client connects to <code className="text-kumo-default">{BOTNOTE_HOST}/mcp</code> with an API
+        token as a bearer header. There is no stdio server. A client that only speaks stdio can use the
+        generic <code className="text-kumo-default">mcp-remote</code> bridge.
       </div>
     </>
   );

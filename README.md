@@ -32,7 +32,7 @@ Memory is distilled from worklog. Worklog stays searchable, so "how was this don
 - Single multi-kind entity table — `task / note` discriminated by `kind` column.
 - Search: hybrid retrieval — tsvector BM25 + pgvector cosine + time decay, merged via Reciprocal Rank Fusion (k=60).
 - Embeddings: OpenAI `text-embedding-3-small` at 384 dimensions, written asynchronously. Falls back to BM25-only if no API key.
-- API: MCP server (Streamable HTTP at `/mcp` on the daemon, plus stdio via the CLI) + REST API (Fastify on `:4280`) over a shared service layer.
+- API: MCP server (Streamable HTTP at `/mcp` on the daemon) + REST API (Fastify on `:4280`) over a shared service layer.
 - Every write records `actorKind` (human / agent / system); `idempotencyKey` is supported on writes.
 - All MCP tools carry `2025-03-26` annotations: `readOnlyHint`, `idempotentHint`, `destructiveHint`, `openWorldHint`.
 
@@ -57,7 +57,7 @@ This repository ships two npm packages:
 
 | Package | Contents | License |
 |---------|----------|---------|
-| [`botnote`](packages/cli) | CLI and MCP server (stdio, and the handler behind the daemon's `/mcp`); talks to a daemon over HTTP | MIT |
+| [`botnote`](packages/cli) | CLI, plus the MCP handler the daemon mounts at `/mcp`; talks to a daemon over HTTP | MIT |
 | `botnote-server` | The daemon: REST API, web UI, Postgres storage, background jobs | AGPL-3.0-only |
 
 Client machines only need `botnote`. The machine that hosts your data runs
@@ -121,10 +121,8 @@ own rate-limit bucket. The Compose file does this already. The daemon also
 refuses to start when `BOTNOTE_PUBLIC_URL` names a public address while auth is
 off, unless `BOTNOTE_REQUIRE_AUTH=0` says that is intended.
 
-The Codex and Cursor plugins call `botnote mcp`, so installing the `botnote`
-npm package is enough for plugin runtime on machines that do not have a botnote
-source checkout. The Claude Code plugin connects to the daemon's `/mcp`
-endpoint directly and needs nothing installed.
+No plugin needs the `botnote` npm package: every agent connects to the daemon's
+`/mcp` endpoint directly.
 
 ### CLI commands
 
@@ -344,30 +342,67 @@ conflicts and left out instead of aborting the import (the CLI exits 3 when
 there were any). Entities that arrive without a vector are re-embedded in the
 background. API tokens and the embedding API key are never exported.
 
-## Remote MCP
+## MCP
 
-The daemon serves MCP over Streamable HTTP at `/mcp`, so a client can connect
-to a daemon directly with nothing installed locally. Tool descriptions and
-server instructions come from the daemon, so they update when the daemon is
-deployed.
+The daemon serves MCP over Streamable HTTP at `/mcp`. That is the only MCP
+transport: there is no stdio server and nothing to install on the client. Tool
+descriptions and server instructions come from the daemon, so they update when
+the daemon is deployed.
 
 Auth is the same as the REST API: an API token from Settings -> API tokens sent
 as `Authorization: Bearer <token>`. A client on the daemon's own machine needs
 no token while loopback is trusted.
 
-```bash
-# Claude Code, daemon on this machine
-claude mcp add --transport http botnote http://127.0.0.1:4280/mcp
+Use botnote as an MCP server alone, or add the [plugin](#plugin) for the
+workflow skills on top.
 
-# Claude Code, remote daemon
+```bash
+# Claude Code
 claude mcp add --transport http botnote https://botnote.example.com/mcp \
   --header "Authorization: Bearer <token>"
 ```
+
+```toml
+# Codex: ~/.codex/config.toml, with the token in the BOTNOTE_TOKEN env var
+[mcp_servers.botnote]
+url = "https://botnote.example.com/mcp"
+bearer_token_env_var = "BOTNOTE_TOKEN"
+```
+
+```json
+// Cursor (~/.cursor/mcp.json), Windsurf, Zed and other clients that take a URL
+{
+  "mcpServers": {
+    "botnote": {
+      "url": "https://botnote.example.com/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+```json
+// Gemini CLI: ~/.gemini/settings.json
+{
+  "mcpServers": {
+    "botnote": {
+      "httpUrl": "https://botnote.example.com/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+On the daemon host use `http://127.0.0.1:4280/mcp` and leave the token out.
 
 For claude.ai or Claude Desktop, add a custom connector with the URL
 `https://<your-host>/mcp` and put the same `Authorization` header under
 Request headers. The daemon must be reachable over public HTTPS for that; how
 you expose it (reverse proxy, tunnel) is up to you. There is no OAuth flow.
+
+A client that only speaks stdio can reach the endpoint through the generic
+[`mcp-remote`](https://www.npmjs.com/package/mcp-remote) bridge:
+`npx -y mcp-remote https://botnote.example.com/mcp --header "Authorization: Bearer <token>"`.
 
 The endpoint is stateless and answers `POST` only. It carries tools and
 resources but no skills; the plugin below adds those.
@@ -490,12 +525,9 @@ source_type = "local"
 source = "/absolute/path/to/botnote"
 ```
 
-The Codex plugin starts `./scripts/run-mcp.sh`. It reads
-`~/.config/botnote/config.json` when available, otherwise leaves the URL to the
-CLI default (`http://127.0.0.1:4280`), uses a matching `botnote` CLI from PATH
-when present, and otherwise runs the exact plugin version with
-`npx -y botnote@<plugin-version> mcp`. Set `BOTNOTE_URL` and `BOTNOTE_TOKEN`
-when the daemon runs on another machine.
+The Codex plugin carries the workflow skills only. Codex plugins cannot ask
+each user for a URL, so add your daemon's `/mcp` endpoint to
+`~/.codex/config.toml` once, as shown under [MCP](#mcp).
 
 ### Cursor
 
@@ -508,9 +540,9 @@ same MCP server and workflow skills without a second plugin implementation.
 https://github.com/botnote-dev/botnote
 ```
 
-The Cursor plugin manifest is `plugins/botnote/.cursor-plugin/plugin.json` and
-uses the same `botnote_url` / `botnote_token` settings as the Claude Code
-plugin.
+The Cursor plugin manifest is `plugins/botnote/.cursor-plugin/plugin.json`. It
+connects to `${BOTNOTE_URL}/mcp` with `Authorization: Bearer ${BOTNOTE_TOKEN}`;
+both are plugin variables set under **Plugins** -> **Configure**.
 
 ### Skills-only fallback: skills CLI
 
@@ -524,39 +556,22 @@ npx skills update                     # refresh to the latest version later
 npx skills list                       # see what is installed where
 ```
 
-The skills CLI installs `SKILL.md` files only — it does not set up the botnote
-MCP server the skills depend on.
-Wire up the MCP server once per machine:
-
-```bash
-# Claude Code
-claude mcp add botnote \
-  -e BOTNOTE_URL=https://botnote.example.com \
-  -e BOTNOTE_TOKEN=<token from Settings -> API tokens> \
-  -- npx -y botnote mcp
-
-# Codex
-codex mcp add botnote \
-  --env BOTNOTE_URL=https://botnote.example.com \
-  --env BOTNOTE_TOKEN=<token> \
-  -- npx -y botnote mcp
-```
-
-On the daemon host drop both env vars: the default is `http://127.0.0.1:4280`
-and loopback needs no token.
+The skills CLI installs `SKILL.md` files only. It does not connect the agent to
+botnote, which the skills depend on: add the `/mcp` endpoint once per machine
+as shown under [MCP](#mcp).
 
 ### Known limitation: restart sessions after a plugin update
 
 Plugin clients (Claude Code, Codex, Cursor) cache the plugin under a
 version-numbered directory and delete the old one on update. A session that
 was already running keeps pointing at the old paths, so its skills fail to
-load and its MCP launcher may refuse to start until the session is restarted.
+load until the session is restarted.
 This is client cache behavior, not something the plugin can compensate for —
 after updating the plugin, start a fresh session.
 
 ## MCP tools
 
-botnote exposes the following tools + resources over stdio.
+botnote exposes the following tools + resources at `/mcp`.
 
 ### Tools
 
@@ -584,25 +599,6 @@ botnote exposes the following tools + resources over stdio.
 ### Resource
 
 - `botnote://workspace` — workspace overview: project index + most recent activity (text/markdown).
-
-### Direct MCP fallback
-
-Plugin install is preferred. For a raw MCP client, build/install the CLI and
-run:
-
-```json
-{
-  "mcpServers": {
-    "botnote": {
-      "command": "botnote",
-      "args": ["mcp"],
-      "env": {
-        "BOTNOTE_URL": "http://127.0.0.1:4280"
-      }
-    }
-  }
-}
-```
 
 ## Per-project AGENTS.md
 

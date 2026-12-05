@@ -5,7 +5,7 @@ licenses. The license of a file is set by the directory it lives in.
 
 | Path | Ships as | License |
 |------|----------|---------|
-| `packages/cli/` | npm `botnote`: the CLI and the MCP server (stdio entry and the HTTP handler the daemon mounts) | MIT, see [packages/cli/LICENSE](packages/cli/LICENSE) |
+| `packages/cli/` | npm `botnote`: the CLI and the MCP handler the daemon mounts at `/mcp` | MIT, see [packages/cli/LICENSE](packages/cli/LICENSE) |
 | `plugins/` | Claude Code, Codex and Cursor plugin: skills, commands, agents, MCP wiring | MIT, see [plugins/botnote/LICENSE](plugins/botnote/LICENSE) |
 | `.claude-plugin/`, `.cursor-plugin/`, `.agents/` | Plugin marketplace manifests | MIT |
 | Everything else: `src/`, `web/`, `scripts/`, `tests/`, `docs/`, ... | npm `botnote-server`: the daemon, REST API and web UI | AGPL-3.0-only, see [LICENSE](LICENSE) |

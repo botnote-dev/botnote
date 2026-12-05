@@ -9,7 +9,7 @@ version (see `LICENSING.md`):
 
 | Package | Directory | License | Contents |
 |---------|-----------|---------|----------|
-| `botnote` | `packages/cli/` | MIT | CLI + MCP stdio server |
+| `botnote` | `packages/cli/` | MIT | CLI + the MCP handler behind `/mcp` |
 | `botnote-server` | repo root | AGPL-3.0-only | daemon, REST API, web UI |
 
 > npm publish uses **OIDC trusted publishing** (`id-token: write` in

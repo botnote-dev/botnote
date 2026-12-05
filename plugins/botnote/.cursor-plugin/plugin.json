@@ -16,18 +16,31 @@
     "agents"
   ],
   "skills": "./skills/",
-  "mcpServers": "./.cursor-plugin/.mcp.json",
-  "userConfig": {
-    "botnote_url": {
-      "type": "string",
-      "title": "botnote daemon URL",
-      "description": "Leave empty for a daemon on this machine (http://127.0.0.1:4280). For a remote daemon enter its URL, e.g. https://botnote.example.com, and set botnote_token."
-    },
-    "botnote_token": {
-      "type": "string",
-      "title": "API bearer token",
-      "description": "Required for public or token-gated botnote URLs. Generate one in Settings -> API tokens. Not needed when botnote_url points to a trusted local daemon.",
-      "sensitive": true
+  "mcpServers": {
+    "botnote": {
+      "url": "${BOTNOTE_URL}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${BOTNOTE_TOKEN}"
+      }
     }
+  },
+  "variables": {
+    "type": "object",
+    "properties": {
+      "BOTNOTE_URL": {
+        "type": "string",
+        "title": "botnote daemon URL",
+        "description": "Base URL of your botnote daemon, without a trailing slash, e.g. https://botnote.example.com."
+      },
+      "BOTNOTE_TOKEN": {
+        "type": "string",
+        "title": "API token",
+        "description": "Generate one in Settings -> API tokens."
+      }
+    },
+    "required": [
+      "BOTNOTE_URL",
+      "BOTNOTE_TOKEN"
+    ]
   }
 }
