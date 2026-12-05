@@ -165,6 +165,12 @@ export class BotnoteHttpClient {
   updateEntity(id: string, body: UpdateEntityBody) {
     return this.request<EntityDTO>("PATCH", `/v1/entities/${id}`, body);
   }
+  deleteEntity(id: string) {
+    return this.request<void>("DELETE", `/v1/entities/${id}`);
+  }
+  restoreEntity(id: string) {
+    return this.request<EntityDTO>("POST", `/v1/entities/${id}/restore`);
+  }
   addWorklogEntry(id: string, body: CreateWorklogEntryBody) {
     return this.worklogRequest<EntityDTO>("POST", id, body);
   }
@@ -328,6 +334,7 @@ export interface EntityDTO {
   pinned: boolean;
   sequenceId: number | null;
   completedAt: string | null;
+  deletedAt?: string | null;
   lastAccessedAt: string | null;
   accessCount: number;
   createdAt: string;
@@ -530,7 +537,10 @@ export interface RecentBody {
   projectId?: string | null;
   since?: string | null;
   kinds?: string[];
+  tags?: string[];
+  hasParent?: boolean;
   limit?: number;
+  offset?: number;
 }
 
 export interface SearchBody {

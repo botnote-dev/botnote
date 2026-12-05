@@ -1740,6 +1740,40 @@ describe("botnote service", () => {
     expect(replay.id).toBe(again.id);
   });
 
+  it("recent filters by tag and parent, and pages with offset", async () => {
+    const p = await createProject(S, db, { key: "RCF", name: "Recent filters" });
+    const base = { body: "", status: "open" as const, actorKind: "agent" as const, metadata: {} };
+    const task = await write(S, db, { kind: "task", projectId: p.id, title: "Site task", tags: [], ...base });
+    for (let i = 0; i < 5; i++) {
+      await write(S, db, { kind: "note", projectId: p.id, title: `Nightly ${i}`, tags: ["nightly", "deploy"], ...base });
+    }
+    await write(S, db, {
+      kind: "note",
+      projectId: p.id,
+      title: "Nightly under the task",
+      tags: ["nightly"],
+      parentId: task.id,
+      ...base
+    });
+    await write(S, db, { kind: "note", projectId: p.id, title: "Unrelated", tags: ["deploy"], ...base });
+
+    const titles = async (input: Partial<Parameters<typeof recent>[2]>) =>
+      (await recent(S, db, { projectId: p.id, kinds: ["note"], limit: 100, ...input })).map((e) => e.title);
+
+    expect(await titles({ tags: ["nightly"] })).toHaveLength(6);
+    expect(await titles({ tags: ["nightly", "deploy"] })).toHaveLength(5);
+    expect(await titles({ tags: ["nightly"], hasParent: false })).toHaveLength(5);
+    expect(await titles({ tags: ["nightly"], hasParent: true })).toEqual(["Nightly under the task"]);
+    expect(await titles({ tags: ["missing"] })).toEqual([]);
+
+    const all = await titles({ tags: ["nightly"], hasParent: false });
+    const firstPage = await titles({ tags: ["nightly"], hasParent: false, limit: 2 });
+    const secondPage = await titles({ tags: ["nightly"], hasParent: false, limit: 2, offset: 2 });
+    const lastPage = await titles({ tags: ["nightly"], hasParent: false, limit: 2, offset: 4 });
+    expect([...firstPage, ...secondPage, ...lastPage]).toEqual(all);
+    expect(lastPage).toHaveLength(1);
+  });
+
   it("concurrent writes to one project get distinct consecutive sequence ids", async () => {
     const p = await createProject(S, db, { key: "SEQ", name: "Seq Project" });
     const rows = await Promise.all(

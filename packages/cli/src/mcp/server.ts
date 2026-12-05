@@ -559,7 +559,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Recent Entities",
       description:
-        "List entities ordered by most recent. Filter by project, kinds, and since (ISO date).",
+        "List entities newest first. Filter by project, kinds, tags, since (ISO date), or whether they sit under a parent. A full page ends with the `offset` for the next one.",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -570,32 +570,29 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         projectId: ProjectRef.optional(),
         since: z.string().datetime().optional(),
         kinds: z.array(z.enum(ENTITY_KINDS)).optional(),
-        limit: z.number().int().min(1).max(50).default(20)
+        tags: z.array(z.string().min(1)).optional().describe("Only entities carrying all of these tags."),
+        hasParent: z.boolean().optional().describe("false: only entities under no parent; true: only those under one."),
+        limit: z.number().int().min(1).max(50).default(20),
+        offset: z.number().int().min(0).default(0).describe("Rows to skip, for the next page.")
       }
     },
-    async ({ projectId, since, kinds, limit }) => {
+    async ({ projectId, since, kinds, tags, hasParent, limit, offset }) => {
       const rows = await c.recent({
         projectId: await projectIdOf(projectId),
         since: since ?? null,
         kinds,
-        limit
+        tags,
+        hasParent,
+        limit,
+        offset
       });
+      if (!rows.length) {
+        return { content: [{ type: "text", text: offset ? "no more entities" : "no recent entities" }] };
+      }
       const summaries = await summarizeAll(rows);
-      return {
-        content: [
-          {
-            type: "text",
-            text: rows.length
-              ? rows
-                  .map(
-                    (r, i) =>
-                      `${r.createdAt.slice(0, 16).replace("T", " ")} · ${summaries[i]}`
-                  )
-                  .join("\n")
-              : "no recent entities"
-          }
-        ]
-      };
+      const lines = rows.map((r, i) => `${r.createdAt.slice(0, 16).replace("T", " ")} · ${summaries[i]}`);
+      if (rows.length === limit) lines.push(`\nThere may be more: call again with offset=${offset + limit}.`);
+      return { content: [{ type: "text", text: lines.join("\n") }] };
     }
   );
 
@@ -1611,6 +1608,76 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       .describe("Override the completion timestamp of a done task; null clears it."),
     recurrenceScope: z.enum(["this", "future"]).optional()
   });
+
+  const EntityRefs = z
+    .array(EntityRef)
+    .min(1)
+    .max(50)
+    .describe("1-50 references: KEY-SEQ such as BOT-55, UUID, or UUID prefix.");
+
+  /** Runs `act` on each reference on its own, so one bad reference does not
+   *  hold up the rest, and reports every outcome plus a tally. */
+  async function eachEntity(
+    ids: string[],
+    act: (entity: EntityDTO) => Promise<string>
+  ): Promise<{ content: Array<{ type: "text"; text: string }> }> {
+    const lines: string[] = [];
+    let failed = 0;
+    for (const ref of ids) {
+      try {
+        lines.push(`✓ ${await act(await c.getEntity(await resolveEntityRef(c, ref)))}`);
+      } catch (err: unknown) {
+        failed++;
+        const notFound = err instanceof BotnoteHttpError && err.status === 404;
+        lines.push(`✗ ${ref}: ${notFound ? "not found" : err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    lines.push(`\n${ids.length - failed} ok, ${failed} failed`);
+    return { content: [{ type: "text", text: lines.join("\n") }] };
+  }
+
+  server.registerTool(
+    "delete_entities",
+    {
+      title: "Delete Entities",
+      description:
+        "Move tasks or notes to the trash. Only when the user asks to delete, and after showing them the list of what will go; to end a task without deleting it, set its status to done or rejected. `restore_entities` brings trashed items back until the daemon empties the trash (30 days by default).",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false
+      },
+      inputSchema: { ids: EntityRefs }
+    },
+    ({ ids }) =>
+      eachEntity(ids, async (entity) => {
+        const summary = await summarize(entity);
+        if (entity.deletedAt) return `already in trash: ${summary}`;
+        await c.deleteEntity(entity.id);
+        return `trashed ${summary}`;
+      })
+  );
+
+  server.registerTool(
+    "restore_entities",
+    {
+      title: "Restore Entities",
+      description: "Bring tasks or notes back from the trash, under the references they had before.",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      },
+      inputSchema: { ids: EntityRefs }
+    },
+    ({ ids }) =>
+      eachEntity(ids, async (entity) => {
+        if (!entity.deletedAt) return `not in trash: ${await summarize(entity)}`;
+        return `restored ${await summarize(await c.restoreEntity(entity.id))}`;
+      })
+  );
 
   server.registerTool(
     "update_entities",
