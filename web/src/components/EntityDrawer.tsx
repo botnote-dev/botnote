@@ -1886,7 +1886,7 @@ function WorklogComposer({ entityId, isFirst }: { entityId: string; isFirst: boo
         <InputArea
           aria-label="New worklog entry"
           rows={2}
-          className="w-full resize-y py-1.5 text-sm leading-snug"
+          className="block w-full resize-y py-1.5 text-sm leading-snug"
           placeholder={
             isFirst
               ? "No entries yet. Log progress, a decision, or a blocker…"

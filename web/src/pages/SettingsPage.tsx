@@ -201,7 +201,7 @@ function Field({
 }) {
   const labelClass = "block text-xs font-medium text-kumo-default";
   return (
-    <div className={cn("space-y-1", className)}>
+    <div className={cn("flex flex-col gap-1", className)}>
       {htmlFor ? (
         <label htmlFor={htmlFor} className={labelClass}>
           {label}
@@ -466,6 +466,7 @@ function MembersSection() {
               <Field label="Their email (optional)" htmlFor="invite-email" className="min-w-0 flex-1">
                 <Input
                   id="invite-email"
+                  size="sm"
                   type="email"
                   className="w-full"
                   placeholder="Leave empty to let anyone with the link join"
@@ -673,6 +674,7 @@ function PasswordCard() {
           <Field label="Name" htmlFor="profile-name" className="min-w-0 flex-1">
             <Input
               id="profile-name"
+              size="sm"
               autoComplete="name"
               className="w-full"
               value={name}
@@ -695,6 +697,7 @@ function PasswordCard() {
           <Field label="Current password" htmlFor="current-password">
             <Input
               id="current-password"
+              size="sm"
               type="password"
               autoComplete="current-password"
               className="w-full"
@@ -706,6 +709,7 @@ function PasswordCard() {
           <Field label="New password (at least 8 characters)" htmlFor="new-password">
             <Input
               id="new-password"
+              size="sm"
               type="password"
               autoComplete="new-password"
               className="w-full"
