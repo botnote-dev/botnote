@@ -62,9 +62,13 @@ if command -v botnote >/dev/null 2>&1; then
 fi
 
 npx_version=""
+npx_error=""
 if command -v npx >/dev/null 2>&1; then
   if [[ -n "$plugin_version" ]]; then
-    npx_version="$(npx -y "botnote@$plugin_version" --version 2>/dev/null || true)"
+    npx_stderr="$(mktemp "${TMPDIR:-/tmp}/botnote-npx.XXXXXX")"
+    npx_version="$(npx -y "botnote@$plugin_version" --version 2>"$npx_stderr" || true)"
+    npx_error="$(tail -n 20 "$npx_stderr" 2>/dev/null || true)"
+    rm -f "$npx_stderr"
     if [[ "$npx_version" == "$plugin_version" ]]; then
       exec npx -y "botnote@$plugin_version" mcp
     fi
@@ -78,8 +82,14 @@ fi
   echo "botnote plugin $plugin_version refusing to start: no CLI of that exact version is available."
   echo "  PATH botnote: ${cli_version:-not found}"
   echo "  npx botnote@$plugin_version resolved: ${npx_version:-nothing}"
+  if [[ -n "$npx_error" ]]; then
+    echo "  npx reported:"
+    printf '%s\n' "$npx_error" | sed 's/^/    /'
+  fi
   echo "A mismatched CLI would expose the wrong MCP tool surface, so this is a hard failure."
   echo "Fix: publish botnote@$plugin_version to npm, or 'npm i -g botnote@$plugin_version',"
   echo "or point BOTNOTE_BIN at a dev build of that version."
+  echo "If the version is on npm and npx still fails, the npm cache may be broken. Check with a clean one:"
+  echo "  npm_config_cache=\"\$(mktemp -d)\" npx -y botnote@$plugin_version --version"
 } >&2
 exit 127

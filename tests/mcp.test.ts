@@ -52,6 +52,30 @@ afterAll(async () => {
   await pool.end();
 }, 10000);
 
+type ToolResult = Awaited<ReturnType<Client["callTool"]>>;
+
+function textOf(result: ToolResult): string {
+  return (result.content as Array<{ text: string }>)[0]?.text ?? "";
+}
+
+/**
+ * UUID of the project or entity a write tool just reported. Tool output
+ * carries references, not UUIDs, so read the reference and look it up.
+ */
+async function idFrom(result: ToolResult | string): Promise<string | undefined> {
+  const text = typeof result === "string" ? result : textOf(result);
+  const project = text.match(/^(?:created project (\S+)|project (\S+) already exists)/)?.slice(1).find(Boolean);
+  if (project) {
+    const res = await fetch(`${baseUrl}/v1/projects/by-key/${project}`);
+    return res.ok ? ((await res.json()) as { id: string }).id : undefined;
+  }
+  const ref = text.match(/^(?:created task|remembered|created|feedback filed \(\w+\):) (\S+) ·/)?.[1];
+  if (!ref) return undefined;
+  const fetched = await client.callTool({ name: "get_entity", arguments: { id: ref } });
+  if (fetched.isError) return undefined;
+  return (JSON.parse(textOf(fetched).split("\n\n## ")[0]!) as { id: string }).id;
+}
+
 /**
  * Assert that no internal embedding/tsvector field names appear as JSON keys
  * in an MCP response. We check for the patterns `"bodyVec":` and `"body_vec":`
@@ -148,8 +172,7 @@ describe("botnote MCP", () => {
     });
     const createText = (createResp.content as Array<{ type: string; text: string }>)[0]?.text ?? "";
     expect(createText).toMatch(/created project MCP/);
-    const idMatch = createText.match(/id: ([0-9a-f-]{36})/);
-    const projectId = idMatch?.[1];
+    const projectId = await idFrom(createText);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     const writeResp = await client.callTool({
@@ -174,7 +197,7 @@ describe("botnote MCP", () => {
     expect(searchText).toMatch(/embedding=off/);
     // Search output leads with the human-readable KEY-SEQ ref, not the UUID.
     expect(searchText).toMatch(/MCP-\d+ · Adopt MCP 2025-03-26 annotations/);
-    const noteId = writeText.match(/id: ([0-9a-f-]{36})/)?.[1];
+    const noteId = await idFrom(writeText);
     expect(noteId).toMatch(/^[0-9a-f-]{36}$/);
 
     const getResp = await client.callTool({
@@ -244,6 +267,10 @@ describe("botnote MCP", () => {
     const listText = (listResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(listText).toContain("[friction · opening_brief]");
     expect(listText).toContain("opening_brief output is too long");
+    const feedbackRef = listText.match(/^- (\w+\/[0-9a-f]{8}) \[friction/m)?.[1];
+    expect(feedbackRef).toBeTruthy();
+    const byRef = await client.callTool({ name: "get_entity", arguments: { id: feedbackRef! } });
+    expect((byRef.content as Array<{ text: string }>)[0]?.text).toContain("opening_brief output is too long");
 
     const otherCategoryResp = await client.callTool({
       name: "list_feedback",
@@ -259,9 +286,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "MEM", name: "Memory MCP" }
     });
-    const projectId = (createResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const projectId = await idFrom(createResp);
     expect(projectId).toBeTruthy();
 
     const firstResp = await client.callTool({
@@ -269,7 +294,7 @@ describe("botnote MCP", () => {
       arguments: { projectId, title: "CI cache key uses pnpm lockfile hash", body: "See .github/workflows/ci.yml" }
     });
     const firstText = (firstResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    const firstId = firstText.match(/id: ([0-9a-f-]{36})/)?.[1];
+    const firstId = await idFrom(firstText);
     expect(firstId).toBeTruthy();
 
     // A second capture of the same fact should come back with a dedup hint.
@@ -279,7 +304,9 @@ describe("botnote MCP", () => {
     });
     const dupText = (dupResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(dupText).toMatch(/similar existing memories/);
-    expect(dupText).toContain(firstId!);
+    expect(dupText).toContain("- MEM-1 · CI cache key uses pnpm lockfile hash");
+    expect(dupText).toContain("link(fromId=MEM-2, toId=<its reference>, kind='supersedes')");
+    expect(dupText).not.toContain(firstId!);
 
     // Superseding skips the dedup hint and records the replacement.
     const supResp = await client.callTool({
@@ -292,7 +319,7 @@ describe("botnote MCP", () => {
       }
     });
     const supText = (supResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(supText).toContain(`supersedes: ${firstId}`);
+    expect(supText).toContain("supersedes: MEM-1");
     expect(supText).not.toMatch(/similar existing memories/);
   });
 
@@ -301,9 +328,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "ARCM", name: "Archive MCP" }
     });
-    const projectId = (createResp.content as Array<{ text: string }>)[0]?.text.match(
-      /[0-9a-f-]{36}/
-    )?.[0];
+    const projectId = await idFrom(createResp);
     expect(projectId).toBeTruthy();
 
     const archiveResp = await client.callTool({
@@ -340,9 +365,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "WAT", name: "Watching MCP", status: "planned" }
     });
-    const projectId = (createResp.content as Array<{ text: string }>)[0]?.text.match(
-      /[0-9a-f-]{36}/
-    )?.[0];
+    const projectId = await idFrom(createResp);
     expect(projectId).toBeTruthy();
 
     const updateResp = await client.callTool({
@@ -375,8 +398,7 @@ describe("botnote MCP", () => {
       arguments: { key: "MCP", name: "MCP Test", agentsMd: "## NEVER ship without tests" }
     });
     const text = (createResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    const idMatch = text.match(/[0-9a-f-]{36}/);
-    const projectId = idMatch?.[0];
+    const projectId = await idFrom(text);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     const taskResp = await client.callTool({
@@ -390,7 +412,7 @@ describe("botnote MCP", () => {
       }
     });
     const taskText = (taskResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    const taskId = taskText.match(/id: ([0-9a-f-]{36})/)?.[1];
+    const taskId = await idFrom(taskText);
     expect(taskId).toMatch(/^[0-9a-f-]{36}$/);
 
     const briefResp = await client.callTool({
@@ -412,9 +434,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "NUDGE", name: "Nudge Test" }
     });
-    const projectId = ((proj.content as Array<{ text: string }>)[0]?.text ?? "").match(
-      /[0-9a-f-]{36}/
-    )?.[0];
+    const projectId = await idFrom(proj);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
     const textOf = (r: unknown) =>
       ((r as { content: Array<{ text: string }> }).content[0]?.text ?? "");
@@ -494,9 +514,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "IDP2", name: "Idempotency MCP" }
     });
-    const projectId = (createResp.content as Array<{ text: string }>)[0]?.text.match(
-      /[0-9a-f-]{36}/
-    )?.[0];
+    const projectId = await idFrom(createResp);
     expect(projectId).toBeTruthy();
 
     const first = await client.callTool({
@@ -509,9 +527,7 @@ describe("botnote MCP", () => {
         idempotencyKey: "mcp-note-1"
       }
     });
-    const firstId = (first.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const firstId = await idFrom(first);
 
     const second = await client.callTool({
       name: "remember",
@@ -523,8 +539,9 @@ describe("botnote MCP", () => {
         idempotencyKey: "mcp-note-1"
       }
     });
-    const secondText = (second.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(secondText).toContain(firstId!);
+    expect(firstId).toBeTruthy();
+    expect(await idFrom(second)).toBe(firstId);
+    expect(textOf(second)).toContain("IDP2-1 · Once");
   });
 
   it("configures and advances recurrence via MCP", async () => {
@@ -532,9 +549,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "RMC", name: "Recurrence MCP" }
     });
-    const projectId = (createResp.content as Array<{ text: string }>)[0]?.text.match(
-      /[0-9a-f-]{36}/
-    )?.[0];
+    const projectId = await idFrom(createResp);
     expect(projectId).toBeTruthy();
 
     const dueAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -549,9 +564,7 @@ describe("botnote MCP", () => {
         idempotencyKey: "mcp-recurring-task-1"
       }
     });
-    const taskId = (taskResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const taskId = await idFrom(taskResp);
     expect(taskId).toBeTruthy();
 
     const configureResp = await client.callTool({
@@ -595,9 +608,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "SMC", name: "Split MCP" }
     });
-    const projectId = (createResp.content as Array<{ text: string }>)[0]?.text.match(
-      /[0-9a-f-]{36}/
-    )?.[0];
+    const projectId = await idFrom(createResp);
 
     const dueAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     dueAt.setUTCHours(12, 0, 0, 0);
@@ -611,9 +622,7 @@ describe("botnote MCP", () => {
         idempotencyKey: "mcp-split-task-1"
       }
     });
-    const taskId = (taskResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const taskId = await idFrom(taskResp);
 
     await client.callTool({
       name: "configure_recurrence",
@@ -629,14 +638,12 @@ describe("botnote MCP", () => {
 
     const splitResp = await client.callTool({
       name: "split_recurrence",
-      arguments: { ruleId, preset: "weekly", interval: 1 }
+      arguments: { taskId, preset: "weekly", interval: 1 }
     });
     const splitText = (splitResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(splitText).toMatch(/split into recurrence/);
+    expect(splitText).toMatch(/split into a new recurrence/);
     expect(splitText).toContain("FREQ=WEEKLY");
-    const newRuleId = splitText.match(/split into recurrence ([0-9a-f-]{36})/)?.[1];
-    expect(newRuleId).toBeTruthy();
-    expect(newRuleId).not.toBe(ruleId);
+    expect(splitText).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
 
     // The original occurrence still routes to the frozen old rule (same series).
     const afterResp = await client.callTool({ name: "get_recurrence", arguments: { taskId } });
@@ -647,6 +654,62 @@ describe("botnote MCP", () => {
     expect(after.rule.seriesId).toBe(before.rule.seriesId);
     expect(after.rule.enabled).toBe(false);
     expect(after.rule.rrule).toContain("UNTIL=");
+  });
+
+  it("stops a recurrence through any task of its series", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "RSTOP", name: "Recurrence stop" } });
+    const dueAt = new Date();
+    dueAt.setUTCDate(dueAt.getUTCDate() + 1);
+    await client.callTool({
+      name: "create_task",
+      arguments: { projectId: "RSTOP", title: "Recurring task to stop", dueAt: dueAt.toISOString() }
+    });
+    const configured = await client.callTool({
+      name: "configure_recurrence",
+      arguments: { taskId: "RSTOP-1", preset: "daily", interval: 1 }
+    });
+    expect(textOf(configured)).toContain("configured recurrence on RSTOP-1");
+
+    const stopped = await client.callTool({ name: "stop_recurrence", arguments: { taskId: "RSTOP-1" } });
+    expect(stopped.isError).toBeFalsy();
+    expect(textOf(stopped)).toMatch(/^stopped recurrence/);
+    const details = JSON.parse(
+      textOf(await client.callTool({ name: "get_recurrence", arguments: { taskId: "RSTOP-1" } }))
+    ) as { rule: { enabled: boolean } };
+    expect(details.rule.enabled).toBe(false);
+
+    const neither = await client.callTool({ name: "stop_recurrence", arguments: {} });
+    expect(neither.isError).toBe(true);
+    expect(textOf(neither)).toContain("taskId");
+  });
+
+  it("write tools and listings print references, never UUIDs", async () => {
+    const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+    const project = await client.callTool({ name: "create_project", arguments: { key: "NOID", name: "No ids" } });
+    const again = await client.callTool({ name: "create_project", arguments: { key: "NOID", name: "No ids" } });
+    const parent = await client.callTool({ name: "create_task", arguments: { projectId: "NOID", title: "Parent" } });
+    const child = await client.callTool({
+      name: "create_task",
+      arguments: { projectId: "NOID", title: "Child", parentId: "NOID-1" }
+    });
+    const note = await client.callTool({ name: "remember", arguments: { projectId: "NOID", body: "A memory" } });
+    const feedback = await client.callTool({
+      name: "submit_feedback",
+      arguments: { category: "idea", title: "References everywhere" }
+    });
+    const projects = await client.callTool({ name: "list_projects", arguments: {} });
+    for (const result of [project, again, parent, child, note, feedback, projects]) {
+      expect(textOf(result)).not.toMatch(uuid);
+    }
+    expect(textOf(again)).toBe("project NOID already exists");
+    const overview = await client.readResource({ uri: "botnote://workspace" });
+    expect((overview.contents as Array<{ text: string }>)[0]?.text).not.toMatch(/\(id: /);
+
+    const fetched = JSON.parse(
+      textOf(await client.callTool({ name: "get_entity", arguments: { id: "NOID-2" } })).split("\n\n## ")[0]!
+    ) as { id: string; ref: string; projectKey: string; parentRef: string };
+    expect(fetched).toMatchObject({ ref: "NOID-2", projectKey: "NOID", parentRef: "NOID-1" });
+    expect(fetched.id).toMatch(uuid);
   });
 
   it("reads workspace_overview resource", async () => {
@@ -663,7 +726,7 @@ describe("botnote MCP", () => {
       arguments: { key: "STRIP", name: "Strip Fields Test" }
     });
     const cpText = (cpResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    const projectId = cpText.match(/id: ([0-9a-f-]{36})/)?.[1];
+    const projectId = await idFrom(cpText);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     const dueAt = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
@@ -682,7 +745,7 @@ describe("botnote MCP", () => {
       }
     });
     const taskText = (taskResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    const taskId = taskText.match(/id: ([0-9a-f-]{36})/)?.[1];
+    const taskId = await idFrom(taskText);
     expect(taskId).toMatch(/^[0-9a-f-]{36}$/);
     assertNoInternalFields(taskText, "create_task");
 
@@ -698,7 +761,7 @@ describe("botnote MCP", () => {
       }
     });
     const noteText = (noteResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    const noteId = noteText.match(/id: ([0-9a-f-]{36})/)?.[1];
+    const noteId = await idFrom(noteText);
     assertNoInternalFields(noteText, "remember");
 
     // get_entity — JSON format (main risk)
@@ -795,7 +858,7 @@ describe("botnote MCP", () => {
       arguments: { key: "LTT", name: "List Tasks Test" }
     });
     const cpText = (cpResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    const projectId = cpText.match(/id: ([0-9a-f-]{36})/)?.[1];
+    const projectId = await idFrom(cpText);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     // Backlog (no due date)
@@ -851,18 +914,15 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "LTB", name: "List Tasks Blocked" }
     });
-    const projectId = (cpResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
-    const idOf = (resp: Awaited<ReturnType<typeof client.callTool>>) =>
-      (resp.content as Array<{ text: string }>)[0]?.text.match(/id: ([0-9a-f-]{36})/)?.[1];
-    const blockerId = idOf(
+    const projectId = await idFrom(cpResp);
+    const idOf = idFrom;
+    const blockerId = await idOf(
       await client.callTool({
         name: "create_task",
         arguments: { projectId, title: "Blocker task", actorKind: "agent" }
       })
     );
-    const blockedId = idOf(
+    const blockedId = await idOf(
       await client.callTool({
         name: "create_task",
         arguments: { projectId, title: "Blocked task", actorKind: "agent" }
@@ -888,9 +948,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "LTE", name: "List Tasks Empty" }
     });
-    const projectId = (cpResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const projectId = await idFrom(cpResp);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     const from = "2099-01-01T00:00:00.000Z";
@@ -908,9 +966,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "LTAG", name: "List Tags Test" }
     });
-    const projectId = (cpResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const projectId = await idFrom(cpResp);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     await client.callTool({
@@ -940,9 +996,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "LTGE", name: "List Tags Empty" }
     });
-    const projectId = (cpResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const projectId = await idFrom(cpResp);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     const tagsResp = await client.callTool({
@@ -958,27 +1012,21 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "GLK", name: "Get Links Test" }
     });
-    const projectId = (cpResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const projectId = await idFrom(cpResp);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     const taskAResp = await client.callTool({
       name: "create_task",
       arguments: { projectId, title: "Task A (blocker)", actorKind: "agent" }
     });
-    const taskAId = (taskAResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const taskAId = await idFrom(taskAResp);
     expect(taskAId).toMatch(/^[0-9a-f-]{36}$/);
 
     const taskBResp = await client.callTool({
       name: "create_task",
       arguments: { projectId, title: "Task B (blocked)", actorKind: "agent" }
     });
-    const taskBId = (taskBResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const taskBId = await idFrom(taskBResp);
     expect(taskBId).toMatch(/^[0-9a-f-]{36}$/);
 
     // Link A -[blocks]-> B
@@ -1021,7 +1069,7 @@ describe("botnote MCP", () => {
       arguments: { key: "KSEQ", name: "Key-seq Resolution Test" }
     });
     const cpText = (cpResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    const projectId = cpText.match(/id: ([0-9a-f-]{36})/)?.[1];
+    const projectId = await idFrom(cpText);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     // Create two tasks; they will get sequenceId 1 and 2 in project KSEQ
@@ -1029,18 +1077,14 @@ describe("botnote MCP", () => {
       name: "create_task",
       arguments: { projectId, title: "Key-seq task alpha", actorKind: "agent" }
     });
-    const t1Id = (t1Resp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const t1Id = await idFrom(t1Resp);
     expect(t1Id).toMatch(/^[0-9a-f-]{36}$/);
 
     const t2Resp = await client.callTool({
       name: "create_task",
       arguments: { projectId, title: "Key-seq task beta", actorKind: "agent" }
     });
-    const t2Id = (t2Resp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const t2Id = await idFrom(t2Resp);
     expect(t2Id).toMatch(/^[0-9a-f-]{36}$/);
 
     // Resolve the sequence IDs assigned to the two tasks
@@ -1094,7 +1138,7 @@ describe("botnote MCP", () => {
   it("update_entity reports the new KEY-SEQ when a task moves projects", async () => {
     const projectIdOf = async (key: string) => {
       const resp = await client.callTool({ name: "create_project", arguments: { key, name: `${key} project` } });
-      return (resp.content as Array<{ text: string }>)[0]?.text.match(/id: ([0-9a-f-]{36})/)?.[1];
+      return await idFrom(resp);
     };
     const srcId = await projectIdOf("MVSRC");
     const dstId = await projectIdOf("MVDST");
@@ -1113,14 +1157,62 @@ describe("botnote MCP", () => {
     expect((untouched.content as Array<{ text: string }>)[0]?.text).not.toContain("moved");
   });
 
+  it("accepts a project key wherever a tool takes a project", async () => {
+    const text = (resp: unknown) => ((resp as { content: Array<{ text: string }> }).content[0]?.text ?? "");
+    await client.callTool({ name: "create_project", arguments: { key: "PKSRC", name: "Key source" } });
+    await client.callTool({ name: "create_project", arguments: { key: "PKDST", name: "Key target" } });
+
+    const created = await client.callTool({
+      name: "create_task",
+      arguments: { projectId: "pksrc", title: "Keyed task", tags: ["keyed-tag"] }
+    });
+    expect(text(created)).toContain("PKSRC-1 · Keyed task");
+    const remembered = await client.callTool({
+      name: "remember",
+      arguments: { projectId: "PKSRC", body: "Project keys are accepted in place of UUIDs" }
+    });
+    expect(text(remembered)).toContain("remembered PKSRC-2");
+
+    const search = await client.callTool({ name: "search", arguments: { query: "Keyed task", projectId: "PKSRC" } });
+    expect(text(search)).toContain("PKSRC-1 · Keyed task");
+    const tasks = await client.callTool({ name: "list_tasks", arguments: { projectIds: ["PKSRC", "PKDST"] } });
+    expect(text(tasks)).toContain("PKSRC-1 · Keyed task");
+    const recent = await client.callTool({ name: "recent", arguments: { projectId: "PKSRC" } });
+    expect(text(recent)).toContain("PKSRC-1");
+    const tags = await client.callTool({ name: "list_tags", arguments: { projectId: "PKSRC" } });
+    expect(text(tags)).toBe("keyed-tag (1)");
+    const brief = await client.callTool({ name: "opening_brief", arguments: { projectId: "PKSRC" } });
+    expect(text(brief)).toContain("Keyed task");
+    const project = await client.callTool({ name: "get_project", arguments: { projectId: "PKSRC" } });
+    expect(JSON.parse(text(project)).key).toBe("PKSRC");
+
+    const moved = await client.callTool({ name: "update_entity", arguments: { id: "PKSRC-1", projectId: "PKDST" } });
+    expect(text(moved)).toContain("moved PKSRC-1 → PKDST-1");
+
+    const unknown = await client.callTool({ name: "create_task", arguments: { projectId: "NOPE", title: "Nowhere" } });
+    expect(unknown.isError).toBe(true);
+  });
+
+  it("resolves the kind/prefix label that tool output prints for entities without a KEY-SEQ", async () => {
+    const remembered = await client.callTool({
+      name: "remember",
+      arguments: { body: "Workspace-level memory with no project and so no KEY-SEQ" }
+    });
+    const rememberedText = (remembered.content as Array<{ text: string }>)[0]?.text ?? "";
+    const label = rememberedText.match(/remembered (note\/[0-9a-f]{8})/)?.[1];
+    expect(label).toBeTruthy();
+
+    const fetched = await client.callTool({ name: "get_entity", arguments: { id: label! } });
+    expect(fetched.isError).toBeFalsy();
+    expect((fetched.content as Array<{ text: string }>)[0]?.text).toContain("Workspace-level memory with no project");
+  });
+
   it("update_entity bodyAppend appends atomically", async () => {
     const cpResp = await client.callTool({
       name: "create_project",
       arguments: { key: "BAPP", name: "BodyAppend Test" }
     });
-    const projectId = (cpResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const projectId = await idFrom(cpResp);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     // Create a task with initial body
@@ -1128,9 +1220,7 @@ describe("botnote MCP", () => {
       name: "create_task",
       arguments: { projectId, title: "Append test task", body: "initial content", actorKind: "agent" }
     });
-    const taskId = (taskResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const taskId = await idFrom(taskResp);
     expect(taskId).toMatch(/^[0-9a-f-]{36}$/);
 
     // Append to non-empty body — should separate with blank line
@@ -1153,9 +1243,7 @@ describe("botnote MCP", () => {
       name: "create_task",
       arguments: { projectId, title: "Empty body task", body: "", actorKind: "agent" }
     });
-    const emptyTaskId = (emptyTaskResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const emptyTaskId = await idFrom(emptyTaskResp);
     await client.callTool({
       name: "update_entity",
       arguments: { id: emptyTaskId!, bodyAppend: "first append" }
@@ -1175,9 +1263,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "SUMM", name: "Summarize Test" }
     });
-    const projectId = (cpResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const projectId = await idFrom(cpResp);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     // Create a task with dueAt and priority
@@ -1193,9 +1279,7 @@ describe("botnote MCP", () => {
         status: "open"
       }
     });
-    const taskId = (taskResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const taskId = await idFrom(taskResp);
     expect(taskId).toMatch(/^[0-9a-f-]{36}$/);
 
     // recent should include status, priority, and due date in the summary
@@ -1272,9 +1356,7 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "OBRTZ", name: "Opening Brief TZ Test" }
     });
-    const projectId = (cpResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const projectId = await idFrom(cpResp);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     const briefResp = await client.callTool({
@@ -1293,22 +1375,20 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "BTCH", name: "Batch Update Test" }
     });
-    const projectId = (cpResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const projectId = await idFrom(cpResp);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
 
     const t1 = await client.callTool({
       name: "create_task",
       arguments: { projectId, title: "Batch task 1", actorKind: "agent" }
     });
-    const t1Id = (t1.content as Array<{ text: string }>)[0]?.text.match(/id: ([0-9a-f-]{36})/)?.[1];
+    const t1Id = await idFrom(t1);
 
     const t2 = await client.callTool({
       name: "create_task",
       arguments: { projectId, title: "Batch task 2", actorKind: "agent" }
     });
-    const t2Id = (t2.content as Array<{ text: string }>)[0]?.text.match(/id: ([0-9a-f-]{36})/)?.[1];
+    const t2Id = await idFrom(t2);
 
     expect(t1Id).toMatch(/^[0-9a-f-]{36}$/);
     expect(t2Id).toMatch(/^[0-9a-f-]{36}$/);
@@ -1347,17 +1427,13 @@ describe("botnote MCP", () => {
       name: "create_project",
       arguments: { key: "ALIAS", name: "Identifier Tolerance Test" }
     });
-    const projectId = (cpResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const projectId = await idFrom(cpResp);
 
     const taskResp = await client.callTool({
       name: "create_task",
       arguments: { projectId, title: "Tolerate every identifier spelling", actorKind: "agent" }
     });
-    const taskId = (taskResp.content as Array<{ text: string }>)[0]?.text.match(
-      /id: ([0-9a-f-]{36})/
-    )?.[1];
+    const taskId = await idFrom(taskResp);
     const seqJson = JSON.parse(
       ((await client.callTool({ name: "get_entity", arguments: { id: taskId! } }))
         .content as Array<{ text: string }>)[0]?.text ?? "{}"
@@ -1582,7 +1658,7 @@ describe("OKR over MCP and REST", () => {
     const reviews = text(
       await client.callTool({ name: "list_reviews", arguments: { quarter: "2026Q4", type: "weekly" } })
     );
-    expect(reviews).toContain("1. Finish OKR v1");
+    expect(reviews).toContain("1. Finish OKR v1 (OKRM-1)");
     expect(reviews).toContain("First review on v1.");
 
     const rest = (await (await fetch(`${baseUrl}/v1/okr?quarter=2026Q4&includeClosed=false`)).json()) as {

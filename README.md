@@ -422,18 +422,20 @@ plugin options.
 
 #### Session hooks
 
-The Claude Code plugin also ships three hooks. None of them blocks the
+The Claude Code plugin also ships four hooks. None of them blocks the
 session, forces an extra turn, or calls a model:
 
 | Hook | What it does | Tokens |
 |---|---|---|
+| `SessionStart` (new session, `/clear`, compaction) | Puts the opening brief into the session's context, so the agent starts with pinned notes, open tasks and recent activity without calling `opening_brief`. Workspace-wide by default; set `BOTNOTE_PROJECT` to a project key for that project's brief | the brief, capped at about 9,000 characters |
 | `PostToolUse` (botnote tools only) | Remembers which task this session works on: the task an agent starts (`in_progress`), resumes (`list_worklog`), or logs to | none |
 | `Stop` | Hands off to a detached background process (so it never delays the session and still runs after `claude -p` exits), which replaces that task's session snapshot — the agent's last message and `git diff --stat` — via `PUT /v1/tasks/:ref/session-snapshot`. The snapshot is not a worklog entry; the opening brief shows it only when it is newer than the task's latest worklog | none |
 | `UserPromptSubmit` | Adds one reminder line when the task has had no worklog entry for 8 prompts and 30 minutes, at most once per 30 minutes | a few, rarely |
 
 The hooks need `node` on `PATH` and do nothing without it. Session state
 lives in the plugin data directory. Tune the reminder with
-`BOTNOTE_NUDGE_PROMPTS` and `BOTNOTE_NUDGE_MINUTES`.
+`BOTNOTE_NUDGE_PROMPTS` and `BOTNOTE_NUDGE_MINUTES`. Set
+`BOTNOTE_SESSION_BRIEF=0` to turn the `SessionStart` brief off.
 
 ### Codex
 
@@ -564,10 +566,10 @@ botnote exposes the following tools + resources over stdio.
 | `search` | `readOnly` | Hybrid retrieval over tasks and notes |
 | `recent` | `readOnly` | Recent activity, filterable |
 | `list_projects` | `readOnly` | List non-archived projects (`includeArchived` includes archived) |
-| `get_project` | `readOnly` | Fetch a project by UUID or key, including AGENTS.md |
+| `get_project` | `readOnly` | Fetch a project by key, including AGENTS.md |
 | `create_project` | — | Create a project |
 | `update_project` | `destructive idempotent` | Update project status, name, color, icon, or AGENTS.md |
-| `get_entity` | `readOnly` | Fetch one task or note by UUID |
+| `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID |
 | `get_entity_by_key` | `readOnly` | Fetch one task or note by human-readable identifier, e.g. `DEMO-12` |
 | `create_task` | `idempotent` | Create a structured task |
 | `configure_recurrence` | `idempotent` | Attach or update a recurrence rule for a dated task |
