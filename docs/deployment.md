@@ -112,7 +112,9 @@ pg_restore --no-owner --no-privileges -d botnote_restore pg-dump-botnote-<id>.dm
   on 2026-12-01 by restoring a downloaded dump into an empty local database and
   comparing row counts.
 - To check that backups are running, open the service's **Backups** page and
-  look at the latest execution. No alert is configured for a missed backup.
+  look at the latest execution. The schedule's "Missing backup alert after" is
+  2 days: after that long without an execution, Coolify notifies through the
+  backup failure channels (email).
 - `scripts/backup.sh` and `scripts/restore.sh`, described in "Backup and
   restore" in [`self-hosting.md`](self-hosting.md), are the path for
   self-hosters without Coolify. Production does not use them.
