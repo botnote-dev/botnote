@@ -97,7 +97,8 @@ async function callApi<T>(
   opts: { allowNoAuth?: boolean } = {}
 ): Promise<T> {
   const res = await apiFetch(method, path, {
-    headers: { "content-type": "application/json" },
+    // Fastify rejects a JSON content type that comes with no body.
+    headers: body ? { "content-type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
     allowNoAuth: opts.allowNoAuth
   });
@@ -132,6 +133,8 @@ Usage:
                       [--title "..."] [--project KEY] [--tags a,b]
                                            Update a task or note
   botnote worklog TASK "<body>"            Append a worklog entry
+  botnote delete TASK...                   Move tasks or notes to the trash
+  botnote restore TASK...                  Bring them back from the trash
   botnote recurrence TASK                  Show recurrence for a task
   botnote skip TASK [--reason "..."]       Skip current recurring occurrence
   botnote stop-recurrence TASK             Stop a task's recurrence series
@@ -270,6 +273,7 @@ interface Entity {
   priority: string;
   sequenceId: number | null;
   tags: string[];
+  deletedAt?: string | null;
 }
 
 interface RecurrenceRule {
@@ -574,6 +578,45 @@ async function cmdDone(args: Args): Promise<void> {
   }
 }
 
+/** Runs `act` on every identifier, so one bad identifier does not hold up the
+ *  rest; the exit code still says whether all of them went through. */
+async function forEachEntity(
+  command: string,
+  args: Args,
+  act: (identifier: string, target: Entity) => Promise<string>
+): Promise<void> {
+  if (args.positional.length === 0) {
+    console.error(`usage: botnote ${command} TASK...`);
+    process.exit(1);
+  }
+  let failed = 0;
+  for (const identifier of args.positional) {
+    try {
+      console.log(`✓ ${await act(identifier, await resolveEntity(identifier))}`);
+    } catch (err) {
+      failed++;
+      console.error(`✗ ${identifier}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (failed) process.exit(1);
+}
+
+function cmdDelete(args: Args): Promise<void> {
+  return forEachEntity("delete", args, async (identifier, target) => {
+    if (target.deletedAt) return `already in trash: ${describeEntity(identifier, target)}`;
+    await callApi<void>("DELETE", `/v1/entities/${target.id}`);
+    return `trashed ${describeEntity(identifier, target)} (undo: botnote restore ${identifier})`;
+  });
+}
+
+function cmdRestore(args: Args): Promise<void> {
+  return forEachEntity("restore", args, async (identifier, target) => {
+    if (!target.deletedAt) return `not in trash: ${describeEntity(identifier, target)}`;
+    const restored = await callApi<Entity>("POST", `/v1/entities/${target.id}/restore`);
+    return `restored ${describeEntity(identifier, restored)}`;
+  });
+}
+
 async function cmdWorklog(args: Args): Promise<void> {
   const [identifier, ...bodyParts] = args.positional;
   const body = bodyParts.join(" ").trim();
@@ -814,6 +857,10 @@ async function main(): Promise<void> {
       return cmdUpdate(args);
     case "worklog":
       return cmdWorklog(args);
+    case "delete":
+      return cmdDelete(args);
+    case "restore":
+      return cmdRestore(args);
     case "search":
       return cmdSearch(args);
     case "export":

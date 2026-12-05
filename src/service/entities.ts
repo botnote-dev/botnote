@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, arrayContains, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { edges, entities, projects, type Entity, type EdgeKind } from "../db/schema.js";
 import { normalizeDueAt } from "./dates.js";
@@ -722,13 +722,18 @@ export async function recent(
   conds.push(isNull(entities.deletedAt));
   if (input.since) conds.push(gte(entities.createdAt, input.since));
   if (input.kinds?.length) conds.push(inArray(entities.kind, input.kinds));
+  if (input.tags?.length) conds.push(arrayContains(entities.tags, input.tags));
+  if (input.hasParent != null) {
+    conds.push(input.hasParent ? isNotNull(entities.parentId) : isNull(entities.parentId));
+  }
   const where = conds.length ? and(...conds) : undefined;
   return db
     .select()
     .from(entities)
     .where(where)
-    .orderBy(desc(entities.createdAt))
-    .limit(input.limit);
+    .orderBy(desc(entities.createdAt), desc(entities.id))
+    .limit(input.limit)
+    .offset(input.offset ?? 0);
 }
 
 export const PROJECT_TASKS_CAP = 5000;

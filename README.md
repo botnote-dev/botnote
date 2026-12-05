@@ -148,6 +148,9 @@ botnote update OPS-12 --title "..." --project INFRA --tags certs,staging
 
 botnote worklog OPS-12 "Renewed staging, prod still pending"
 botnote done OPS-12 --worklog "Both environments renewed"
+
+botnote delete OPS-12 OPS-13              # to the trash, emptied after 30 days
+botnote restore OPS-12
 ```
 
 `--status` accepts `open`, `in_progress`, `done`, `rejected` (cancelled;
@@ -587,7 +590,7 @@ botnote exposes the following tools + resources at `/mcp`.
 |---|---|---|
 | `opening_brief` | `readOnly` | Project context bundle (description + pinned notes + open tasks + recent); without a project, the project index |
 | `search` | `readOnly` | Hybrid retrieval over tasks and notes |
-| `recent` | `readOnly` | Recent activity, filterable |
+| `recent` | `readOnly` | Recent activity, filterable by project, kind, tag and parent, with `offset` paging |
 | `list_projects` | `readOnly` | List non-archived projects (`includeArchived` includes archived) |
 | `get_project` | `readOnly` | Fetch a project by key, including its description |
 | `create_project` | — | Create a project |
@@ -601,6 +604,8 @@ botnote exposes the following tools + resources at `/mcp`.
 | `stop_recurrence` | `destructive` | Disable future occurrences for a recurrence series |
 | `remember` | `idempotent` | Create a free-form note |
 | `update_entity` | `destructive` | Mutate task or note fields |
+| `delete_entities` | `destructive idempotent` | Move up to 50 tasks or notes to the trash |
+| `restore_entities` | `idempotent` | Bring trashed tasks or notes back |
 | `related` | `readOnly` | List child notes/tasks for an entity |
 | `link` | `idempotent` | Create typed edge between entities |
 
