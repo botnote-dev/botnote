@@ -92,6 +92,7 @@ describe("botnote MCP", () => {
       "context",
       "create_project",
       "create_task",
+      "delete_entities",
       "get_entity",
       "get_entity_by_key",
       "get_links",
@@ -110,6 +111,7 @@ describe("botnote MCP", () => {
       "record_review",
       "related",
       "remember",
+      "restore_entities",
       "score_key_result",
       "search",
       "skip_occurrence",
@@ -147,6 +149,9 @@ describe("botnote MCP", () => {
     expect(byName.get("update_entity")?.annotations?.destructiveHint).toBe(true);
     expect(byName.get("link")?.annotations?.idempotentHint).toBe(true);
     expect(byName.get("update_project")?.annotations?.destructiveHint).toBe(true);
+    expect(byName.get("delete_entities")?.annotations?.destructiveHint).toBe(true);
+    expect(byName.get("delete_entities")?.annotations?.idempotentHint).toBe(true);
+    expect(byName.get("restore_entities")?.annotations?.destructiveHint).toBe(false);
     expect(byName.get("configure_recurrence")?.annotations?.idempotentHint).toBe(true);
     expect(byName.get("get_recurrence")?.annotations?.readOnlyHint).toBe(true);
     expect(byName.get("skip_occurrence")?.annotations?.destructiveHint).toBe(true);
@@ -678,6 +683,61 @@ describe("botnote MCP", () => {
     const neither = await client.callTool({ name: "stop_recurrence", arguments: {} });
     expect(neither.isError).toBe(true);
     expect(textOf(neither)).toContain("taskId");
+  });
+
+  it("lists a batch of notes page by page, trashes it and restores it", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "DEL", name: "Delete" } });
+    await client.callTool({ name: "create_task", arguments: { projectId: "DEL", title: "Site task" } });
+    for (let i = 0; i < 5; i++) {
+      await client.callTool({
+        name: "remember",
+        arguments: { projectId: "DEL", title: `Nightly ${i}`, body: "shipped", tags: ["nightly-update"] }
+      });
+    }
+    await client.callTool({
+      name: "remember",
+      arguments: { title: "Nightly kept", body: "under the task", tags: ["nightly-update"], parentId: "DEL-1" }
+    });
+
+    const filter = { projectId: "DEL", kinds: ["note"], tags: ["nightly-update"], hasParent: false };
+    const refsOf = (text: string) => [...text.matchAll(/· (DEL-\d+) ·/g)].map((m) => m[1]!);
+    const page1 = textOf(await client.callTool({ name: "recent", arguments: { ...filter, limit: 3 } }));
+    expect(refsOf(page1)).toHaveLength(3);
+    expect(page1).toContain("offset=3");
+    const page2 = textOf(await client.callTool({ name: "recent", arguments: { ...filter, limit: 3, offset: 3 } }));
+    expect(refsOf(page2)).toHaveLength(2);
+    expect(page2).not.toContain("offset=");
+    const refs = [...refsOf(page1), ...refsOf(page2)];
+    expect(new Set(refs).size).toBe(5);
+    expect(refs).not.toContain("DEL-7");
+
+    const deleted = await client.callTool({ name: "delete_entities", arguments: { ids: [...refs, "DEL-999"] } });
+    const deletedText = textOf(deleted);
+    expect(deletedText.match(/^✓ trashed DEL-\d+ · Nightly \d/gm)).toHaveLength(5);
+    expect(deletedText).toContain("✗ DEL-999: not found");
+    expect(deletedText).toContain("5 ok, 1 failed");
+    expect(deletedText).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+
+    expect(textOf(await client.callTool({ name: "recent", arguments: filter }))).toBe("no recent entities");
+    const stillThere = textOf(
+      await client.callTool({ name: "recent", arguments: { projectId: "DEL", tags: ["nightly-update"] } })
+    );
+    expect(stillThere).toContain("Nightly kept");
+    const searched = textOf(await client.callTool({ name: "search", arguments: { query: "Nightly", projectId: "DEL" } }));
+    expect(searched).not.toContain("Nightly 0");
+
+    const again = textOf(await client.callTool({ name: "delete_entities", arguments: { ids: [refs[0]!] } }));
+    expect(again).toContain("already in trash");
+    expect(again).toContain("1 ok, 0 failed");
+
+    const restored = textOf(await client.callTool({ name: "restore_entities", arguments: { ids: [...refs, "DEL-1"] } }));
+    expect(restored.match(/^✓ restored DEL-\d+ · Nightly \d/gm)).toHaveLength(5);
+    expect(restored).toContain("✓ not in trash: DEL-1");
+    expect(restored).toContain("6 ok, 0 failed");
+    expect(refsOf(textOf(await client.callTool({ name: "recent", arguments: filter }))).sort()).toEqual([...refs].sort());
+
+    const none = await client.callTool({ name: "delete_entities", arguments: { ids: [] } });
+    expect(none.isError).toBe(true);
   });
 
   it("write tools and listings print references, never UUIDs", async () => {

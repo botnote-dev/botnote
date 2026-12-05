@@ -413,6 +413,51 @@ describe("botnote E2E cross-transport", () => {
     expect(after.some((t) => t.id === created.id)).toBe(false);
   });
 
+  it("CLI delete moves entities to the trash and restore brings them back", async () => {
+    const scratch = mkdtempSync(path.join(tmpdir(), "botnote-cli-"));
+    const cli = (...args: string[]) =>
+      new Promise<{ status: number; stdout: string; stderr: string }>((resolve) => {
+        execFile(
+          path.join(ROOT, "node_modules/.bin/tsx"),
+          [path.join(ROOT, "packages/cli/src/bin.ts"), ...args],
+          { env: { PATH: process.env.PATH ?? "", XDG_CONFIG_HOME: scratch, BOTNOTE_URL: baseUrl } },
+          (error, stdout, stderr) => resolve({ status: error ? 1 : 0, stdout, stderr })
+        );
+      });
+    const project = (await (
+      await fetch(`${baseUrl}/v1/projects`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: "CLID", name: "CLI delete" })
+      })
+    ).json()) as { id: string };
+    for (const title of ["First", "Second"]) {
+      await fetch(`${baseUrl}/v1/tasks`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId: project.id, title })
+      });
+    }
+    const visible = async () =>
+      ((await (await fetch(`${baseUrl}/v1/projects/${project.id}/tasks`)).json()) as Array<{ title: string }>)
+        .map((t) => t.title)
+        .sort();
+
+    const deleted = await cli("delete", "CLID-1", "CLID-2", "CLID-9");
+    expect(deleted.status).toBe(1);
+    expect(deleted.stdout).toContain("✓ trashed CLID-1 [open] First (undo: botnote restore CLID-1)");
+    expect(deleted.stdout).toContain("✓ trashed CLID-2");
+    expect(deleted.stderr).toContain("✗ CLID-9");
+    expect(await visible()).toEqual([]);
+
+    const restored = await cli("restore", "CLID-1");
+    expect(restored.status).toBe(0);
+    expect(restored.stdout).toContain("✓ restored CLID-1 [open] First");
+    expect(await visible()).toEqual(["First"]);
+
+    expect((await cli("delete")).status).toBe(1);
+  }, 30000);
+
   it("SessionStart hook prints the opening brief", async () => {
     await fetch(`${baseUrl}/v1/projects`, {
       method: "POST",

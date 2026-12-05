@@ -272,7 +272,12 @@ export const RecentInput = z.object({
   projectId: Uuid.nullish(),
   since: z.coerce.date().nullish(),
   kinds: z.array(EntityKindEnum).nullish(),
-  limit: z.number().int().min(1).max(100).default(20)
+  /** Entities carrying every one of these tags. */
+  tags: z.array(z.string().min(1)).nullish(),
+  /** false keeps only entities filed under no parent; true only those with one. */
+  hasParent: z.boolean().nullish(),
+  limit: z.number().int().min(1).max(100).default(20),
+  offset: z.number().int().min(0).max(100000).optional()
 });
 export type RecentInput = z.infer<typeof RecentInput>;
 
