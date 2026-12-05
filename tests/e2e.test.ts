@@ -2,6 +2,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import { execFile } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildServer } from "../src/rest/server.js";
@@ -47,6 +50,19 @@ afterAll(async () => {
   await server?.close();
   await pool.end();
 }, 15000);
+
+function runSessionStartHook(env: Record<string, string>): Promise<{ status: number; stdout: string }> {
+  const scratch = mkdtempSync(path.join(tmpdir(), "botnote-hook-"));
+  return new Promise((resolve) => {
+    const child = execFile(
+      "node",
+      [path.join(ROOT, "plugins/botnote/scripts/session-hook.mjs"), "session-start"],
+      { env: { PATH: process.env.PATH ?? "", XDG_CONFIG_HOME: scratch, CLAUDE_PLUGIN_DATA: scratch, ...env } },
+      (error, stdout) => resolve({ status: error ? 1 : 0, stdout })
+    );
+    child.stdin?.end(JSON.stringify({ session_id: "e2e-session", source: "startup" }));
+  });
+}
 
 describe("botnote E2E cross-transport", () => {
   it("REST write -> MCP read sees the same data", async () => {
@@ -352,5 +368,31 @@ describe("botnote E2E cross-transport", () => {
     const afterResp = await fetch(`${baseUrl}/v1/tokens`);
     const after = (await afterResp.json()) as Array<{ id: string }>;
     expect(after.some((t) => t.id === created.id)).toBe(false);
+  });
+
+  it("SessionStart hook prints the opening brief", async () => {
+    await fetch(`${baseUrl}/v1/projects`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key: "HOOK", name: "Hook brief", agentsMd: "NEVER deploy on a Friday" })
+    });
+
+    const workspace = await runSessionStartHook({ BOTNOTE_URL: baseUrl });
+    expect(workspace.status).toBe(0);
+    expect(workspace.stdout).toContain("botnote opening brief");
+
+    const project = await runSessionStartHook({ BOTNOTE_URL: baseUrl, BOTNOTE_PROJECT: "HOOK" });
+    expect(project.status).toBe(0);
+    expect(project.stdout).toContain("NEVER deploy on a Friday");
+  });
+
+  it("SessionStart hook stays silent when switched off or the daemon is unreachable", async () => {
+    const off = await runSessionStartHook({ BOTNOTE_URL: baseUrl, BOTNOTE_SESSION_BRIEF: "0" });
+    expect(off.status).toBe(0);
+    expect(off.stdout).toBe("");
+
+    const down = await runSessionStartHook({ BOTNOTE_URL: "http://127.0.0.1:1" });
+    expect(down.status).toBe(0);
+    expect(down.stdout).toBe("");
   });
 });

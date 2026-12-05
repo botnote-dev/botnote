@@ -48,3 +48,8 @@ botnote is licensed per directory (see [LICENSING.md](LICENSING.md)): the daemon
 is AGPL-3.0-only, while `packages/cli/`, `plugins/` and the marketplace
 manifests are MIT. By opening a pull request you agree that your contribution
 is licensed under the license of the directory it changes.
+
+Changes to the AGPL-licensed daemon and web UI also need a signed contributor
+license agreement before they can be merged. The signing step is not set up
+yet: it will be added when the first outside pull request arrives, and the
+maintainer will ask you to sign then.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Code hooks for botnote. Usage: session-hook.mjs <post-tool-use|stop|user-prompt-submit>
+// Claude Code hooks for botnote. Usage: session-hook.mjs <session-start|post-tool-use|stop|user-prompt-submit>
 //
 // `stop` hands the event to a detached `stop-worker` child and returns at
 // once. An async hook would be simpler, but Claude Code cancels async hooks
@@ -7,7 +7,8 @@
 // never get a snapshot; a detached child outlives the session and the hook
 // still costs the user no waiting.
 //
-// None of these hooks block, force a turn, or call a model. They track which
+// None of these hooks block, force a turn, or call a model. They put the
+// opening brief into a new session's context (session-start), track which
 // botnote task this session works on (post-tool-use), keep one overwritten
 // session snapshot on that task (stop), and print a one-line reminder only
 // when the task has gone a long while without a worklog entry
@@ -25,6 +26,7 @@ const NUDGE_PROMPTS = Number(process.env.BOTNOTE_NUDGE_PROMPTS) || 8;
 const NUDGE_MINUTES = Number(process.env.BOTNOTE_NUDGE_MINUTES) || 30;
 const STATE_TTL_MS = 14 * 24 * 3600_000;
 const HTTP_TIMEOUT_MS = 5000;
+const BRIEF_MAX_CHARS = 9000;
 
 function readStdin() {
   try {
@@ -89,6 +91,33 @@ function daemon() {
     setting(process.env.BOTNOTE_TOKEN) ||
     setting(cfg.token);
   return { url: url.replace(/\/+$/, ""), token };
+}
+
+async function onSessionStart() {
+  if (/^(0|false|off|no)$/i.test(process.env.BOTNOTE_SESSION_BRIEF || "")) return;
+  const { url, token } = daemon();
+  const headers = { "content-type": "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const signal = AbortSignal.timeout(HTTP_TIMEOUT_MS);
+
+  const body = { recentLimit: 5 };
+  const projectKey = setting(process.env.BOTNOTE_PROJECT);
+  if (projectKey) {
+    const res = await fetch(`${url}/v1/projects/by-key/${encodeURIComponent(projectKey)}`, { headers, signal });
+    if (res.ok) body.projectId = (await res.json()).id;
+  }
+
+  const res = await fetch(`${url}/v1/opening-brief`, { method: "POST", headers, body: JSON.stringify(body), signal });
+  if (!res.ok) return;
+  const markdown = String((await res.json()).markdown || "").trim();
+  if (!markdown) return;
+  const brief =
+    markdown.length > BRIEF_MAX_CHARS
+      ? `${markdown.slice(0, BRIEF_MAX_CHARS)}\n\n[Brief cut here. Call the opening_brief tool for the rest.]`
+      : markdown;
+  process.stdout.write(
+    `botnote opening brief, loaded when the session started. Call the opening_brief tool with a project key for one project's full context.\n\n${brief}\n`
+  );
 }
 
 function refFromInput(input) {
@@ -228,7 +257,8 @@ async function main() {
   if (kind === "stop-worker") return onStopWorker(process.argv[3]);
   const event = readStdin();
   if (!event?.session_id) return;
-  if (kind === "post-tool-use") onPostToolUse(event);
+  if (kind === "session-start") await onSessionStart();
+  else if (kind === "post-tool-use") onPostToolUse(event);
   else if (kind === "stop") handOffStop(event);
   else if (kind === "user-prompt-submit") onUserPromptSubmit(event);
 }
