@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./client";
+import { api, isMissing } from "./client";
 import { useAssigneeFilter } from "../state/assigneeFilter";
 import type {
   CreateProjectInput,
@@ -67,7 +67,9 @@ export function useEntity(id: string | undefined) {
   return useQuery({
     queryKey: ["entity", id],
     queryFn: () => api.getEntity(id!),
-    enabled: Boolean(id)
+    enabled: Boolean(id),
+    // A malformed, unknown or trashed id will not start existing on a second try.
+    retry: (failures, error) => !isMissing(error) && failures < 1
   });
 }
 

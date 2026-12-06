@@ -11,8 +11,10 @@ import { AssigneeFilter } from "../components/tasks/AssigneeFilter";
 import { ViewOptionsMenu } from "../components/tasks/ViewOptionsMenu";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useModals } from "../state/modals";
+import { usePageTitle } from "../lib/pageTitle";
 
 export function TodayPage() {
+  usePageTitle("Today");
   const today = new Date();
   const { data: projects } = useProjects();
   const projectMap = useMemo(() => projectLookup(projects), [projects]);

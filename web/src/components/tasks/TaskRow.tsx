@@ -67,7 +67,7 @@ export function TaskRow({
         {!compact && task.subtasks && <SubtaskProgress counts={task.subtasks} />}
       </span>
 
-      {/* Compact rows (inbox rail) give every pixel to the title. */}
+      {/* Compact rows (backlog rail) give every pixel to the title. */}
       {!compact && task.parent && <ParentChip parent={task.parent} className="hidden sm:inline-flex" />}
 
       {!compact &&

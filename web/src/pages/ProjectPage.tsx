@@ -18,6 +18,7 @@ import { NotesList } from "../components/project/NotesList";
 import { ProjectIcon } from "../components/ProjectIcon";
 import { PROJECT_STATUS_LABEL } from "../lib/projectStatus";
 import { useModals } from "../state/modals";
+import { usePageTitle } from "../lib/pageTitle";
 
 type Tab = "tasks" | "notes";
 
@@ -27,6 +28,7 @@ export function ProjectPage() {
   const tab = (search.get("tab") as Tab) || "tasks";
 
   const { data: project, isError } = useProjectByKey(key);
+  usePageTitle(project ? `${project.key} ${project.name}` : key);
   const { data: tasks } = useProjectTasks(project?.id);
   const { open: openModal } = useModals();
   const { data: me } = useMe();
@@ -41,7 +43,7 @@ export function ProjectPage() {
   const counts = useMemo(() => {
     const t = shownTasks;
     return {
-      todo: t.filter((x) => x.status === "open").length,
+      open: t.filter((x) => x.status === "open").length,
       in_progress: t.filter((x) => x.status === "in_progress").length,
       done: t.filter((x) => x.status === "done").length,
       tasks: t.length

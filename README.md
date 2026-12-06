@@ -9,7 +9,7 @@ Agents work best with one stable, queryable, write-friendly source of truth — 
 Three things only:
 
 1. **Project management** — projects and tasks with status, priority, due dates, and stable identifiers.
-2. **Memory** — Markdown notes holding conclusions to apply again: decisions and their reasons, preferences, gotchas, conventions. Project-level or workspace-wide. Tagged, optionally pinned, found by hybrid retrieval (BM25 + vector + time decay).
+2. **Memory** — Markdown entries (stored with kind `note`) holding conclusions to apply again: decisions and their reasons, preferences, gotchas, conventions. Project-level or workspace-wide. Tagged, optionally pinned, found by hybrid retrieval (BM25 + vector + time decay).
 3. **Worklog** — append-only progress entries on a task: what was done, what's next, what's blocking. The opening brief bundles the project description, pinned memory, open tasks, and the latest worklog of each in-progress task, so the next session resumes where the last one stopped.
 
 ### Worklog or memory?
@@ -265,7 +265,7 @@ Project status values are `planned`, `active`, `watching`, `paused`, and
 | `PATCH` | `/v1/recurrences/:id` | Update recurrence rule |
 | `POST` | `/v1/tasks/:id/skip-occurrence` | Skip current recurring occurrence |
 | `POST` | `/v1/recurrences/:id/stop` | Stop recurrence series |
-| `POST` | `/v1/notes` | Create note |
+| `POST` | `/v1/notes` | Create a memory (kind `note`) |
 | `GET` | `/v1/entities/:id` | Fetch entity |
 | `GET` | `/v1/projects/by-key/:key/entities/by-seq/:seq` | Fetch entity by identifier (e.g. `DEMO-12`) |
 | `PATCH` | `/v1/entities/:id` | Update entity |
@@ -469,7 +469,7 @@ Slash commands:
 
 ```text
 /botnote:today              # today + overdue
-/botnote:remember "..."     # capture a note via MCP
+/botnote:remember "..."     # capture a memory via MCP
 /botnote:recall "..."       # hybrid search
 /botnote:start-work DEMO-12 # pick up a task with project context
 /botnote:done               # mark current focus done
@@ -497,7 +497,7 @@ session, forces an extra turn, or calls a model:
 
 | Hook | What it does | Tokens |
 |---|---|---|
-| `SessionStart` (new session, `/clear`, compaction) | Puts the opening brief into the session's context, so the agent starts with pinned notes, open tasks and recent activity without calling `opening_brief`. Workspace-wide by default; set `BOTNOTE_PROJECT` to a project key for that project's brief | the brief, capped at about 9,000 characters |
+| `SessionStart` (new session, `/clear`, compaction) | Puts the opening brief into the session's context, so the agent starts with pinned memories, open tasks and recent activity without calling `opening_brief`. Workspace-wide by default; set `BOTNOTE_PROJECT` to a project key for that project's brief | the brief, capped at about 9,000 characters |
 | `PostToolUse` (botnote tools only) | Remembers which task this session works on: the task an agent starts (`in_progress`), resumes (`list_worklog`), or logs to | none |
 | `Stop` | Hands off to a detached background process (so it never delays the session and still runs after `claude -p` exits), which replaces that task's session snapshot — the agent's last message and `git diff --stat` — via `PUT /v1/tasks/:ref/session-snapshot`. The snapshot is not a worklog entry; the opening brief shows it only when it is newer than the task's latest worklog | none |
 | `UserPromptSubmit` | Adds one reminder line when the task has had no worklog entry for 8 prompts and 30 minutes, at most once per 30 minutes | a few, rarely |
@@ -651,23 +651,23 @@ botnote exposes the following tools + resources at `/mcp`.
 
 | tool | annotations | what it does |
 |---|---|---|
-| `opening_brief` | `readOnly` | Project context bundle (description + pinned notes + open tasks + recent); without a project, the project index |
-| `search` | `readOnly` | Hybrid retrieval over tasks and notes |
+| `opening_brief` | `readOnly` | Project context bundle (description + pinned memories + open tasks + recent); without a project, the project index |
+| `search` | `readOnly` | Hybrid retrieval over tasks and memories |
 | `recent` | `readOnly` | Recent activity, filterable by project, kind, tag and parent, with `offset` paging |
-| `stats` | `readOnly` | Count tasks, notes and worklog entries without listing them: a total, or one count per project, kind, status, tag or month, with the same filters as `recent` plus `status`, `since` and `until` |
+| `stats` | `readOnly` | Count tasks, memories and worklog entries without listing them: a total, or one count per project, kind, status, tag or month, with the same filters as `recent` plus `status`, `since` and `until` |
 | `list_projects` | `readOnly` | List non-archived projects (`includeArchived` includes archived) |
 | `get_project` | `readOnly` | Fetch a project by key, including its description |
 | `create_project` | — | Create a project |
 | `update_project` | `destructive idempotent` | Update project status, name, description, color, or icon |
-| `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID. Returns compact text: a summary line, the fields that are set (parent, due, pinned, schedule of a repeating task, author), the whole body, then the children |
-| `get_entity_by_key` | `readOnly` | Fetch one task or note by human-readable identifier, e.g. `DEMO-12` |
+| `get_entity` | `readOnly` | Fetch one task or memory by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID. Returns compact text: a summary line, the fields that are set (parent, due, pinned, schedule of a repeating task, author), the whole body, then the children |
+| `get_entity_by_key` | `readOnly` | Fetch one task or memory by human-readable identifier, e.g. `DEMO-12` |
 | `create_task` | `idempotent` | Create a structured task; `recurrence` makes it repeat |
 | `skip_occurrence` | `destructive` | Skip the current recurring occurrence and advance the series |
-| `remember` | `idempotent` | Create a free-form note |
-| `update_entity` | `destructive` | Mutate task or note fields; `recurrence` sets or changes a task's repeat schedule, `null` stops it |
-| `delete_entities` | `destructive idempotent` | Move up to 50 tasks or notes to the trash |
-| `restore_entities` | `idempotent` | Bring trashed tasks or notes back |
-| `related` | `readOnly` | List child notes/tasks for an entity |
+| `remember` | `idempotent` | Create a memory (a free-form entry of kind `note`) |
+| `update_entity` | `destructive` | Mutate task or memory fields; `recurrence` sets or changes a task's repeat schedule, `null` stops it |
+| `delete_entities` | `destructive idempotent` | Move up to 50 tasks or memories to the trash |
+| `restore_entities` | `idempotent` | Bring trashed tasks or memories back |
+| `related` | `readOnly` | List child memories/tasks for an entity |
 | `link` | `idempotent` | Create typed edge between entities |
 
 ### Resource
@@ -685,12 +685,12 @@ filing work at workspace level.
 
 Conventions every session in a project must follow (deploy steps, test
 commands, gotchas) go in pinned memory: `remember` with `pinned: true`. The
-project brief prints pinned notes in full.
+project brief prints pinned memories in full.
 
 ## Status
 
 Actively developed and self-hosted at <https://botnote.net>. The shipped
-surface covers projects, tasks, and notes with hybrid search (BM25 + optional
+surface covers projects, tasks, and memory with hybrid search (BM25 + optional
 vector embeddings), recurring tasks, a web UI (list / board / calendar views),
 the REST API and MCP server documented above, and the editor plugin for Claude
 Code, Codex, and Cursor. See `AGENTS.md` for codebase conventions and the `BOT`

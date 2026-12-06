@@ -20,6 +20,7 @@ import {
 import { useDrawer } from "../../hooks/useDrawer";
 import { displayTitle } from "../../lib/entityTitle";
 import { KIND_LABEL } from "../../lib/kindLabel";
+import { MOD_KEY } from "../../lib/modKey";
 import { useModals } from "../../state/modals";
 import { ModalShell } from "../ModalShell";
 import { NativeSelect } from "../NativeSelect";
@@ -113,6 +114,12 @@ export function QuickCreateModal({
           }
           close();
           openDrawer(entity.id);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            e.currentTarget.requestSubmit();
+          }
         }}
         className="p-4 space-y-3"
       >
@@ -263,7 +270,7 @@ export function QuickCreateModal({
         )}
         <div className="flex justify-end sm:justify-between items-center pt-1">
           <div className="hidden sm:block text-xxs text-kumo-subtle">
-            <kbd>⌘</kbd>+<kbd>Enter</kbd> to submit · <kbd>Esc</kbd> to close
+            <kbd>{MOD_KEY}</kbd>+<kbd>Enter</kbd> to submit · <kbd>Esc</kbd> to close
           </div>
           <div className="flex gap-2">
             <Button type="button" onClick={close}>

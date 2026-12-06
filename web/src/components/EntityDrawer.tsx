@@ -23,6 +23,7 @@ import {
   TrashIcon,
   TreeStructureIcon,
   UserIcon,
+  WarningCircleIcon,
   XIcon,
   type Icon
 } from "@phosphor-icons/react";
@@ -49,6 +50,7 @@ import {
   useUpdateEntity,
   useWorklog
 } from "../api/hooks";
+import { isMissing } from "../api/client";
 import {
   PRIORITY_LEVELS,
   type Entity,
@@ -66,6 +68,8 @@ import { useDrawer } from "../hooks/useDrawer";
 import { useUndoableDelete } from "../hooks/useUndoableDelete";
 import { displayTitle, isUntitled } from "../lib/entityTitle";
 import { actorText } from "../lib/actor";
+import { MOD_KEY } from "../lib/modKey";
+import { useOverlayTitle } from "../lib/pageTitle";
 import { useModals } from "../state/modals";
 import { parseRRule, RECURRENCE_PRESETS, RECURRENCE_WEEKDAYS } from "../lib/rrule";
 import { applyRecurrenceScope } from "../lib/recurrenceScope";
@@ -143,7 +147,7 @@ function toDatetimeLocalValue(iso: string | null): string {
 }
 
 function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
-  const { data: entity, isLoading } = useEntity(id);
+  const { data: entity, isLoading, error: loadError, refetch } = useEntity(id);
   const { data: projects } = useProjects();
   const { data: children } = useChildEntities(entity?.kind === "task" ? id : undefined);
   const { data: parentEntity } = useEntity(entity?.parentId ?? undefined);
@@ -263,22 +267,63 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEditing, diff]);
 
-  if (isLoading || !entity) {
+  useOverlayTitle(
+    entity
+      ? [entityKey(entity, projects ?? []), displayTitle(entity)].filter(Boolean).join(" · ")
+      : null
+  );
+
+  if (!entity) {
+    const closeButton = (
+      <Button
+        variant="ghost"
+        size="sm"
+        shape="square"
+        icon={<XIcon size={14} />}
+        title="Close (Esc)"
+        aria-label="Close"
+        className="text-kumo-subtle"
+        onClick={onClose}
+      />
+    );
+    if (!loadError || isLoading) {
+      return (
+        <div className="flex items-center justify-between p-6 text-sm text-kumo-subtle">
+          <span className="flex items-center gap-2">
+            <Loader size={14} />
+            Loading…
+          </span>
+          {closeButton}
+        </div>
+      );
+    }
+    const missing = isMissing(loadError);
     return (
-      <div className="flex items-center justify-between p-6 text-sm text-kumo-subtle">
-        <span className="flex items-center gap-2">
-          <Loader size={14} />
-          Loading…
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          shape="square"
-          icon={<XIcon size={14} />}
-          title="Close (Esc)"
-          className="text-kumo-subtle"
-          onClick={onClose}
-        />
+      <div className="flex h-full flex-col">
+        <div className="flex h-12 shrink-0 items-center justify-end border-b border-kumo-hairline px-3">
+          {closeButton}
+        </div>
+        <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <WarningCircleIcon size={28} className="text-kumo-placeholder" />
+          <div className="text-base font-semibold text-kumo-default">
+            {missing ? "Not found" : "Could not load this item"}
+          </div>
+          <p className="max-w-xs text-sm leading-relaxed text-kumo-subtle">
+            {missing
+              ? "This link points to something that does not exist, was moved to the Trash, or belongs to a project you cannot see."
+              : "The server did not answer as expected. Check your connection and try again."}
+          </p>
+          <div className="flex items-center gap-2">
+            {!missing && (
+              <Button size="sm" onClick={() => refetch()}>
+                Try again
+              </Button>
+            )}
+            <Button size="sm" variant={missing ? "primary" : "secondary"} onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -1172,12 +1217,12 @@ function MetaRow({
                 {dueDate ? (
                   <ClearButton label="Clear due date" onClick={() => setDueDate("")} />
                 ) : (
-                  <MetaHint>inbox</MetaHint>
+                  <MetaHint>No date</MetaHint>
                 )}
               </>
             ) : (
               <span className={dueDate ? "tabular-nums text-kumo-default" : "text-kumo-placeholder"}>
-                {dueDate || "inbox"}
+                {dueDate || "No date"}
               </span>
             )}
           </span>
@@ -1904,7 +1949,7 @@ function WorklogComposer({ entityId, isFirst }: { entityId: string; isFirst: boo
         {draft.trim() && (
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <span className="text-xxs text-kumo-placeholder">
-              Markdown · <kbd>⌘</kbd>+<kbd>Enter</kbd> to log
+              Markdown · <kbd>{MOD_KEY}</kbd>+<kbd>Enter</kbd> to log
             </span>
             <Button size="sm" variant="primary" disabled={!canSubmit} onClick={submit}>
               {add.isPending ? "Logging…" : "Log entry"}

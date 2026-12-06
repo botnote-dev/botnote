@@ -4,8 +4,10 @@ import { useProjects, usePurgeEntity, useRestoreEntity, useTrash } from "../api/
 import { KindBadge } from "../components/KindBadge";
 import { displayTitle, isUntitled } from "../lib/entityTitle";
 import { actorText } from "../lib/actor";
+import { usePageTitle } from "../lib/pageTitle";
 
 export function TrashPage() {
+  usePageTitle("Trash");
   const { data: trash } = useTrash(200);
   const { data: projects } = useProjects({ includeArchived: true });
   const restore = useRestoreEntity();

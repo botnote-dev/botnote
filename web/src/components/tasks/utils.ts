@@ -150,7 +150,7 @@ export function projectLookup(projects?: Project[]): Map<string, Project> {
 }
 
 // Default sort order inside a calendar day cell: active work first
-// (in_progress), then unstarted (open / "todo"), then completed (done),
+// (in_progress), then unstarted (open), then completed (done),
 // then everything else. Stable so any secondary order the backend chose
 // (asc dueAt / asc completedAt) is preserved within a status group.
 const STATUS_ORDER: Record<string, number> = {

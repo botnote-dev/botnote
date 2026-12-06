@@ -21,8 +21,8 @@ const STATUS_RANK: Record<string, number> = { in_progress: 0, open: 1, done: 2, 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
 
 export const STATUS_GROUP_LABEL: Record<string, string> = {
-  in_progress: "In Progress",
-  open: "Todo",
+  in_progress: "In progress",
+  open: "Open",
   done: "Done",
   rejected: "Cancelled"
 };

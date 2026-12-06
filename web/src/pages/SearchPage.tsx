@@ -11,6 +11,7 @@ import { KindBadge } from "../components/KindBadge";
 import { projectLookup } from "../components/tasks/utils";
 import { useDrawer } from "../hooks/useDrawer";
 import { displayTitle, isUntitled } from "../lib/entityTitle";
+import { usePageTitle } from "../lib/pageTitle";
 
 const SNIPPET_RADIUS = 90;
 
@@ -74,6 +75,7 @@ function Snippet({ body, query }: { body: string; query: string }) {
 export function SearchPage() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
+  usePageTitle("Search");
   const [draft, setDraft] = useState(q);
   // Keep the box in sync when the URL changes (e.g. via the ⌘K modal).
   useEffect(() => setDraft(q), [q]);

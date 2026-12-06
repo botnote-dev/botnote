@@ -16,6 +16,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useColorMode } from "../hooks/useColorMode";
 import { COLOR_MODES, type ColorMode } from "../lib/colorMode";
+import { MOD_KEY } from "../lib/modKey";
 import { useModals } from "../state/modals";
 import { BrandLink } from "./BrandLink";
 
@@ -29,7 +30,6 @@ export function TopBar() {
   const { open } = useModals();
   const navigate = useNavigate();
   const { isMobile, open: sidebarOpen, toggleSidebar } = useSidebar();
-  const mod = typeof navigator !== "undefined" && navigator.platform.includes("Mac") ? "⌘" : "Ctrl";
 
   async function onLogout() {
     try {
@@ -76,7 +76,7 @@ export function TopBar() {
           <span className="sr-only sm:not-sr-only sm:flex-1 sm:text-left sm:text-kumo-subtle">
             Search…
           </span>
-          <kbd className="hidden md:inline-flex">{mod}K</kbd>
+          <kbd className="hidden md:inline-flex">{MOD_KEY}K</kbd>
         </Button>
         <Button
           variant="primary"

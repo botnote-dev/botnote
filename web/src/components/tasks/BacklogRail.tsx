@@ -8,7 +8,7 @@ import { TaskRow } from "./TaskRow";
 import { sortTasks, type TaskSort } from "./sorting";
 import { projectLookup } from "./utils";
 
-export function InboxRail({
+export function BacklogRail({
   projectIds,
   sort,
   collapsed,
@@ -26,12 +26,12 @@ export function InboxRail({
   });
   const { data: projects } = useProjects();
   const projectMap = useMemo(() => projectLookup(projects), [projects]);
-  const inboxTasks = (tasksData?.backlog ?? []).filter((t) => t.status !== "rejected");
+  const backlogTasks = (tasksData?.backlog ?? []).filter((t) => t.status !== "rejected");
 
   // Group by project so rows don't need per-row project keys.
   const groups = useMemo(() => {
     const byProject = new Map<string | null, Entity[]>();
-    for (const t of inboxTasks) {
+    for (const t of backlogTasks) {
       const key = t.projectId ?? null;
       const list = byProject.get(key);
       if (list) list.push(t);
@@ -47,7 +47,7 @@ export function InboxRail({
       return a.project.key.localeCompare(b.project.key);
     });
     return entries;
-  }, [inboxTasks, projectMap, sort]);
+  }, [backlogTasks, projectMap, sort]);
 
   if (collapsed) {
     return (
@@ -55,13 +55,13 @@ export function InboxRail({
         type="button"
         className="group flex w-9 shrink-0 flex-col items-center gap-2 border-l border-kumo-line bg-kumo-tint pt-2.5 transition-colors hover:bg-kumo-fill"
         onClick={onToggle}
-        title="Expand Inbox"
-        aria-label={`Expand Inbox (${inboxTasks.length})`}
+        title="Expand Backlog"
+        aria-label={`Expand Backlog (${backlogTasks.length})`}
       >
         <TrayIcon size={16} className="text-kumo-subtle group-hover:text-kumo-default" />
-        {inboxTasks.length > 0 && (
+        {backlogTasks.length > 0 && (
           <Badge variant="outline" className="px-1.5 py-0 text-[10px] tabular-nums">
-            {inboxTasks.length}
+            {backlogTasks.length}
           </Badge>
         )}
       </button>
@@ -73,21 +73,21 @@ export function InboxRail({
       <div className="px-3 h-9 flex items-center justify-between border-b border-kumo-hairline">
         <div className="flex items-center gap-2 text-kumo-subtle">
           <TrayIcon size={14} />
-          <h2 className="text-xs font-semibold text-kumo-default">Inbox</h2>
-          <span className="text-xxs text-kumo-subtle tabular-nums">{inboxTasks.length}</span>
+          <h2 className="text-xs font-semibold text-kumo-default">Backlog</h2>
+          <span className="text-xxs text-kumo-subtle tabular-nums">{backlogTasks.length}</span>
         </div>
         <Button
           variant="ghost"
           size="sm"
           shape="square"
           icon={<ArrowLineRightIcon size={14} />}
-          aria-label="Collapse Inbox"
+          aria-label="Collapse Backlog"
           className="text-kumo-subtle"
           onClick={onToggle}
         />
       </div>
       <div className="flex-1 overflow-y-auto scrollbar-thin">
-        {inboxTasks.length === 0 ? (
+        {backlogTasks.length === 0 ? (
           <div className="text-xs text-kumo-subtle text-center py-8 px-4">
             No tasks without due date.
             <div className="text-kumo-placeholder mt-1">Tasks without due date appear here.</div>

@@ -19,9 +19,9 @@ billing) is a later, commercial-edition concern. Its foundation, isolation by
   - `private`: the owner and the owner's agents.
   - `shared`: every member of the instance.
 - New projects are private. Only the owner changes visibility.
-- Content **outside a project** (inbox tasks, loose notes, weekly reviews,
+- Content **outside a project** (tasks without a project, loose memories, weekly reviews,
   product feedback) belongs to its author and is never shared. To share a
-  note, put it in a shared project.
+  memory, put it in a shared project.
 - An **API token** belongs to the person who created it. An agent using it sees
   exactly what that person sees.
 - **Roles** (`owner`, `admin`, `member`) govern the instance, not content:
@@ -95,7 +95,7 @@ detail, never the author. An instance without accounts has no people, and
 
 One setting for the whole instance (`workspace_settings.content_language`,
 owner or admin): the language agents write task titles, descriptions, worklog
-and notes in. It is a fixed list of languages, and the instruction reaches
+and memories in. It is a fixed list of languages, and the instruction reaches
 agents through the opening brief and the `context` tool. Unset, the agent
 decides. It is per instance, not per person or project, because shared content
 is read by everyone. It does not translate what already exists and does not
@@ -121,7 +121,7 @@ A task has one assignee or none (`entities.assignee_user_id`).
   unless asked (`assignee: "mine"`).
 - The web UI shows the assignee as an avatar on cards and rows, with a picker.
   One assignee filter (My tasks, Everyone, a member, Unassigned) applies to
-  Today, Tasks, Inbox and shared project boards alike; it defaults to My tasks
+  Today, Tasks, Backlog and shared project boards alike; it defaults to My tasks
   and is remembered per browser. `POST /v1/tasks/range` takes the same choice
   as `assignee` and applies it to every bucket. Avatars and the filter appear
   only when the instance has more than one member.
@@ -143,7 +143,7 @@ A task has one assignee or none (`entities.assignee_user_id`).
 
 1. Personal vs team memory inside a shared project: a preference such as
    "reply in Chinese" applies to one person and must not steer a teammate's
-   agent. Today such notes belong outside the project.
+   agent. Today such memories belong outside the project.
 2. Per-person timezone.
 3. Project member lists, if a team needs a project shared with some people only.
 4. OIDC sign-in; email for invites and password reset.

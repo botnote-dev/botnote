@@ -43,6 +43,7 @@ import {
   STATUS_LABEL,
   TIER_SUGGESTIONS
 } from "../lib/okr";
+import { usePageTitle } from "../lib/pageTitle";
 
 type Editor =
   | { kind: "objective"; objective?: Objective }
@@ -55,6 +56,7 @@ export function OkrPage() {
   const { data: periods } = useOkrCurrent();
   const [params, setParams] = useSearchParams();
   const quarter = params.get("q") ?? periods?.quarter ?? null;
+  usePageTitle(quarter ? `OKR ${quarter}` : "OKR");
   const { data: okr, isLoading } = useOkr(quarter);
   const { data: reviews } = useOkrReviews(quarter);
   const { data: projects } = useProjects();

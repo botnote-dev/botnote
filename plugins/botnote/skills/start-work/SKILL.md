@@ -26,7 +26,7 @@ Argument: `<task-key-or-project-key>`.
 
 4. Render the brief's `markdown` field verbatim. It includes:
    - the project description
-   - pinned notes
+   - pinned memories
    - open tasks
    - recent activity
 
