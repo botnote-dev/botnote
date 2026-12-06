@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseArgs, UsageError } from "../packages/cli/src/args.js";
-import { colorEnabled, formatRows, makePaint } from "../packages/cli/src/format.js";
+import { colorEnabled, formatRows, makePaint, parseStatus, statusWord } from "../packages/cli/src/format.js";
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
 import { createTestDb } from "./test_db.js";
@@ -114,7 +114,7 @@ describe("botnote CLI", () => {
     ]);
     expect(shown.status).toBe(0);
     expect(shown.stdout).toContain("ALPHA-1  Ship the importer");
-    expect(shown.stdout).toMatch(/status\s+in_progress/);
+    expect(shown.stdout).toMatch(/status\s+in progress/);
     expect(shown.stdout).toMatch(/due\s+2031-03-04/);
     expect(shown.stdout).toMatch(/priority\s+high/);
     expect(shown.stdout).toMatch(/tags\s+import, cli/);
@@ -144,14 +144,14 @@ describe("botnote CLI", () => {
     expect(parsed.worklog.map((w) => w.body)).toEqual(["progress entry 7"]);
   }, 30000);
 
-  it("show names the parent of a sub-task and works for a note", async () => {
+  it("show names the parent of a sub-task and works for a memory", async () => {
     const [child, memory] = await Promise.all([cli("show", "ALPHA-2"), cli("show", "ALPHA-5")]);
     expect(child.stdout).toMatch(/status\s+done/);
     expect(child.stdout).toMatch(/due\s+no date/);
     expect(child.stdout).toMatch(/parent\s+ALPHA-1 Ship the importer/);
     expect(memory.status).toBe(0);
     expect(memory.stdout).toContain("ALPHA-5  Importer memory: ids are stable");
-    expect(memory.stdout).toMatch(/kind\s+note/);
+    expect(memory.stdout).toMatch(/kind\s+memory/);
     expect(memory.stdout).toMatch(/pinned\s+yes/);
     expect(memory.stdout).not.toMatch(/status/);
   }, 30000);
@@ -162,16 +162,16 @@ describe("botnote CLI", () => {
       cli("tasks", "--project", "alpha"),
       cli("tasks", "--project", "ALPHA", "--all"),
       cli("tasks", "--status", "in_progress", "--project", "BETA"),
-      cli("tasks", "--status", "rejected"),
+      cli("tasks", "--status", "cancelled"),
       cli("tasks", "--limit", "2"),
       cli("tasks", "--project", "ALPHA", "--all", "--limit", "1", "--json")
     ]);
     expect(plain.status).toBe(0);
     expect(plain.stdout.trimEnd().split("\n")).toEqual([
       "[open]        BETA-2  Beta waiting (due 2020-01-02)",
-      "[in_progress] BETA-1  Beta started",
+      "[in progress] BETA-1  Beta started",
       "[open]        ALPHA-3 Write the report",
-      "[in_progress] ALPHA-1 Ship the importer (due 2031-03-04 · high)"
+      "[in progress] ALPHA-1 Ship the importer (due 2031-03-04 · high)"
     ]);
 
     expect(project.stdout).toContain("ALPHA-1");
@@ -181,15 +181,15 @@ describe("botnote CLI", () => {
     expect(project.stdout).not.toContain("ALPHA-4");
 
     expect(all.stdout).toContain("[done]        ALPHA-2 Order the rows");
-    expect(all.stdout).toContain("[rejected]    ALPHA-4 Dropped idea");
+    expect(all.stdout).toContain("[cancelled]   ALPHA-4 Dropped idea");
     expect(all.stdout).not.toContain("ALPHA-5");
 
-    expect(status.stdout.trim()).toBe("[in_progress] BETA-1 Beta started");
-    expect(cancelled.stdout.trim()).toBe("[rejected]    ALPHA-4 Dropped idea");
+    expect(status.stdout.trim()).toBe("[in progress] BETA-1 Beta started");
+    expect(cancelled.stdout.trim()).toBe("[cancelled]   ALPHA-4 Dropped idea");
 
     expect(limited.stdout.trimEnd().split("\n")).toEqual([
       "[open]        BETA-2 Beta waiting (due 2020-01-02)",
-      "[in_progress] BETA-1 Beta started",
+      "[in progress] BETA-1 Beta started",
       "… more not shown — raise --limit or narrow with --project KEY"
     ]);
 
@@ -219,7 +219,7 @@ describe("botnote CLI", () => {
     expect(project.status).toBe(1);
     expect(project.stderr.trim()).toBe("project NOPE not found — projects: ALPHA, BETA");
     expect(status.status).toBe(1);
-    expect(status.stderr).toContain("--status must be one of: open, in_progress, done, rejected; got finished");
+    expect(status.stderr).toContain("--status must be one of: open, in_progress, done, cancelled; got finished");
     expect(limit.status).toBe(2);
     expect(limit.stderr).toContain("--limit expects a whole number");
 
@@ -232,15 +232,15 @@ describe("botnote CLI", () => {
     expect(trash.stderr.trim()).toBe("✗ ALPHA-999 not found");
   }, 30000);
 
-  it("refuses to create a task or note without a project unless --no-project is given", async () => {
+  it("refuses to create a task or memory without a project unless --no-project is given", async () => {
     const refusedTask = await cli("task", "Orphan task");
     expect(refusedTask.status).toBe(1);
     expect(refusedTask.stderr.trim()).toBe(
       "which project? Pass --project KEY (projects: ALPHA, BETA), or --no-project to file this task outside any project"
     );
-    const refusedMemory = await cli("note", "Orphan memory");
+    const refusedMemory = await cli("remember", "Orphan memory");
     expect(refusedMemory.status).toBe(1);
-    expect(refusedMemory.stderr).toContain("or --no-project to file this note outside any project");
+    expect(refusedMemory.stderr).toContain("or --no-project to file this memory outside any project");
     const before = await post<unknown[]>("/v1/recent", { projectId: null, limit: 100 });
     expect(before).toEqual([]);
 
@@ -265,10 +265,28 @@ describe("botnote CLI", () => {
     expect(badDue.stderr).toContain("--due expects YYYY-MM-DD");
   }, 60000);
 
-  it("note creates a pinned note under a project", async () => {
-    const noted = await cli("note", "--pin", "Certs expire every October", "--project", "BETA");
-    expect(noted.status).toBe(0);
-    expect(noted.stdout.trim()).toBe("✓ created pinned note BETA-4 Certs expire every October");
+  it("remember creates a memory and note stays as an alias", async () => {
+    const remembered = await cli("remember", "--pin", "Certs expire every October", "--project", "BETA");
+    expect(remembered.status).toBe(0);
+    expect(remembered.stdout.trim()).toBe("✓ created pinned memory BETA-4 Certs expire every October");
+    const alias = await cli("note", "Alias still works", "--project", "BETA");
+    expect(alias.status).toBe(0);
+    expect(alias.stdout.trim()).toBe("✓ created memory BETA-5 Alias still works");
+
+    const stored = await cli("show", "BETA-4", "--json");
+    const entity = (JSON.parse(stored.stdout) as { entity: Created }).entity;
+    expect(entity).toMatchObject({ kind: "note", pinned: true, body: "Certs expire every October" });
+  }, 30000);
+
+  it("update accepts cancelled and prints the status word", async () => {
+    const updated = await cli("update", "BETA-2", "--status", "cancelled");
+    expect(updated.status).toBe(0);
+    expect(updated.stdout).toContain("✓ updated BETA-2 [cancelled] Beta waiting");
+    expect(updated.stdout).toContain("status: cancelled");
+    const stored = await cli("show", "BETA-2", "--json");
+    expect((JSON.parse(stored.stdout) as { entity: Created }).entity.status).toBe("rejected");
+    const started = await cli("update", "BETA-2", "--status", "in_progress");
+    expect(started.stdout).toContain("✓ updated BETA-2 [in progress] Beta waiting");
   }, 30000);
 
   it("--json prints API objects for projects, today and search; search drops the score", async () => {
@@ -286,8 +304,8 @@ describe("botnote CLI", () => {
     const found = JSON.parse(searchJson.stdout) as { hits: Array<{ entity: { title: string | null } }> };
     expect(found.hits.map((h) => h.entity.title)).toContain("Ship the importer");
 
-    expect(search.stdout).toContain("[in_progress] ALPHA-1 Ship the importer (due 2031-03-04 · high)");
-    expect(search.stdout).toContain("[note]        ALPHA-5 Importer memory: ids are stable");
+    expect(search.stdout).toContain("[in progress] ALPHA-1 Ship the importer (due 2031-03-04 · high)");
+    expect(search.stdout).toContain("[memory]      ALPHA-5 Importer memory: ids are stable");
     expect(search.stdout).not.toMatch(/\[\d\.\d+\]/);
     expect(none.stdout.trim()).toBe('nothing matches "importer"');
   }, 30000);
@@ -303,7 +321,7 @@ describe("botnote CLI", () => {
 
   it("help lists the commands that exist", async () => {
     const help = await cli("--help");
-    for (const command of ["show ID", "tasks [--project KEY]", "--no-project", "--verbose"]) {
+    for (const command of ["show ID", "remember", "tasks [--project KEY]", "--no-project", "--verbose"]) {
       expect(help.stdout).toContain(command);
     }
   });
@@ -325,6 +343,18 @@ describe("CLI formatting", () => {
     const now = new Date("2021-01-01T00:00:00Z");
     expect(formatRows([row], makePaint(false), now)).toEqual(["[open]        X-1 Late (due 2020-01-01)"]);
     expect(formatRows([row], makePaint(true), now)[0]).toContain("\u001b[31mdue 2020-01-01\u001b[39m");
+  });
+
+  it("maps status words both ways", () => {
+    expect(["open", "in_progress", "done", "rejected"].map(statusWord)).toEqual([
+      "open",
+      "in progress",
+      "done",
+      "cancelled"
+    ]);
+    expect(parseStatus("cancelled")).toBe("rejected");
+    expect(parseStatus("rejected")).toBe("rejected");
+    expect(() => parseStatus("todo")).toThrow(/must be one of/);
   });
 
   it("parses flags against a spec", () => {

@@ -27,6 +27,7 @@ botnote show OPS-12                             # one task: body, sub-tasks, lat
 botnote task "Rotate the staging certs" --project OPS --due 2026-10-01
 botnote worklog OPS-12 "Renewed staging, prod still pending"
 botnote done OPS-12 --worklog "Both environments renewed"
+botnote remember "Staging certs expire yearly on Oct 1" --project OPS
 botnote search "backup policy"
 botnote --help                                  # every command
 ```

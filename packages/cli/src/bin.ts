@@ -191,25 +191,25 @@ Usage:
   botnote today [--project KEY] [--json]   Show today + overdue tasks
   botnote tasks [--project KEY] [--status S] [--all] [--limit N] [--json]
                                            List unfinished tasks, newest first (default limit 50);
-                                           --all includes done and rejected ones
-  botnote show ID [--worklog N] [--json]   Show a task or note: fields, body, sub-tasks and
+                                           --all includes done and cancelled ones
+  botnote show ID [--worklog N] [--json]   Show a task or memory: fields, body, sub-tasks and
                                            the latest N worklog entries (default 5)
   botnote search "<query>" [--project KEY] [--limit 10] [--json]
-                                           Search tasks, notes and worklog entries
+                                           Search tasks, memories and worklog entries
 
   botnote task "<title>" --project KEY [--due YYYY-MM-DD] [--priority P]
                        [--repeat hourly|daily|weekly|monthly|yearly] [--interval N]
                        [--on MO,WE] [--anchor scheduled|completion]
                        [--count N] [--until YYYY-MM-DD]
                                            Create a task
-  botnote note "<body>" --project KEY [--pin]
-                                           Create a note (no title)
+  botnote remember "<body>" --project KEY [--pin]
+                                           Create a memory (\`botnote note\` is an alias)
   botnote done ID [--worklog "..."]        Mark a task done, optionally with a worklog entry
   botnote update ID [--status S] [--priority P] [--due YYYY-MM-DD|none]
                     [--title "..."] [--project KEY] [--tags a,b]
-                                           Update a task or note
+                                           Update a task or memory
   botnote worklog ID "<body>"              Append a worklog entry
-  botnote delete ID...                     Move tasks or notes to the trash
+  botnote delete ID...                     Move tasks or memories to the trash
   botnote restore ID...                    Bring them back from the trash
   botnote recurrence ID                    Show recurrence for a task
   botnote skip ID [--reason "..."]         Skip current recurring occurrence
@@ -219,9 +219,9 @@ Usage:
   botnote import FILE                      Load a dump; existing ids are skipped, conflicts reported
 
 ID is KEY-SEQ (OPS-12, case-insensitive), a UUID, or the first 8+ characters of one.
-A task or note belongs to a project: pass --project KEY (or set BOTNOTE_PROJECT),
+A task or memory belongs to a project: pass --project KEY (or set BOTNOTE_PROJECT),
 or --no-project to file it outside any project.
-Status S is open, in_progress, done or rejected. Priority P is urgent, high, medium, low or none.
+Status S is open, in_progress, done or cancelled. Priority P is urgent, high, medium, low or none.
 
 Flags for every command:
   --verbose     when a request fails, also print the raw request and response
@@ -230,7 +230,7 @@ Flags for every command:
 Env:
   BOTNOTE_URL     override the server base URL (default ${DEFAULT_BASE_URL}, the daemon on this machine)
   BOTNOTE_TOKEN   override the saved bearer token (not needed for a trusted local daemon)
-  BOTNOTE_PROJECT default project key for \`task\` and \`note\`
+  BOTNOTE_PROJECT default project key for \`task\` and \`remember\`
   BOTNOTE_DEBUG   1 behaves like --verbose
   NO_COLOR        turn colour off (it is only used when the output is a terminal)
 
@@ -510,7 +510,7 @@ async function cmdTasks(args: Args): Promise<void> {
   }
   if (found.tasks.length === 0) {
     const what = status ? `${statusWord(status)} tasks` : all ? "tasks" : "unfinished tasks";
-    console.log(`no ${what}${status || all ? "" : " (--all includes done and rejected ones)"}`);
+    console.log(`no ${what}${status || all ? "" : " (--all includes done and cancelled ones)"}`);
     return;
   }
   const projectsById = new Map(projects.map((p) => [p.id, p]));
@@ -551,7 +551,7 @@ async function cmdShow(args: Args): Promise<void> {
   }
 
   const isTask = entity.kind === "task";
-  const kindWord = entity.kind.replace(/_/g, " ");
+  const kindWord = entity.kind === "note" ? "memory" : entity.kind.replace(/_/g, " ");
   console.log(`${paint.cyan(shortRef(entity, projectsById))}  ${paint.bold(displayTitle(entity))}`);
   const field = (name: string, value: string) => console.log(`  ${paint.dim(name.padEnd(9))} ${value}`);
   if (!isTask) field("kind", kindWord);
@@ -949,13 +949,13 @@ async function cmdStopRecurrence(args: Args): Promise<void> {
   console.log(`✓ stopped recurrence on ${identifier}`);
 }
 
-async function cmdNote(args: Args): Promise<void> {
+async function cmdRemember(args: Args): Promise<void> {
   const body = args.positional.join(" ").trim();
   if (!body) {
-    console.error('usage: botnote note "<body>" --project KEY [--pin]');
+    console.error('usage: botnote remember "<body>" --project KEY [--pin]');
     process.exit(1);
   }
-  const projectId = await projectForNewEntity(args, "note");
+  const projectId = await projectForNewEntity(args, "memory");
   const entity = await callApi<Entity>("POST", "/v1/notes", {
     projectId,
     body,
@@ -963,7 +963,7 @@ async function cmdNote(args: Args): Promise<void> {
     pinned: Boolean(args.flags.pin)
   });
   console.log(
-    `✓ created ${entity.pinned ? "pinned " : ""}note ${await entityLabel(entity)} ${displayTitle(entity)}`
+    `✓ created ${entity.pinned ? "pinned " : ""}memory ${await entityLabel(entity)} ${displayTitle(entity)}`
   );
 }
 
@@ -1112,6 +1112,7 @@ const COMMAND_FLAGS: Record<string, FlagSpec> = {
     timezone: "value",
     anchor: "value"
   },
+  remember: { ...ENTITY_CREATE_FLAGS, pin: "boolean" },
   note: { ...ENTITY_CREATE_FLAGS, pin: "boolean" },
   done: { worklog: "value" },
   update: {
@@ -1180,8 +1181,9 @@ async function main(): Promise<void> {
       return cmdSkip(args);
     case "stop-recurrence":
       return cmdStopRecurrence(args);
+    case "remember":
     case "note":
-      return cmdNote(args);
+      return cmdRemember(args);
     case "done":
       return cmdDone(args);
     case "update":

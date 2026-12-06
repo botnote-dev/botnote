@@ -31,13 +31,24 @@ export function makePaint(enabled: boolean): Paint {
 export const TASK_STATUSES = ["open", "in_progress", "done", "rejected"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+const STATUS_WORDS: Record<string, string> = {
+  open: "open",
+  in_progress: "in progress",
+  done: "done",
+  rejected: "cancelled"
+};
+
+/** The word people read; the API value `rejected` is shown as `cancelled`. */
 export function statusWord(status: string): string {
-  return status;
+  return STATUS_WORDS[status] ?? status.replace(/_/g, " ");
 }
 
+/** Accepts the API values and the word `cancelled`. */
 export function parseStatus(value: string): TaskStatus {
-  if ((TASK_STATUSES as readonly string[]).includes(value)) return value as TaskStatus;
-  throw new Error(`--status must be one of: ${TASK_STATUSES.join(", ")}; got ${value}`);
+  const v = value.trim().toLowerCase();
+  if (v === "cancelled" || v === "canceled") return "rejected";
+  if ((TASK_STATUSES as readonly string[]).includes(v)) return v as TaskStatus;
+  throw new Error(`--status must be one of: open, in_progress, done, cancelled; got ${value}`);
 }
 
 export function isFinished(status: string): boolean {
@@ -59,13 +70,13 @@ export function displayTitle(e: { title: string | null; body: string }): string 
   return first ? (first.length > 60 ? `${first.slice(0, 60)}…` : first) : "(untitled)";
 }
 
-/** `[open]` for a task; a note or a worklog entry has no status worth showing. */
+/** `[open]` for a task; a memory or a worklog entry has no status worth showing. */
 export function marker(e: { kind: string; status: string }): string {
   if (e.kind === "task") return `[${statusWord(e.status)}]`;
-  return `[${e.kind.replace(/_/g, " ")}]`;
+  return `[${e.kind === "note" ? "memory" : e.kind.replace(/_/g, " ")}]`;
 }
 
-const MARKER_WIDTH = "[in_progress]".length;
+const MARKER_WIDTH = "[in progress]".length;
 
 function paintMarker(e: { kind: string; status: string }, text: string, paint: Paint): string {
   if (e.kind !== "task") return paint.dim(text);

@@ -133,14 +133,14 @@ botnote projects                       # project keys; --all includes archived o
 botnote today                          # today + overdue; --project KEY narrows it
 botnote tasks                          # unfinished tasks, newest first, 50 at most
 botnote tasks --project OPS --status in_progress
-botnote tasks --all --limit 200        # done and rejected ones too
+botnote tasks --all --limit 200        # done and cancelled ones too
 botnote show OPS-12                    # fields, body, sub-tasks, latest 5 worklog entries
 botnote show OPS-12 --worklog 20
 botnote search "backup policy"         # --project KEY, --limit N
 ```
 
 Every list prints the same row: status, `KEY-SEQ`, title, then due date and
-priority, for example `[in_progress] OPS-12 Rotate the staging certs (due
+priority, for example `[in progress] OPS-12 Rotate the staging certs (due
 2026-10-01 · high)`. `tasks` says so when more tasks match than it printed.
 `projects`, `today`, `tasks`, `show` and `search` take `--json` and then print
 the API objects, for scripts.
@@ -150,7 +150,7 @@ case-insensitive), a UUID, or the first 8 or more characters of one:
 
 ```bash
 botnote task "Rotate the staging certs" --project OPS --due 2026-10-01
-botnote note "Staging certs expire yearly on Oct 1" --project OPS --pin
+botnote remember "Staging certs expire yearly on Oct 1" --project OPS --pin
 
 botnote update OPS-12 --status in_progress --priority high
 botnote update OPS-12 --due 2026-10-08     # or --due none to clear it
@@ -163,15 +163,17 @@ botnote delete OPS-12 OPS-13              # to the trash, emptied after 30 days
 botnote restore OPS-12
 ```
 
-A task or a note belongs to a project, the same rule the MCP tools follow:
-`task` and `note` refuse to run without `--project KEY` and list the
+A task or a memory belongs to a project, the same rule the MCP tools follow:
+`task` and `remember` refuse to run without `--project KEY` and list the
 projects that exist. Set `BOTNOTE_PROJECT` for a default, or pass
 `--no-project` to file something outside any project on purpose.
+`botnote note` is the older name of `botnote remember` and still works.
 
-`--status` accepts `open`, `in_progress`, `done`, `rejected` (cancelled;
-shown as "Cancelled" in the web UI); `--priority` accepts `urgent`, `high`,
-`medium`, `low`, `none`. A date-only `--due` is stored at noon UTC so it reads
-as the same day in every timezone.
+`--status` accepts `open`, `in_progress`, `done` and `cancelled` (the API value
+`rejected` works too); the CLI prints them as `open`, `in progress`, `done`
+and `cancelled`. `--priority` accepts `urgent`, `high`, `medium`, `low`,
+`none`. A date-only `--due` is stored at noon UTC so it reads as the same day
+in every timezone.
 
 An unknown flag or project key is an error that names the valid ones. Errors
 are plain sentences (`OPS-999 not found`); add `--verbose` or set
