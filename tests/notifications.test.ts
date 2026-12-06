@@ -272,3 +272,139 @@ describe("Inbox over REST", () => {
     expect(spec.paths["/v1/notifications/read"].post.tags).toEqual(["notifications"]);
   });
 });
+
+describe("what puts an item in someone's Inbox", () => {
+  let annToken: Who;
+  let benToken: Who;
+
+  const inbox = async (who: Who) =>
+    (await call("GET", "/v1/notifications", who)).json() as Array<{
+      type: string;
+      eventCount: number;
+      payload: Record<string, unknown>;
+      actor: { name: string; agent: boolean } | null;
+      entity: { id: string };
+      excerpt: string | null;
+    }>;
+  const created = async (who: Who, body: Record<string, unknown>) => {
+    const res = await call("POST", "/v1/tasks", who, { projectId: sharedProject, ...body });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    return res.json() as { id: string };
+  };
+  const patch = async (who: Who, id: string, body: Record<string, unknown>) => {
+    const res = await call("PATCH", `/v1/entities/${id}`, who, body);
+    expect(res.statusCode, res.body).toBeLessThan(300);
+  };
+  const log = async (who: Who, id: string, body: string) => {
+    const res = await call("POST", `/v1/entities/${id}/worklog`, who, { body });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+  };
+
+  beforeAll(async () => {
+    const mint = async (who: Who, name: string) =>
+      ({ bearer: (await call("POST", "/v1/tokens", who, { name })).json().plaintext as string });
+    annToken = await mint(ann, "ann agent");
+    benToken = await mint(ben, "ben agent");
+  });
+
+  it("a task created for or reassigned to someone else", async () => {
+    const forAnn = await created(ben, { title: "Made for Ann", assignee: "ann@example.com" });
+    expect((await inbox(ann)).map((i) => [i.type, i.entity.id])).toEqual([["assigned", forAnn.id]]);
+    expect(await inbox(ben)).toEqual([]);
+
+    const bens = await created(ben, { title: "Ben's own" });
+    await patch(ben, bens.id, { assignee: "ann@example.com" });
+    await patch(ben, bens.id, { assignee: "ann@example.com" });
+    const items = await inbox(ann);
+    expect(items.filter((i) => i.entity.id === bens.id)).toHaveLength(1);
+    expect(items.find((i) => i.entity.id === bens.id)).toMatchObject({ type: "assigned", eventCount: 1 });
+  });
+
+  it("a status change by someone else, but not an unchanged status", async () => {
+    const t = await created(ann, { title: "Ann's task" });
+    await patch(ben, t.id, { status: "in_progress" });
+    expect(await inbox(ann)).toMatchObject([
+      { type: "status_changed", payload: { from: "open", to: "in_progress" }, actor: { name: "Ben", agent: false } }
+    ]);
+    await patch(ben, t.id, { status: "in_progress" });
+    await patch(ben, t.id, { title: "Ann's task, renamed" });
+    expect((await inbox(ann))[0]).toMatchObject({ eventCount: 1 });
+  });
+
+  it("assigning and changing status in one call says only that it was assigned", async () => {
+    const t = await created(ben, { title: "Handed over started" });
+    await patch(ben, t.id, { assignee: "ann@example.com", status: "in_progress" });
+    expect((await inbox(ann)).map((i) => i.type)).toEqual(["assigned"]);
+  });
+
+  it("ten worklog entries by someone else are one item with the last excerpt", async () => {
+    const t = await created(ann, { title: "Busy task" });
+    for (let i = 1; i <= 10; i++) await log(ben, t.id, `entry ${i}`);
+    expect(await inbox(ann)).toMatchObject([{ type: "worklog_added", eventCount: 10, excerpt: "entry 10" }]);
+  });
+
+  it("nothing for what I or my own agent do to my task", async () => {
+    const t = await created(ann, { title: "All mine" });
+    for (const me of [ann, annToken]) {
+      await patch(me, t.id, { status: "in_progress" });
+      await log(me, t.id, "my own progress");
+      await patch(me, t.id, { status: "open" });
+    }
+    await created(annToken, { title: "Made by my agent" });
+    expect(await inbox(ann)).toEqual([]);
+  });
+
+  it("another member's agent counts as that member, marked as an agent", async () => {
+    const t = await created(ann, { title: "Touched by Ben's agent" });
+    await log(benToken, t.id, "agent progress");
+    await patch(benToken, t.id, { status: "done" });
+    const items = await inbox(ann);
+    expect(items.map((i) => i.type).sort()).toEqual(["status_changed", "worklog_added"]);
+    for (const item of items) expect(item.actor).toMatchObject({ name: "Ben", agent: true });
+  });
+
+  it("a replayed create with the same idempotency key is one item", async () => {
+    const body = { title: "Replayed", assignee: "ann@example.com", idempotencyKey: "inbox-replay-1" };
+    const first = await created(ben, body);
+    const second = await created(ben, body);
+    expect(second.id).toBe(first.id);
+    expect(await inbox(ann)).toMatchObject([{ type: "assigned", eventCount: 1 }]);
+  });
+
+  it("nothing for a worklog entry on a memory", async () => {
+    const res = await call("POST", "/v1/notes", ann, { projectId: sharedProject, title: "A memory", body: "x" });
+    await log(ben, res.json().id, "comment on a memory");
+    expect(await inbox(ann)).toEqual([]);
+  });
+
+  it("the next occurrence of my repeating task appears silently; a skip by someone else does not", async () => {
+    const t = await created(ann, { title: "Weekly", dueAt: "2031-01-06T12:00:00.000Z" });
+    const rule = await call("POST", `/v1/tasks/${t.id}/recurrence`, ann, { rrule: "FREQ=WEEKLY" });
+    expect(rule.statusCode, rule.body).toBeLessThan(300);
+
+    await patch(ann, t.id, { status: "done" });
+    expect(await inbox(ann)).toEqual([]);
+    const [next] = (
+      await db.execute<{ id: string }>(
+        sql`SELECT id FROM entities WHERE title = 'Weekly' AND status = 'open' AND kind = 'task'`
+      )
+    ).rows;
+    expect(next).toBeDefined();
+
+    const skipped = await call("POST", `/v1/tasks/${next!.id}/skip-occurrence`, ben, {});
+    expect(skipped.statusCode, skipped.body).toBeLessThan(300);
+    const items = await inbox(ann);
+    expect(items).toMatchObject([
+      { type: "status_changed", payload: { from: "open", to: "rejected" }, entity: { id: next!.id } }
+    ]);
+  });
+
+  it("no item is left behind when the write is refused", async () => {
+    const t = await created(ann, { title: "Refused" });
+    const res = await call("PATCH", `/v1/entities/${t.id}`, ben, { status: "done", completedAt: "not a date" });
+    expect(res.statusCode).toBe(400);
+    const refused = await call("PATCH", `/v1/entities/${t.id}`, ben, { status: "open", completedAt: "2031-01-01T00:00:00.000Z" });
+    expect(refused.statusCode).toBe(400);
+    expect(await inbox(ann)).toEqual([]);
+  });
+});
