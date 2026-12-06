@@ -938,12 +938,12 @@ function CliSection() {
 
   const dailyCommands = [
     { code: "botnote today", desc: "today + overdue" },
-    { code: "botnote tasks --status open", desc: "list open tasks" },
+    { code: "botnote tasks --project BOT", desc: "list unfinished tasks" },
     {
       code: 'botnote task "Ship the CLI" --project BOT --priority high --due 2026-06-10',
       desc: "create a task"
     },
-    { code: 'botnote note "Random capture" --project BOT --pin', desc: "capture a pinned note" },
+    { code: 'botnote remember "Random capture" --project BOT --pin', desc: "capture a pinned memory" },
     { code: 'botnote search "deployment"', desc: "hybrid search" },
     { code: "botnote projects", desc: "list project keys" }
   ];
