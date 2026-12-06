@@ -601,6 +601,44 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     }
   );
 
+  // ----- stats -----
+
+  server.registerTool(
+    "stats",
+    {
+      title: "Count Entities",
+      description:
+        "Count entities: the total, or one count per groupBy value. Filters as in `recent`; since/until (ISO dates) bound creation time.",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      },
+      inputSchema: {
+        groupBy: z.enum(["project", "kind", "status", "tag", "month"]).optional(),
+        projectId: z.string().nullable().optional().describe("Key or UUID; null: no project; omitted: all."),
+        kinds: z.array(z.string()).optional(),
+        tags: z.array(z.string()).optional(),
+        hasParent: z.boolean().optional(),
+        status: z.enum(TASK_STATUSES).optional(),
+        since: z.string().optional(),
+        until: z.string().optional()
+      }
+    },
+    async ({ projectId, ...filters }) => {
+      const res = await c.stats({
+        ...filters,
+        ...(projectId === undefined ? {} : { projectId: projectId === null ? null : await resolveProjectRef(projectId) })
+      });
+      if (!res.groupBy) return { content: [{ type: "text", text: `total: ${res.total}` }] };
+      const lines = res.groups.map((g) => `${g.key ?? "(none)"}: ${g.count}`);
+      if (res.groupsTotal > res.groups.length) lines.push(`… ${res.groupsTotal - res.groups.length} more groups`);
+      lines.push(`total: ${res.total}`);
+      return { content: [{ type: "text", text: lines.join("\n") }] };
+    }
+  );
+
   // ----- 4. list_projects -----
 
   server.registerTool(

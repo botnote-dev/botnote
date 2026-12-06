@@ -100,6 +100,7 @@ import {
 } from "../service/recurrence.js";
 import { listRevisions } from "../service/revisions.js";
 import { setSessionSnapshot } from "../service/session_snapshot.js";
+import { stats } from "../service/stats.js";
 import { tasksRange } from "../service/tasks.js";
 import { exportWorkspace, importWorkspace } from "../service/transfer.js";
 import { createToken, listTokens, revokeToken, tokenLabels } from "../service/tokens.js";
@@ -112,6 +113,7 @@ import {
   CreateTaskInput,
   CreateWorklogEntryInput,
   SessionSnapshotInput,
+  StatsInput,
   CreateTokenInput,
   EmbeddingBackfillInput,
   GetLinksInput,
@@ -635,6 +637,18 @@ export async function registerRoutes(
       const rows = await recent(req.scope, ctx.db, RecentInput.parse(req.body ?? {}));
       return serializeEntities(await attachHierarchy(req.scope, ctx.db, rows));
     }
+  );
+
+  app.post(
+    "/v1/stats",
+    {
+      schema: {
+        tags: ["entities"],
+        summary: "Count entities, optionally grouped by project, kind, status, tag or month",
+        body: StatsInput.optional()
+      }
+    },
+    async (req) => stats(req.scope, ctx.db, StatsInput.parse(req.body ?? {}))
   );
 
   app.post(

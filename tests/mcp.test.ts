@@ -113,6 +113,7 @@ describe("botnote MCP", () => {
       "score_key_result",
       "search",
       "skip_occurrence",
+      "stats",
       "submit_feedback",
       "update_entities",
       "update_entity",
@@ -218,6 +219,43 @@ describe("botnote MCP", () => {
     const updateByPrefixText =
       (updateByPrefixResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(updateByPrefixText).toContain("Adopt MCP annotations with short ids");
+  });
+
+  it("stats counts over MCP as compact text, with project groups by key", async () => {
+    for (const key of ["STA", "STB"]) {
+      await client.callTool({ name: "create_project", arguments: { key, name: `Stats ${key}` } });
+    }
+    const tasks: Array<[string, string, string[]]> = [
+      ["STA", "count me one", ["stats-probe", "alpha"]],
+      ["STA", "count me two", ["stats-probe"]],
+      ["STB", "count me three", ["stats-probe"]]
+    ];
+    for (const [projectId, title, tags] of tasks) {
+      await client.callTool({ name: "create_task", arguments: { projectId, title, tags } });
+    }
+    await client.callTool({ name: "update_entity", arguments: { id: "STA-2", status: "done" } });
+    await client.callTool({ name: "remember", arguments: { body: "a loose stats memory", tags: ["stats-probe"] } });
+
+    const tool = (await client.listTools()).tools.find((t) => t.name === "stats")!;
+    expect(tool.annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true, destructiveHint: false });
+    expect(JSON.stringify(tool).length).toBeLessThan(900);
+
+    const call = async (args: Record<string, unknown>) => textOf(await client.callTool({ name: "stats", arguments: args }));
+    expect(await call({ tags: ["stats-probe"] })).toBe("total: 4");
+    expect(await call({ tags: ["stats-probe"], groupBy: "project" })).toBe("STA: 2\nSTB: 1\n(none): 1\ntotal: 4");
+    expect(await call({ tags: ["stats-probe"], groupBy: "kind" })).toBe("task: 3\nnote: 1\ntotal: 4");
+    expect(await call({ projectId: "STA", groupBy: "status" })).toBe("done: 1\nopen: 1\ntotal: 2");
+    expect(await call({ projectId: "STA", groupBy: "tag" })).toBe("stats-probe: 2\nalpha: 1\ntotal: 2");
+    expect(await call({ projectId: null, tags: ["stats-probe"], kinds: ["note"] })).toBe("total: 1");
+    expect(await call({ projectId: "STB", status: "open", hasParent: false })).toBe("total: 1");
+    expect(await call({ tags: ["stats-probe"], until: "2000-01-01" })).toBe("total: 0");
+    const badKind = await client.callTool({ name: "stats", arguments: { kinds: ["spreadsheet"] } });
+    expect(badKind.isError).toBe(true);
+    expect(await call({ tags: ["stats-probe"], since: "2000-01-01T00:00:00Z", groupBy: "month" })).toMatch(
+      /^\d{4}-\d{2}: 4\ntotal: 4$/
+    );
+    const unknown = await client.callTool({ name: "stats", arguments: { projectId: "NOPE" } });
+    expect(unknown.isError).toBe(true);
   });
 
   it("unexpected tool errors nudge toward submit_feedback, client errors do not", async () => {

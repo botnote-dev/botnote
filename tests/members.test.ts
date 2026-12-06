@@ -270,6 +270,12 @@ describe("what a member can see", () => {
     ["POST", "/v1/recent", { limit: 100 }],
     ["POST", "/v1/recent", { limit: 100, kinds: ["worklog", "note", "task"] }],
     ["POST", "/v1/tasks/range", { includeBacklog: true, includeDone: true }],
+    ["POST", "/v1/stats", {}],
+    ["POST", "/v1/stats", { groupBy: "project" }],
+    ["POST", "/v1/stats", { groupBy: "tag" }],
+    ["POST", "/v1/stats", { groupBy: "kind" }],
+    ["POST", "/v1/stats", { groupBy: "status" }],
+    ["POST", "/v1/stats", { groupBy: "month" }],
     ["GET", "/v1/tags"],
     ["GET", "/v1/trash"],
     ["GET", "/v1/okr"],
@@ -295,6 +301,23 @@ describe("what a member can see", () => {
       expect(asAnn.statusCode, `${label}: ${asAnn.body}`).toBe(200);
       expect(asAnn.body, label).not.toContain(BEN_SECRET);
     }
+  });
+
+  it("counts only what the caller can see", async () => {
+    const asBen = await ok(call("POST", "/v1/stats", ben, { groupBy: "project" }));
+    const seen = await ok<unknown[]>(call("POST", "/v1/recent", ben, { limit: 100 }));
+    expect(asBen.total).toBe(seen.length);
+    expect(asBen.groups.map((g: { key: string | null }) => g.key).sort()).toEqual(["BEN", "HOME", null].sort());
+    expect(asBen.groups.find((g: { key: string | null }) => g.key === "HOME").count).toBe(1);
+    expect((await ok(call("POST", "/v1/stats", ben, { projectId: ids.priv }))).total).toBe(0);
+    expect((await ok(call("POST", "/v1/stats", ben, { tags: [`${ANN_SECRET}-tag`] }))).total).toBe(0);
+    expect((await ok(call("POST", "/v1/stats", ben, { projectId: null }))).total).toBe(1);
+
+    const asAnn = await ok(call("POST", "/v1/stats", ann, { groupBy: "project" }));
+    expect(asAnn.groups.map((g: { key: string | null }) => g.key).sort()).toEqual(["HOME", "PRIV", null].sort());
+    expect((await ok(call("POST", "/v1/stats", ann, { projectId: ids.priv }))).total).toBeGreaterThan(0);
+    expect((await ok(call("POST", "/v1/stats", ann, { tags: [`${ANN_SECRET}-tag`] }))).total).toBe(1);
+    expect((await call("POST", "/v1/stats", {}, {})).statusCode).toBe(401);
   });
 
   it("still returns that content to its owner", async () => {

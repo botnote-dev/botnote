@@ -250,6 +250,7 @@ Project status values are `planned`, `active`, `watching`, `paused`, and
 | `GET` | `/v1/entities/:id/related` | List related entities |
 | `POST` | `/v1/entities/:id/links` | Link entity to another |
 | `POST` | `/v1/recent` | Recent activity |
+| `POST` | `/v1/stats` | Count entities, optionally grouped by project, kind, status, tag or month |
 | `POST` | `/v1/search` | Hybrid search |
 | `POST` | `/v1/tasks/range` | Scheduled, overdue, and backlog tasks |
 | `GET` | `/v1/settings/embedding` | Embedding provider/model/key status + vector coverage |
@@ -591,6 +592,7 @@ botnote exposes the following tools + resources at `/mcp`.
 | `opening_brief` | `readOnly` | Project context bundle (description + pinned notes + open tasks + recent); without a project, the project index |
 | `search` | `readOnly` | Hybrid retrieval over tasks and notes |
 | `recent` | `readOnly` | Recent activity, filterable by project, kind, tag and parent, with `offset` paging |
+| `stats` | `readOnly` | Count tasks, notes and worklog entries without listing them: a total, or one count per project, kind, status, tag or month, with the same filters as `recent` plus `status`, `since` and `until` |
 | `list_projects` | `readOnly` | List non-archived projects (`includeArchived` includes archived) |
 | `get_project` | `readOnly` | Fetch a project by key, including its description |
 | `create_project` | — | Create a project |
