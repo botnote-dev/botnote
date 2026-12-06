@@ -3,12 +3,12 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AppLink } from "./components/AppLink";
 import { AppShell } from "./components/AppShell";
 import { ModalRoot } from "./components/ModalRoot";
-import { DashboardPage } from "./pages/DashboardPage";
+import { BacklogPage } from "./pages/BacklogPage";
 import { EntityDetailPage } from "./pages/EntityDetailPage";
-import { InboxPage } from "./pages/InboxPage";
 import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
 import { OkrPage } from "./pages/OkrPage";
+import { OverviewPage } from "./pages/OverviewPage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -31,8 +31,10 @@ export default function App() {
             <Route element={<AppShell />}>
               <Route path="/" element={<TasksPage />} />
               <Route path="/today" element={<TodayPage />} />
-              <Route path="/inbox" element={<InboxPage />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/backlog" element={<BacklogPage />} />
+              <Route path="/inbox" element={<Navigate to="/backlog" replace />} />
+              <Route path="/overview" element={<OverviewPage />} />
+              <Route path="/dashboard" element={<Navigate to="/overview" replace />} />
               <Route path="/okr" element={<OkrPage />} />
               <Route path="/trash" element={<TrashPage />} />
               <Route path="/settings" element={<SettingsPage />} />

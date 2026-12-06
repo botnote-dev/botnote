@@ -104,10 +104,10 @@ export function ProjectsSidebar() {
               active={isActive("/", true)}
             />
             <NavItem
-              to="/inbox"
+              to="/backlog"
               icon={TrayIcon}
-              label="Inbox"
-              active={isActive("/inbox")}
+              label="Backlog"
+              active={isActive("/backlog")}
             />
             <NavItem
               to="/okr"
@@ -116,10 +116,10 @@ export function ProjectsSidebar() {
               active={isActive("/okr")}
             />
             <NavItem
-              to="/dashboard"
+              to="/overview"
               icon={SquaresFourIcon}
-              label="Workspace"
-              active={isActive("/dashboard")}
+              label="Overview"
+              active={isActive("/overview")}
             />
           </Sidebar.Menu>
         </Sidebar.Group>

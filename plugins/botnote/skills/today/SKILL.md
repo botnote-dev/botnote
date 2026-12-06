@@ -1,6 +1,6 @@
 ---
 name: today
-description: "Show today's botnote opening brief: workspace-wide pinned notes, open tasks, and recent activity. Triggered by /today or when the user asks what's on their plate today."
+description: "Show today's botnote opening brief: workspace-wide pinned memories, open tasks, and recent activity. Triggered by /today or when the user asks what's on their plate today."
 ---
 
 When invoked:

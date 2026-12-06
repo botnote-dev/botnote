@@ -16,7 +16,7 @@ const PRIORITY_ORDER: Record<string, number> = {
   none: 4
 };
 
-export function InboxPage() {
+export function BacklogPage() {
   const { data: tasksData, isLoading } = useTasksRange({
     includeBacklog: true,
     includeDone: false
@@ -25,7 +25,7 @@ export function InboxPage() {
   const projectMap = useMemo(() => projectLookup(projects), [projects]);
   const { open: openModal } = useModals();
 
-  const groups = useMemo(() => groupInboxTasks(tasksData?.backlog ?? [], projectMap), [
+  const groups = useMemo(() => groupBacklogTasks(tasksData?.backlog ?? [], projectMap), [
     tasksData,
     projectMap
   ]);
@@ -36,20 +36,20 @@ export function InboxPage() {
       <div className="max-w-3xl mx-auto px-6 py-6 space-y-4">
         <header className="flex items-baseline gap-3">
           <TrayIcon size={18} className="text-kumo-brand" />
-          <h1 className="text-lg font-semibold">Inbox</h1>
+          <h1 className="text-lg font-semibold">Backlog</h1>
           <span className="text-xs text-kumo-subtle">Tasks without due date</span>
           <AssigneeFilter className="ml-auto" />
         </header>
 
         <p className="text-xs text-kumo-subtle">
-          Tasks land here until they get a due date.
+          Tasks stay here until they get a due date.
         </p>
 
         {isLoading ? (
           <div className="text-sm text-kumo-subtle">Loading…</div>
         ) : totalCount === 0 ? (
           <div className="border border-dashed border-kumo-line rounded-md p-8 text-center">
-            <div className="text-sm text-kumo-subtle">Inbox empty.</div>
+            <div className="text-sm text-kumo-subtle">Backlog empty.</div>
             {projects && projects.length > 0 && (
               <button
                 className="mt-2 text-xs text-kumo-brand hover:underline"
@@ -96,7 +96,7 @@ export function InboxPage() {
   );
 }
 
-function groupInboxTasks(tasks: Entity[], projectMap: Map<string, Project>) {
+function groupBacklogTasks(tasks: Entity[], projectMap: Map<string, Project>) {
   const grouped = new Map<string | null, Entity[]>();
   for (const task of tasks) {
     const projectId = task.projectId ?? null;
@@ -108,7 +108,7 @@ function groupInboxTasks(tasks: Entity[], projectMap: Map<string, Project>) {
     .map(([projectId, rows]) => ({
       projectId,
       project: projectId ? projectMap.get(projectId) : undefined,
-      tasks: rows.slice().sort(compareInboxTasks)
+      tasks: rows.slice().sort(compareBacklogTasks)
     }))
     .sort((a, b) => {
       if (!a.project && !b.project) return 0;
@@ -118,7 +118,7 @@ function groupInboxTasks(tasks: Entity[], projectMap: Map<string, Project>) {
     });
 }
 
-function compareInboxTasks(a: Entity, b: Entity): number {
+function compareBacklogTasks(a: Entity, b: Entity): number {
   const priorityDiff = (PRIORITY_ORDER[a.priority] ?? 5) - (PRIORITY_ORDER[b.priority] ?? 5);
   if (priorityDiff !== 0) return priorityDiff;
   return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();

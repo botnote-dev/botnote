@@ -867,7 +867,7 @@ function ContentLanguageCard() {
       <div>
         <div className="text-sm font-semibold text-kumo-default">Content language</div>
         <p className="mt-0.5 text-xs leading-relaxed text-kumo-subtle">
-          The language agents write task titles, descriptions, worklog and notes in, for everyone
+          The language agents write task titles, descriptions, worklog and memories in, for everyone
           on this instance. What is already written stays as it is. This does not change the
           language of the interface.
         </p>
@@ -943,7 +943,7 @@ function CliSection() {
       code: 'botnote task "Ship the CLI" --project BOT --priority high --due 2026-06-10',
       desc: "create a task"
     },
-    { code: 'botnote note "Random capture" --project BOT --pin', desc: "capture a pinned note" },
+    { code: 'botnote note "Random capture" --project BOT --pin', desc: "capture a pinned memory" },
     { code: 'botnote search "deployment"', desc: "hybrid search" },
     { code: "botnote projects", desc: "list project keys" }
   ];
@@ -1252,7 +1252,7 @@ function PluginSection() {
     { code: "/botnote:show-todo", desc: "open work across projects" },
     { code: '/botnote:add-task "..."', desc: "create a task" },
     { code: "/botnote:start-work DEMO-12", desc: "pick up a task with project context" },
-    { code: '/botnote:remember "..."', desc: "capture a note" },
+    { code: '/botnote:remember "..."', desc: "capture a memory" },
     { code: '/botnote:recall "..."', desc: "hybrid search" },
     { code: "/botnote:done", desc: "mark current focus done" }
   ];
@@ -1481,7 +1481,7 @@ function EmbeddingSection() {
           </Button>
         </div>
         <Meter
-          label={`${embeddedPercent}% of task/note records have embeddings.`}
+          label={`${embeddedPercent}% of task and memory records have embeddings.`}
           value={embeddedPercent}
           showValue={false}
         />
@@ -1688,7 +1688,7 @@ bearer_token_env_var = "BOTNOTE_TOKEN"`;
   }'`
     },
     {
-      note: "Create a note:",
+      note: "Create a memory:",
       code: `curl -X POST '${BOTNOTE_HOST}/v1/notes' \\
   -H 'authorization: Bearer bn_...' \\
   -H 'content-type: application/json' \\

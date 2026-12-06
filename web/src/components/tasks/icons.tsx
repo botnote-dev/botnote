@@ -146,7 +146,7 @@ export const PRIORITY_LABEL: Record<Priority, string> = {
 };
 
 export const STATUS_LABEL: Record<string, string> = {
-  open: "Todo",
+  open: "Open",
   in_progress: "In progress",
   done: "Done",
   rejected: "Cancelled"

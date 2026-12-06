@@ -41,7 +41,7 @@ export function ProjectPage() {
   const counts = useMemo(() => {
     const t = shownTasks;
     return {
-      todo: t.filter((x) => x.status === "open").length,
+      open: t.filter((x) => x.status === "open").length,
       in_progress: t.filter((x) => x.status === "in_progress").length,
       done: t.filter((x) => x.status === "done").length,
       tasks: t.length

@@ -9,7 +9,7 @@ Task: BOT-44
 Botnote should support recurring tasks by keeping task occurrences as normal
 `entities.kind = 'task'` rows and adding a small recurrence layer that knows how
 to create the next occurrence. This preserves the current Today, Calendar,
-Inbox, search, notes, completion history, and MCP behavior without introducing a
+Backlog, search, memories, completion history, and MCP behavior without introducing a
 parallel virtual-task system.
 
 The recommended model is:
@@ -481,7 +481,7 @@ Because occurrences are normal tasks:
 - Search sees recurring occurrences as individual completed/open work.
 - Related notes can attach to the specific occurrence.
 - Opening briefs can show the current active occurrence.
-- Inbox remains "no due date"; recurring tasks require due dates and should not
+- Backlog remains "no due date"; recurring tasks require due dates and should not
   land there unless recurrence is disabled and dueAt is cleared.
 
 ## Tests

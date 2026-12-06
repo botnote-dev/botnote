@@ -15,8 +15,8 @@ import { StatusPickerButton } from "../tasks/StatusPickerButton";
 import { useModals } from "../../state/modals";
 
 const COLUMNS: Array<{ status: string; label: string }> = [
-  { status: "open", label: "Todo" },
-  { status: "in_progress", label: "In Progress" },
+  { status: "open", label: "Open" },
+  { status: "in_progress", label: "In progress" },
   { status: "done", label: "Done" },
   { status: "rejected", label: "Cancelled" }
 ];

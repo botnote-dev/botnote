@@ -28,7 +28,7 @@ const DEFAULT_COLLAPSED_GROUPS: Partial<Record<ProjectStatus, boolean>> = {
   archived: true
 };
 
-export function DashboardPage() {
+export function OverviewPage() {
   const { data: projects } = useProjects({ includeArchived: true });
   const { data: recent } = useRecent({ limit: 20 });
   // One workspace-wide query feeds every card's open/overdue counts.
@@ -68,7 +68,7 @@ export function DashboardPage() {
     <div className="h-full overflow-y-auto scrollbar-thin">
       <div className="max-w-5xl mx-auto px-6 py-8 space-y-8">
         <header>
-          <h1 className="text-xl font-semibold text-kumo-default">Workspace</h1>
+          <h1 className="text-xl font-semibold text-kumo-default">Overview</h1>
           <p className="text-sm text-kumo-subtle mt-1">
             Projects, tasks, memory, and worklogs — written by you or by your agents.
           </p>

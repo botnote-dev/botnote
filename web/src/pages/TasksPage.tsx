@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { DayView } from "../components/tasks/DayView";
-import { InboxRail } from "../components/tasks/InboxRail";
+import { BacklogRail } from "../components/tasks/BacklogRail";
 import { MonthView } from "../components/tasks/MonthView";
 import { TasksHeader } from "../components/tasks/TasksHeader";
 import { WeekView } from "../components/tasks/WeekView";
@@ -9,7 +9,7 @@ import type { CalendarView } from "../components/tasks/utils";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { usePersistedState } from "../hooks/usePersistedState";
 
-// Month cells need the width more than the Inbox does, so its rail starts
+// Month cells need the width more than the Backlog does, so its rail starts
 // collapsed there; each view then remembers the last choice.
 const RAIL_COLLAPSED_DEFAULT: Record<CalendarView, boolean> = {
   day: false,
@@ -31,12 +31,12 @@ export function TasksPage() {
 
   // Multi-column calendars don't fit narrow screens; force the day view there.
   const effectiveView: CalendarView = isMobile ? "day" : view;
-  const inboxCollapsed = isMobile
+  const backlogCollapsed = isMobile
     ? mobileRailCollapsed
     : (railCollapsed[effectiveView] ?? RAIL_COLLAPSED_DEFAULT[effectiveView]);
-  const toggleInbox = () => {
+  const toggleBacklog = () => {
     if (isMobile) setMobileRailCollapsed(!mobileRailCollapsed);
-    else setRailCollapsed({ ...railCollapsed, [effectiveView]: !inboxCollapsed });
+    else setRailCollapsed({ ...railCollapsed, [effectiveView]: !backlogCollapsed });
   };
   const openDay = (day: Date) => {
     setAnchor(day);
@@ -61,11 +61,11 @@ export function TasksPage() {
           {effectiveView === "week" && <WeekView anchor={anchor} projectIds={projectIds} sort={sort} onOpenDay={openDay} />}
           {effectiveView === "month" && <MonthView anchor={anchor} projectIds={projectIds} sort={sort} onOpenDay={openDay} />}
         </div>
-        <InboxRail
+        <BacklogRail
           projectIds={projectIds}
           sort={sort}
-          collapsed={inboxCollapsed}
-          onToggle={toggleInbox}
+          collapsed={backlogCollapsed}
+          onToggle={toggleBacklog}
         />
       </div>
     </div>

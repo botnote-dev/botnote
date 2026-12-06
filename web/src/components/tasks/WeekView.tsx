@@ -134,7 +134,7 @@ function DayCell({
   const update = useUpdateEntity();
   const [showClosed, setShowClosed] = useState(false);
 
-  // In progress first, then todo; closed tasks fold into one row so the
+  // In progress first, then open; closed tasks fold into one row so the
   // remaining work stays visible.
   const { open, closed } = partitionByStatus(tasks, KEEP_ORDER);
   const totalCount = tasks.length;

@@ -1172,12 +1172,12 @@ function MetaRow({
                 {dueDate ? (
                   <ClearButton label="Clear due date" onClick={() => setDueDate("")} />
                 ) : (
-                  <MetaHint>inbox</MetaHint>
+                  <MetaHint>No date</MetaHint>
                 )}
               </>
             ) : (
               <span className={dueDate ? "tabular-nums text-kumo-default" : "text-kumo-placeholder"}>
-                {dueDate || "inbox"}
+                {dueDate || "No date"}
               </span>
             )}
           </span>
