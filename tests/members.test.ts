@@ -282,7 +282,8 @@ describe("what a member can see", () => {
     ["POST", "/v1/search", { query: BEN_SECRET }],
     ["POST", "/v1/search", { query: SHARED_WORD }],
     ["POST", "/v1/search", { query: "PRIV-1 BEN-1" }],
-    ["GET", "/v1/tokens"]
+    ["GET", "/v1/tokens"],
+    ["GET", "/v1/setup/status"]
   ];
 
   it("never returns another member's private content from any list or search", async () => {

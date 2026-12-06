@@ -69,6 +69,7 @@ import {
 } from "../service/embedding_settings.js";
 import {
   contentLanguageRule,
+  DEFAULT_WORKSPACE_TIMEZONE,
   getWorkspaceSettings,
   updateWorkspaceSettings
 } from "../service/workspace_settings.js";
@@ -225,6 +226,11 @@ async function workspaceSettingsResponse(scope: Scope, db: ServerContext["db"]) 
   const settings = await getWorkspaceSettings(scope, db);
   return {
     timezone: settings.timezone,
+    // The row is created with the default zone and touched by every save, so
+    // an untouched row still carrying the default was never chosen by anyone.
+    timezoneSet:
+      settings.timezone !== DEFAULT_WORKSPACE_TIMEZONE ||
+      settings.updatedAt.getTime() !== settings.createdAt.getTime(),
     contentLanguage: settings.contentLanguage,
     updatedAt: settings.updatedAt
   };
