@@ -8,7 +8,8 @@ import type pkg from "pg";
 export const LOCK_KEYS = {
   recurrenceMaterializer: 7401,
   trashPurge: 7402,
-  sessionPrune: 7403
+  sessionPrune: 7403,
+  notificationPrune: 7404
 } as const;
 
 export type LockKey = (typeof LOCK_KEYS)[keyof typeof LOCK_KEYS];
