@@ -64,7 +64,7 @@ import {
 import { useEditorTheme } from "../hooks/useEditorTheme";
 import { useDrawer } from "../hooks/useDrawer";
 import { useUndoableDelete } from "../hooks/useUndoableDelete";
-import { displayTitle, isUntitled } from "../lib/entityTitle";
+import { bodyPreview, displayTitle, isUntitled } from "../lib/entityTitle";
 import { actorText } from "../lib/actor";
 import { MOD_KEY } from "../lib/modKey";
 import { detailDate, shortDate } from "../lib/time";
@@ -1690,17 +1690,10 @@ function MemorySection({
               onClick={() => onOpen(n.id)}
             >
               <div className="min-w-0 flex-1">
-                <div
-                  className={cn(
-                    "truncate text-sm",
-                    isUntitled(n) ? "italic text-kumo-subtle" : "text-kumo-default"
-                  )}
-                >
-                  {displayTitle(n)}
-                </div>
-                {!isUntitled(n) && n.body && (
+                <div className="truncate text-sm text-kumo-default">{displayTitle(n)}</div>
+                {bodyPreview(n, 140) && (
                   <div className="mt-0.5 truncate text-xxs text-kumo-subtle">
-                    {n.body.replace(/\n/g, " ").slice(0, 140)}
+                    {bodyPreview(n, 140)}
                   </div>
                 )}
               </div>

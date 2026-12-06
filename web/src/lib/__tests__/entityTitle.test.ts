@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Entity } from "../../api/types";
-import { displayTitle, isUntitled } from "../entityTitle";
+import { bodyPreview, displayTitle, isUntitled } from "../entityTitle";
 
 function makeEntity(
   title: string | null,
@@ -76,5 +76,25 @@ describe("isUntitled", () => {
 
   it("returns false for title with leading/trailing whitespace but real content", () => {
     expect(isUntitled({ title: "  Hello  " })).toBe(false);
+  });
+});
+
+describe("markdown in untitled entities", () => {
+  it("shows the first line without markdown syntax", () => {
+    expect(displayTitle(makeEntity(null, "**问题**：搜索结果里显示原始 markdown"))).toBe(
+      "问题：搜索结果里显示原始 markdown"
+    );
+    expect(displayTitle(makeEntity(null, "# Meeting notes\n\nbody"))).toBe("Meeting notes");
+    expect(displayTitle(makeEntity(null, "```ts\nconst a = 1\n```"))).toBe("const a = 1");
+  });
+
+  it("previews the body without the line used as the title", () => {
+    expect(bodyPreview(makeEntity(null, "# Meeting notes\n\n> one\n- **two**"))).toBe("one two");
+    expect(bodyPreview(makeEntity(null, "only line"))).toBe("");
+  });
+
+  it("previews the whole body of a titled entity", () => {
+    expect(bodyPreview(makeEntity("Title", "first `line`\nsecond"))).toBe("first line second");
+    expect(bodyPreview(makeEntity("Title", "abcdef"), 3)).toBe("abc");
   });
 });
