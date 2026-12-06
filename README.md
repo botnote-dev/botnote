@@ -1,6 +1,6 @@
 # botnote
 
-Notion for bots. A single binary that stores projects, tasks, worklogs, and agent memory — and exposes them to AI agents via MCP and REST.
+Notion for bots. One small daemon on top of Postgres that stores projects, tasks, worklogs, and agent memory — and exposes them to AI agents via MCP and REST.
 
 ## Why
 
@@ -38,12 +38,41 @@ Memory is distilled from worklog. Worklog stays searchable, so "how was this don
 
 ## Quick start
 
-The fastest way to run your own instance is Docker Compose:
+You do not fill botnote in by hand: your coding agent does. Getting started is
+running an instance and saying one sentence to the agent.
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-compose.yml
-docker compose up -d        # web UI, REST and MCP on http://127.0.0.1:4280
-```
+1. Start an instance with Docker Compose (the daemon plus its Postgres):
+
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-compose.yml
+   docker compose up -d        # web UI, REST and MCP on http://127.0.0.1:4280
+   ```
+
+2. Open <http://127.0.0.1:4280>. An empty instance shows the first-run guide.
+
+   <!-- screenshot: first-run guide -->
+   ![The first-run guide: one sentence to copy to your agent](docs/images/first-run.png)
+
+3. Copy the sentence from the guide into Claude Code, Codex or Cursor, in the
+   repository you are working on:
+
+   ```text
+   Read http://127.0.0.1:4280/setup.md and set up botnote
+   ```
+
+   The agent reads the instructions the instance serves at `/setup.md` and runs
+   `npx botnote setup --url http://127.0.0.1:4280`, which registers the MCP
+   server and plugin for the agents on your machine. You can run that command
+   yourself instead. The page shows "Connected" once the agent has reached the
+   instance.
+
+4. Tell the agent what to track: "Use botnote to manage work in this
+   repository". It creates the project and the first task, and the page turns
+   into your task calendar as the first task appears.
+
+Nothing secret goes into the chat. An instance that requires sign-in has the
+setup command ask you to approve in the browser or to paste a token into the
+terminal.
 
 [docs/self-hosting.md](docs/self-hosting.md) covers putting it on your own
 domain so several devices can connect, using an external Postgres, upgrades
