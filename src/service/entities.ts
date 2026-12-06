@@ -520,15 +520,15 @@ export async function update(
   if (fields.parentId !== undefined) {
     // The parent_of edge mirrors parentId. Left behind, the old edge keeps the
     // entity listed under a parent it no longer has, and blocks turning the
-    // relation around later as a cycle. Unlinking drops every parent edge.
-    if (fields.parentId === null) {
-      await db.delete(edges).where(and(eq(edges.toId, row.id), eq(edges.kind, "parent_of")));
-    } else {
-      if (priorParentId && priorParentId !== fields.parentId) {
-        await db
-          .delete(edges)
-          .where(and(eq(edges.fromId, priorParentId), eq(edges.toId, row.id), eq(edges.kind, "parent_of")));
-      }
+    // relation around later as a cycle. Only the mirrored edge goes: a
+    // parent_of edge added with link() from another entity is someone's
+    // deliberate second parent.
+    if (priorParentId && priorParentId !== fields.parentId) {
+      await db
+        .delete(edges)
+        .where(and(eq(edges.fromId, priorParentId), eq(edges.toId, row.id), eq(edges.kind, "parent_of")));
+    }
+    if (fields.parentId !== null) {
       await db
         .insert(edges)
         .values({ fromId: fields.parentId, toId: row.id, kind: "parent_of" })

@@ -1890,6 +1890,20 @@ describe("botnote service", () => {
     expect(loops.rows[0]!.n).toBe(0);
   });
 
+  it("clearing parentId keeps a second parent that was added with link()", async () => {
+    const p = await createProject(S, db, { key: "PKE", name: "Parent edges kept" });
+    const base = { body: "", tags: [], status: "open" as const, actorKind: "agent" as const, metadata: {} };
+    const first = await write(S, db, { kind: "task", projectId: p.id, title: "First parent", ...base });
+    const second = await write(S, db, { kind: "task", projectId: p.id, title: "Second parent", ...base });
+    const note = await write(S, db, { kind: "note", projectId: p.id, title: "Shared", parentId: first.id, ...base });
+    await link(S, db, { fromId: second.id, toId: note.id, kind: "parent_of" });
+
+    await update(S, db, note.id, { parentId: null });
+
+    expect((await listChildren(S, db, first.id)).map((e) => e.id)).not.toContain(note.id);
+    expect((await listChildren(S, db, second.id)).map((e) => e.id)).toContain(note.id);
+  });
+
   it("changing or clearing parentId takes the old parent_of edge with it, so the relation can be turned around", async () => {
     const p = await createProject(S, db, { key: "TRN", name: "Turn" });
     const base = { body: "", tags: [], status: "open", actorKind: "human", metadata: {} } as const;
