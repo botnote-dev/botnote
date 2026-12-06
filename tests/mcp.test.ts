@@ -65,9 +65,45 @@ async function idFrom(result: ToolResult | string): Promise<string | undefined> 
   }
   const ref = text.match(/^(?:created task|remembered|created|feedback filed \(\w+\):) (\S+) ·/)?.[1];
   if (!ref) return undefined;
-  const fetched = await client.callTool({ name: "get_entity", arguments: { id: ref } });
-  if (fetched.isError) return undefined;
-  return (JSON.parse(textOf(fetched).split("\n\n## ")[0]!) as { id: string }).id;
+  return (await restEntity(ref))?.id;
+}
+
+interface RestEntity {
+  id: string;
+  title: string | null;
+  body: string;
+  status: string;
+  sequenceId: number | null;
+  dueAt: string | null;
+}
+
+/** The stored entity behind a reference a tool printed, read over REST. */
+async function restEntity(ref: string): Promise<RestEntity | undefined> {
+  const keySeq = /^([A-Z][A-Z0-9_]*)-(\d+)$/.exec(ref);
+  const path = keySeq
+    ? `/v1/projects/by-key/${keySeq[1]}/entities/by-seq/${keySeq[2]}`
+    : `/v1/entities/${ref.replace(/^[a-z_]+\//, "")}`;
+  const res = await fetch(`${baseUrl}${path}`);
+  return res.ok ? ((await res.json()) as RestEntity) : undefined;
+}
+
+async function getEntityText(id: string): Promise<string> {
+  const result = await client.callTool({ name: "get_entity", arguments: { id } });
+  expect(result.isError, textOf(result)).toBeFalsy();
+  return textOf(result);
+}
+
+/** The schedule line get_entity prints for a repeating task. */
+function recurrenceIn(text: string) {
+  const m = /^repeats: (\S+) \((\w+), [^)]*\), (active|stopped), next: (\S+?)(?:, current: (\S+))?$/m.exec(text);
+  if (!m) return undefined;
+  return {
+    rrule: m[1]!,
+    anchor: m[2]!,
+    active: m[3] === "active",
+    nextOccurrenceAt: m[4] === "-" ? null : m[4]!,
+    currentOccurrence: m[5] ?? null
+  };
 }
 
 /**
@@ -209,7 +245,7 @@ describe("botnote MCP", () => {
       arguments: { id: shortId }
     });
     const getByPrefixText = (getByPrefixResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(getByPrefixText).toContain(noteId!);
+    expect(getByPrefixText).toBe(getText);
 
     const updateByPrefixResp = await client.callTool({
       name: "update_entity",
@@ -543,17 +579,7 @@ describe("botnote MCP", () => {
     dueAt.setUTCHours(12, 0, 0, 0);
     return dueAt;
   };
-  const describeTask = async (id: string) =>
-    JSON.parse(textOf(await client.callTool({ name: "get_entity", arguments: { id } })).split("\n\n## ")[0]!) as {
-      ref: string;
-      recurrence?: {
-        rrule: string;
-        anchor: string;
-        active: boolean;
-        nextOccurrenceAt: string | null;
-        currentOccurrence: string | null;
-      };
-    };
+  const describeTask = async (id: string) => ({ recurrence: recurrenceIn(await getEntityText(id)) });
 
   it("create_task makes a task repeat and get_entity shows the series", async () => {
     await client.callTool({ name: "create_project", arguments: { key: "RMC", name: "Recurrence MCP" } });
@@ -579,10 +605,8 @@ describe("botnote MCP", () => {
     await client.callTool({ name: "update_entity", arguments: { id: "RMC-1", status: "done" } });
     const afterDone = await describeTask("RMC-1");
     expect(afterDone.recurrence!.currentOccurrence).toBe("RMC-2");
-    const next = JSON.parse(
-      textOf(await client.callTool({ name: "get_entity", arguments: { id: "RMC-2" } })).split("\n\n## ")[0]!
-    ) as { dueAt: string };
-    expect(next.dueAt).toBe(new Date(dueAt.getTime() + 24 * 60 * 60 * 1000).toISOString());
+    const nextDue = /^RMC-2 · .*\(open, due (\S+)\)$/m.exec(await getEntityText("RMC-2"))?.[1];
+    expect(new Date(nextDue!).getTime()).toBe(dueAt.getTime() + 24 * 60 * 60 * 1000);
 
     const plain = await client.callTool({
       name: "create_task",
@@ -805,11 +829,78 @@ describe("botnote MCP", () => {
     const overview = await client.readResource({ uri: "botnote://workspace" });
     expect((overview.contents as Array<{ text: string }>)[0]?.text).not.toMatch(/\(id: /);
 
-    const fetched = JSON.parse(
-      textOf(await client.callTool({ name: "get_entity", arguments: { id: "NOID-2" } })).split("\n\n## ")[0]!
-    ) as { id: string; ref: string; projectKey: string; parentRef: string };
-    expect(fetched).toMatchObject({ ref: "NOID-2", projectKey: "NOID", parentRef: "NOID-1" });
-    expect(fetched.id).toMatch(uuid);
+    const fetched = await getEntityText("NOID-2");
+    expect(fetched).toMatch(/^NOID-2 · /);
+    expect(fetched).toContain("\nparent: NOID-1\n");
+    expect(fetched).not.toMatch(uuid);
+    const noteRef = textOf(note).match(/remembered (\S+) ·/)![1]!;
+    expect(await getEntityText(noteRef)).not.toMatch(uuid);
+  });
+
+  it("get_entity prints compact text: a summary line, the fields that say something, the whole body", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "CMP", name: "Compact output" } });
+    const body = `${"A long paragraph of task context. ".repeat(60)}\n\n## Children\nnot a section, body text`;
+    await client.callTool({
+      name: "create_task",
+      arguments: {
+        projectId: "CMP",
+        title: "Parent task",
+        body,
+        priority: "high",
+        tags: ["alpha", "beta"],
+        dueAt: "2031-03-04T09:30:00.000Z"
+      }
+    });
+    await client.callTool({ name: "create_task", arguments: { projectId: "CMP", title: "Child one", parentId: "CMP-1" } });
+    await client.callTool({
+      name: "update_entity",
+      arguments: { id: "CMP-2", status: "rejected" }
+    });
+
+    const parent = await getEntityText("CMP-1");
+    const [head, ...rest] = parent.split("\n\n");
+    expect(head!.split("\n")).toEqual([
+      "CMP-1 · Parent task [alpha, beta] (open, high, due 2031-03-04T09:30Z)",
+      expect.stringMatching(/^by \S.* · created \d{4}-\d{2}-\d{2}$/)
+    ]);
+    expect(rest.join("\n\n")).toBe(`${body}\n\n## Children (1/1 tasks closed)\n- CMP-2 · Child one (rejected)`);
+    expect(parent).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    for (const field of ["workspaceId", "idempotencyKey", "accessCount", "metadata", "actorTokenId", "{"]) {
+      expect(parent).not.toContain(field);
+    }
+
+    const child = await getEntityText("CMP-2");
+    expect(child).toMatch(/^CMP-2 · Child one \(rejected\)\nparent: CMP-1\nby /);
+    expect(child).not.toContain("\n\n");
+
+    await client.callTool({ name: "update_entity", arguments: { id: "CMP-1", status: "done" } });
+    expect(await getEntityText("CMP-1")).toMatch(
+      /^CMP-1 · Parent task \[alpha, beta\] \(done, high, done \S+Z\)\ndue: 2031-03-04T09:30Z\nby /
+    );
+
+    const remembered = await client.callTool({
+      name: "remember",
+      arguments: { body: "Workspace memory shown compactly", pinned: true, tags: ["conv"] }
+    });
+    const noteRef = textOf(remembered).match(/remembered (note\/[0-9a-f]{8})/)![1]!;
+    const note = await getEntityText(noteRef);
+    expect(note.split("\n")).toEqual([
+      `${noteRef} · Workspace memory shown compactly [conv] (note)`,
+      "pinned",
+      expect.stringMatching(/^by .* · created \d{4}-\d{2}-\d{2}$/),
+      "",
+      "Workspace memory shown compactly"
+    ]);
+
+    const inProject = await client.callTool({
+      name: "submit_feedback",
+      arguments: { category: "idea", title: "Compact feedback", tool: "get_entity" }
+    });
+    const feedbackRef = textOf(inProject).match(/feedback filed \(idea\): (\S+) ·/)![1]!;
+    expect(await getEntityText(feedbackRef)).toMatch(/\nmetadata: \{.*"category":"idea".*\}\n/);
+
+    await client.callTool({ name: "delete_entities", arguments: { ids: ["CMP-2"] } });
+    expect(await getEntityText("CMP-2")).toMatch(/\nin trash since \d{4}-\d{2}-\d{2}\n/);
   });
 
   it("reads workspace_overview resource", async () => {
@@ -864,12 +955,12 @@ describe("botnote MCP", () => {
     const noteId = await idFrom(noteText);
     assertNoInternalFields(noteText, "remember");
 
-    // get_entity — JSON format (main risk)
+    // get_entity — text format
     const getResp = await client.callTool({ name: "get_entity", arguments: { id: taskId! } });
     const getEntityText = (getResp.content as Array<{ text: string }>)[0]?.text ?? "";
     assertNoInternalFields(getEntityText, "get_entity");
 
-    // get_entity_by_key — JSON format
+    // get_entity_by_key — text format
     const getByKeyResp = await client.callTool({
       name: "get_entity_by_key",
       arguments: { projectKey: "STRIP", sequenceId: 1 }
@@ -909,7 +1000,7 @@ describe("botnote MCP", () => {
     const searchText = (searchResp.content as Array<{ text: string }>)[0]?.text ?? "";
     assertNoInternalFields(searchText, "search");
 
-    // a repeating task — text from update_entity, JSON from get_entity
+    // a repeating task — text from update_entity and get_entity
     const configResp = await client.callTool({
       name: "update_entity",
       arguments: { id: taskId!, recurrence: { rrule: "FREQ=DAILY", timezone: "UTC" } }
@@ -920,7 +1011,7 @@ describe("botnote MCP", () => {
 
     const recurrenceResp = await client.callTool({ name: "get_entity", arguments: { id: taskId! } });
     const recurrenceText = (recurrenceResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(recurrenceText).toContain('"recurrence"');
+    expect(recurrenceText).toMatch(/^repeats: /m);
     assertNoInternalFields(recurrenceText, "get_entity (repeating task)");
 
     // opening_brief — markdown format
@@ -1180,24 +1271,11 @@ describe("botnote MCP", () => {
     expect(t2Id).toMatch(/^[0-9a-f-]{36}$/);
 
     // Resolve the sequence IDs assigned to the two tasks
-    const seq1Resp = await client.callTool({
-      name: "get_entity",
-      arguments: { id: t1Id! }
-    });
-    const seq1Json = JSON.parse(
-      (seq1Resp.content as Array<{ text: string }>)[0]?.text ?? "{}"
-    ) as { sequenceId: number };
-    const seq1 = seq1Json.sequenceId;
+    const seq1 = (await restEntity(t1Id!))!.sequenceId!;
     expect(seq1).toBeGreaterThan(0);
+    expect(await getEntityText(t1Id!)).toMatch(new RegExp(`^KSEQ-${seq1} · Key-seq task alpha`));
 
-    const seq2Resp = await client.callTool({
-      name: "get_entity",
-      arguments: { id: t2Id! }
-    });
-    const seq2Json = JSON.parse(
-      (seq2Resp.content as Array<{ text: string }>)[0]?.text ?? "{}"
-    ) as { sequenceId: number };
-    const seq2 = seq2Json.sequenceId;
+    const seq2 = (await restEntity(t2Id!))!.sequenceId!;
 
     // update_entity using KEY-SEQ ref
     const keySeq1 = `KSEQ-${seq1}`;
@@ -1321,14 +1399,8 @@ describe("botnote MCP", () => {
       arguments: { id: taskId!, bodyAppend: "appended text" }
     });
 
-    const afterAppend = await client.callTool({
-      name: "get_entity",
-      arguments: { id: taskId! }
-    });
-    const afterJson = JSON.parse(
-      (afterAppend.content as Array<{ text: string }>)[0]?.text ?? "{}"
-    ) as { body: string };
-    expect(afterJson.body).toBe("initial content\n\nappended text");
+    expect((await restEntity(taskId!))!.body).toBe("initial content\n\nappended text");
+    expect(await getEntityText(taskId!)).toMatch(/\n\ninitial content\n\nappended text$/);
 
     // Append to empty body — should NOT prepend blank line
     const emptyTaskResp = await client.callTool({
@@ -1340,14 +1412,7 @@ describe("botnote MCP", () => {
       name: "update_entity",
       arguments: { id: emptyTaskId!, bodyAppend: "first append" }
     });
-    const emptyAfter = await client.callTool({
-      name: "get_entity",
-      arguments: { id: emptyTaskId! }
-    });
-    const emptyJson = JSON.parse(
-      (emptyAfter.content as Array<{ text: string }>)[0]?.text ?? "{}"
-    ) as { body: string };
-    expect(emptyJson.body).toBe("first append");
+    expect((await restEntity(emptyTaskId!))!.body).toBe("first append");
   });
 
   it("summarizeEntity includes status and due date for tasks", async () => {
@@ -1505,13 +1570,9 @@ describe("botnote MCP", () => {
     expect(batchText).toMatch(/✗ 00000000-0000-0000-0000-000000000000:/);
 
     // Verify the good ones were actually updated
-    const check1 = await client.callTool({ name: "get_entity", arguments: { id: t1Id! } });
-    const json1 = JSON.parse((check1.content as Array<{ text: string }>)[0]?.text ?? "{}") as { status: string };
-    expect(json1.status).toBe("done");
-
-    const check2 = await client.callTool({ name: "get_entity", arguments: { id: t2Id! } });
-    const json2 = JSON.parse((check2.content as Array<{ text: string }>)[0]?.text ?? "{}") as { title: string };
-    expect(json2.title).toBe("Batch task 2 (updated)");
+    expect((await restEntity(t1Id!))!.status).toBe("done");
+    expect(await getEntityText(t1Id!)).toMatch(/^\S+ · Batch task 1 \(done, /);
+    expect((await restEntity(t2Id!))!.title).toBe("Batch task 2 (updated)");
   });
 
   it("get_entity_by_key accepts a whole KEY-SEQ identifier, and worklog tools accept id aliases", async () => {
@@ -1526,11 +1587,10 @@ describe("botnote MCP", () => {
       arguments: { projectId, title: "Tolerate every identifier spelling", actorKind: "agent" }
     });
     const taskId = await idFrom(taskResp);
-    const seqJson = JSON.parse(
-      ((await client.callTool({ name: "get_entity", arguments: { id: taskId! } }))
-        .content as Array<{ text: string }>)[0]?.text ?? "{}"
-    ) as { sequenceId: number };
+    const seqJson = { sequenceId: (await restEntity(taskId!))!.sequenceId! };
     const key = `ALIAS-${seqJson.sequenceId}`;
+    const expected = await getEntityText(taskId!);
+    expect(expected).toMatch(new RegExp(`^${key} · Tolerate every identifier spelling`));
 
     // All three spellings of the identifier reach the same entity.
     for (const args of [
@@ -1541,10 +1601,7 @@ describe("botnote MCP", () => {
       { projectKey: key }
     ]) {
       const resp = await client.callTool({ name: "get_entity_by_key", arguments: args });
-      const json = JSON.parse((resp.content as Array<{ text: string }>)[0]?.text ?? "{}") as {
-        id: string;
-      };
-      expect(json.id, `get_entity_by_key ${JSON.stringify(args)}`).toBe(taskId);
+      expect(textOf(resp), `get_entity_by_key ${JSON.stringify(args)}`).toBe(expected);
     }
 
     // Worklog tools take id, entityId, or parentId.

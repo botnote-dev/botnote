@@ -595,7 +595,7 @@ botnote exposes the following tools + resources at `/mcp`.
 | `get_project` | `readOnly` | Fetch a project by key, including its description |
 | `create_project` | — | Create a project |
 | `update_project` | `destructive idempotent` | Update project status, name, description, color, or icon |
-| `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID. A repeating task comes with its schedule |
+| `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID. Returns compact text: a summary line, the fields that are set (parent, due, pinned, schedule of a repeating task, author), the whole body, then the children |
 | `get_entity_by_key` | `readOnly` | Fetch one task or note by human-readable identifier, e.g. `DEMO-12` |
 | `create_task` | `idempotent` | Create a structured task; `recurrence` makes it repeat |
 | `skip_occurrence` | `destructive` | Skip the current recurring occurrence and advance the series |

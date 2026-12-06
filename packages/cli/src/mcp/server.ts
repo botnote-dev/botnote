@@ -19,17 +19,6 @@ export interface McpServerContext {
   version?: string;
 }
 
-// The opening brief shows the auto-captured session snapshot as one short
-// line. Printed in full with a task it costs up to 6000 characters of a
-// session's last reply, which often has nothing to do with the task.
-function withoutSessionSnapshot<T extends { metadata?: unknown }>(entity: T): T {
-  const metadata = entity.metadata;
-  if (!metadata || typeof metadata !== "object" || !("sessionSnapshot" in metadata)) return entity;
-  const rest: Record<string, unknown> = { ...metadata };
-  delete rest.sessionSnapshot;
-  return { ...entity, metadata: rest };
-}
-
 // Inline kind constants so the MCP package can be packaged without pulling
 // drizzle / the db schema module at runtime.
 const ENTITY_KINDS = [
@@ -142,7 +131,14 @@ function entityRefLabel(e: EntityDTO, projectKey: string | null): string {
   return `${e.kind}/${e.id.slice(0, 8)}`;
 }
 
-function summarizeEntity(e: EntityDTO, projectKey: string | null): string {
+/** Drops the seconds and milliseconds a stored timestamp rarely carries. */
+function shortStamp(iso: string): string {
+  return iso.replace(/(:00)?\.\d{3}Z$/, "Z");
+}
+
+/** `exactTimes` prints timestamps instead of dates, for the one-entity view. */
+function summarizeEntity(e: EntityDTO, projectKey: string | null, exactTimes = false): string {
+  const when = (iso: string) => (exactTimes ? shortStamp(iso) : iso.slice(0, 10));
   const tagPart = e.tags.length ? ` [${e.tags.join(", ")}]` : "";
   const base = `${entityRefLabel(e, projectKey)} · ${displayTitle(e)}${tagPart}`;
   if (e.kind === "objective" || e.kind === "key_result" || e.kind === "okr_review") {
@@ -153,9 +149,9 @@ function summarizeEntity(e: EntityDTO, projectKey: string | null): string {
   const parts: string[] = [e.status];
   if (e.priority && e.priority !== "none") parts.push(e.priority);
   if (e.status === "done" && e.completedAt) {
-    parts.push(`done ${e.completedAt.slice(0, 10)}`);
+    parts.push(`done ${when(e.completedAt)}`);
   } else if (e.dueAt) {
-    parts.push(`due ${e.dueAt.slice(0, 10)}`);
+    parts.push(`due ${when(e.dueAt)}`);
   }
   if (e.blockedBy?.length) {
     parts.push(`BLOCKED by ${e.blockedBy.map((b) => b.ref).join(", ")}`);
@@ -392,35 +388,52 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     );
   }
 
-  /** Entity JSON for the get tools: the stored fields plus the references an
-   *  agent should quote, so it never has to fall back on the UUIDs. */
-  async function describeEntity(e: EntityDTO): Promise<Record<string, unknown>> {
+  /**
+   * Text view of one entity for the get tools: a summary line, the fields that
+   * carry information, then the whole body. Everything is quoted by reference,
+   * so an agent never needs a UUID, and the storage-only fields stay out.
+   */
+  async function describeEntity(e: EntityDTO): Promise<string> {
     const keys = await projectKeysFor([e]);
-    const parentRef = e.parentId ? ((await refLabelsFor([e.parentId])).get(e.parentId) ?? null) : null;
     const projectKey = e.projectId ? (keys.get(e.projectId) ?? null) : null;
-    const described: Record<string, unknown> = {
-      ref: entityRefLabel(e, projectKey),
-      projectKey,
-      parentRef,
-      ...withoutSessionSnapshot(serializeEntity(e))
-    };
-    const marker = (e.metadata as Record<string, unknown> | null)?.recurrence;
-    const details = e.kind === "task" && marker ? await recurrenceOf(e.id) : null;
-    if (details) {
-      const { rule } = details;
-      described.recurrence = {
-        rrule: rule.rrule,
-        anchor: rule.anchor,
-        timezone: rule.timezone,
-        allDay: rule.allDay,
-        active: rule.enabled,
-        nextOccurrenceAt: rule.nextOccurrenceAt,
-        currentOccurrence: rule.currentOccurrenceId
-          ? ((await refLabelsFor([rule.currentOccurrenceId])).get(rule.currentOccurrenceId) ?? null)
-          : null
-      };
+    const lines = [summarizeEntity(e, projectKey, true)];
+    if (e.parentId) {
+      lines.push(`parent: ${(await refLabelsFor([e.parentId])).get(e.parentId) ?? e.parentId.slice(0, 8)}`);
     }
-    return described;
+    if (projectKey && e.sequenceId == null) lines.push(`project: ${projectKey}`);
+    const done = e.kind === "task" && e.status === "done" && e.completedAt;
+    if (e.dueAt && (e.kind !== "task" || done)) lines.push(`due: ${shortStamp(e.dueAt)}`);
+    if (e.completedAt && !done) lines.push(`completed: ${shortStamp(e.completedAt)}`);
+    if (e.pinned) lines.push("pinned");
+    if (e.deletedAt) lines.push(`in trash since ${e.deletedAt.slice(0, 10)}`);
+
+    const metadata: Record<string, unknown> = { ...e.metadata };
+    // The opening brief already shows the auto-captured session snapshot as
+    // one line. In full it is up to 6000 characters of a session's last
+    // reply, which often has nothing to do with the task.
+    delete metadata.sessionSnapshot;
+    const details = e.kind === "task" && metadata.recurrence ? await recurrenceOf(e.id) : null;
+    if (details) {
+      delete metadata.recurrence;
+      const { rule } = details;
+      const current = rule.currentOccurrenceId
+        ? ((await refLabelsFor([rule.currentOccurrenceId])).get(rule.currentOccurrenceId) ?? null)
+        : null;
+      const schedule = [rule.anchor, rule.timezone, ...(rule.allDay ? ["all day"] : [])].join(", ");
+      lines.push(
+        `repeats: ${rule.rrule} (${schedule}), ${rule.enabled ? "active" : "stopped"}` +
+          `, next: ${rule.nextOccurrenceAt ? shortStamp(rule.nextOccurrenceAt) : "-"}` +
+          (current ? `, current: ${current}` : "")
+      );
+    }
+    if (Object.keys(metadata).length) lines.push(`metadata: ${JSON.stringify(metadata)}`);
+
+    const created = e.createdAt.slice(0, 10);
+    const updated = e.updatedAt.slice(0, 10);
+    lines.push(
+      `by ${e.actor?.label ?? e.actorKind} · created ${created}` + (updated === created ? "" : ` · updated ${updated}`)
+    );
+    return e.body.trim() ? `${lines.join("\n")}\n\n${e.body}` : lines.join("\n");
   }
 
   async function recurrenceOf(taskId: string): Promise<RecurrenceDetailsDTO | null> {
@@ -789,7 +802,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       try {
         const resolvedId = await resolveEntityRef(c, id);
         const entity = await c.getEntity(resolvedId);
-        const text = JSON.stringify(await describeEntity(entity), null, 2) + (await childrenSection(entity.id));
+        const text = (await describeEntity(entity)) + (await childrenSection(entity.id));
         return { content: [{ type: "text", text }] };
       } catch {
         return { isError: true, content: [{ type: "text", text: `entity ${id} not found` }] };
@@ -866,7 +879,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       }
       try {
         const entity = await c.getEntityByKey(parsed.projectKey, parsed.sequenceId);
-        const text = JSON.stringify(await describeEntity(entity), null, 2) + (await childrenSection(entity.id));
+        const text = (await describeEntity(entity)) + (await childrenSection(entity.id));
         return { content: [{ type: "text", text }] };
       } catch {
         return {
