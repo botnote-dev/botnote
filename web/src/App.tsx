@@ -4,6 +4,7 @@ import { AppLink } from "./components/AppLink";
 import { AppShell } from "./components/AppShell";
 import { ModalRoot } from "./components/ModalRoot";
 import { BacklogPage } from "./pages/BacklogPage";
+import { DevicePage } from "./pages/DevicePage";
 import { EntityDetailPage } from "./pages/EntityDetailPage";
 import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
@@ -28,6 +29,7 @@ export default function App() {
                 while unauthenticated. */}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/invite/:token" element={<InvitePage />} />
+            <Route path="/device" element={<DevicePage />} />
             <Route element={<AppShell />}>
               <Route path="/" element={<TasksPage />} />
               <Route path="/today" element={<TodayPage />} />

@@ -452,6 +452,34 @@ Prefer the plugin installs below: they bundle MCP wiring
 and skills in one step. The skills CLI at the end of this section is a
 skills-only fallback for agents without a plugin system.
 
+### One command: `botnote setup`
+
+```bash
+npx botnote setup                                  # daemon on this machine
+npx botnote setup --url https://botnote.example.com
+```
+
+`setup` finds Claude Code, Codex and Cursor on the machine, shows what it will
+do, and after a confirmation (`--yes` skips it, so an agent can run it) wires
+each one through the client's own commands: the plugin for Claude Code (MCP,
+skills, hooks), the skills plugin plus an MCP entry for Codex, and an MCP entry
+in `~/.cursor/mcp.json` for Cursor. A remote daemon needs an API token: `setup`
+uses the one saved by `botnote login`; without one it prints a link and a short
+code, you approve the machine in a browser where you are signed in and give
+the new token a name, and `setup` receives that token. Where that is
+not possible, pipe a token in with `--token-stdin`. Files it has to edit are
+merged and the previous version is kept as `<file>.bak`. Running it again
+changes nothing; a plugin that is already installed is updated or left alone,
+never installed twice.
+
+```bash
+botnote setup --check            # installed / not installed / outdated per agent
+botnote setup --agent codex      # only this agent (repeatable)
+botnote setup --remove           # undo what setup wrote, nothing else
+```
+
+The sections below are the same steps done by hand.
+
 ### Claude Code
 
 ```text

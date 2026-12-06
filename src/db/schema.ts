@@ -425,6 +425,39 @@ export const sessions = pgTable(
   })
 );
 
+export const DEVICE_AUTHORIZATION_STATUSES = ["pending", "approved", "denied", "delivered"] as const;
+export type DeviceAuthorizationStatus = (typeof DEVICE_AUTHORIZATION_STATUSES)[number];
+
+// A CLI asking for an API token that a signed-in person approves in the
+// browser. Only hashes of the two codes are stored, and never the token.
+// clientName, hostname and requesterIp describe the request to the approver;
+// the token gets the name the approver types, nothing derived from them.
+export const deviceAuthorizations = pgTable(
+  "device_authorizations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deviceCodeHash: text("device_code_hash").notNull(),
+    userCodeHash: text("user_code_hash").notNull(),
+    clientName: text("client_name").notNull(),
+    hostname: text("hostname").notNull(),
+    requesterIp: text("requester_ip").notNull(),
+    status: text("status").$type<DeviceAuthorizationStatus>().notNull().default("pending"),
+    workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    tokenId: uuid("token_id").references(() => tokens.id, { onDelete: "set null" }),
+    tokenName: text("token_name"),
+    intervalSeconds: integer("interval_seconds").notNull(),
+    lastPolledAt: timestamp("last_polled_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => ({
+    deviceCodeIdx: uniqueIndex("device_authorizations_device_code_idx").on(t.deviceCodeHash),
+    userCodeIdx: uniqueIndex("device_authorizations_user_code_idx").on(t.userCodeHash),
+    expiresIdx: index("device_authorizations_expires_at_idx").on(t.expiresAt)
+  })
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type Entity = typeof entities.$inferSelect;
@@ -436,6 +469,7 @@ export type EntityRevision = typeof entityRevisions.$inferSelect;
 export type EmbeddingSettings = typeof embeddingSettings.$inferSelect;
 export type WorkspaceSettings = typeof workspaceSettings.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
+export type DeviceAuthorization = typeof deviceAuthorizations.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type WorkspaceMember = typeof workspaceMembers.$inferSelect;
 export type WorkspaceInvite = typeof workspaceInvites.$inferSelect;

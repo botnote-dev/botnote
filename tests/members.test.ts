@@ -292,7 +292,10 @@ describe("what a member can see", () => {
   ];
 
   it("never returns another member's private content from any list or search", async () => {
-    for (const [method, url, body] of READS) {
+    const pending = await ok(
+      call("POST", "/v1/auth/device", {}, { clientName: "botnote CLI", hostname: "somewhere" })
+    );
+    for (const [method, url, body] of [...READS, ["GET", `/v1/auth/device/${pending.userCode}`] as const]) {
       const label = `${method} ${url} ${JSON.stringify(body ?? "")}`;
       const asBen = await call(method as "GET", url, ben, body);
       expect(asBen.statusCode, `${label}: ${asBen.body}`).toBe(200);

@@ -25,6 +25,7 @@ import {
   statusWord,
   type Row
 } from "./format.js";
+import { runSetup } from "./setup/index.js";
 import { VERSION } from "./version.js";
 
 interface BotnoteConfig {
@@ -182,6 +183,11 @@ Usage:
   botnote login                            Save a token to ~/.config/botnote/config.json
   botnote logout                           Wipe the saved token
   botnote whoami                           Show the server, token, and member in use
+  botnote setup [--url URL] [--agent claude-code|codex|cursor]... [--yes]
+                                           Connect the coding agents on this machine to botnote
+                                           (MCP, skills, hooks); --check reports, --remove undoes
+                                           A remote daemon is approved in the browser, or takes
+                                           a token on stdin with --token-stdin
 
   botnote serve                            Run the daemon (botnote-server on PATH, else npx botnote-server)
 
@@ -1161,6 +1167,9 @@ async function main(): Promise<void> {
       return cmdLogout();
     case "whoami":
       return cmdWhoami();
+    case "setup":
+      process.exitCode = await runSetup(rest);
+      return;
     case "serve":
       return cmdServe();
     case "projects":
