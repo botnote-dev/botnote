@@ -35,6 +35,7 @@ import {
   TerminalWindowIcon,
   TrashIcon,
   UserIcon,
+  UserPlusIcon,
   UsersIcon,
   WarningCircleIcon,
   WarningIcon,
@@ -51,10 +52,11 @@ import {
   type FormEvent,
   type ReactNode
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MemberAvatar } from "../components/tasks/Assignee";
 import { squareAvatar } from "../lib/avatarImage";
 import { Link as RouterLink, Navigate, useNavigate, useParams } from "react-router-dom";
+import { browserTimezone } from "../components/onboarding/useFirstRun";
 import { DEFAULT_LOCAL_URL, localDaemonUrl } from "../lib/instanceUrl";
 import { usePageTitle } from "../lib/pageTitle";
 import { api, type AccountUser, type Invite, type Member } from "../api/client";
@@ -273,6 +275,11 @@ function useCopied(): [boolean, (text: string) => void] {
 function AccountSection() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const { data: auth } = useQuery({ queryKey: ["auth-status"], queryFn: api.authStatus });
+  const { data: who } = useQuery({ queryKey: ["whoami"], queryFn: api.whoami });
+  const noAccounts = auth?.setupRequired === true;
+  // Logging out ends a browser session; a request that got in without one has nothing to end.
+  const hasSession = who ? who.via === "cookie" : !noAccounts;
 
   async function onLogout() {
     if (busy) return;
@@ -290,30 +297,78 @@ function AccountSection() {
     <>
       <SectionHeader
         title="Account"
-        blurb="You sign in to the web UI with your email and password. Agents (CLI / MCP) authenticate with bearer tokens, generated under API tokens."
+        blurb={
+          !auth
+            ? undefined
+            : noAccounts
+              ? `This instance has no accounts yet. ${NO_ACCOUNT_ACCESS[who?.via ?? "auth_disabled"]}`
+              : "You sign in to the web UI with your email and password. Agents (CLI / MCP) authenticate with bearer tokens, generated under API tokens."
+        }
       />
+      {noAccounts && (
+        <div className={cn(CARD, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
+          <div className="min-w-0 flex-1 basis-64">
+            <div className="text-sm font-semibold text-kumo-default">Create the owner account</div>
+            <p className="mt-0.5 text-xs leading-relaxed text-kumo-subtle">
+              The owner signs in with an email and password and can invite other people. From then
+              on other devices have to sign in or present an API token.
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<UserPlusIcon size={13} />}
+            onClick={() => navigate("/login")}
+            className="shrink-0"
+          >
+            Create the owner account
+          </Button>
+        </div>
+      )}
       <PasswordCard />
       <WorkspaceTimezoneCard />
       <ContentLanguageCard />
-      <div className={cn(CARD, "flex items-center justify-between gap-3 px-4 py-3")}>
-        <div className="text-xs text-kumo-subtle">
-          Sign out of this browser. Other devices and any active bearer tokens
-          are unaffected.
+      <div className={cn(CARD, "flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3")}>
+        <div className="min-w-0 flex-1 basis-56 text-xs text-kumo-subtle">
+          Connecting a coding agent takes one sentence. The guide shows it and tells you when the
+          agent has arrived.
         </div>
-        <Button
-          variant="secondary-destructive"
-          size="sm"
-          icon={<SignOutIcon size={13} />}
-          disabled={busy}
-          onClick={onLogout}
-          className="shrink-0"
+        <RouterLink
+          to="/setup"
+          className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-kumo-link hover:underline"
         >
-          Log out
-        </Button>
+          Connect an agent
+          <CaretRightIcon size={11} weight="bold" />
+        </RouterLink>
       </div>
+      {hasSession && (
+        <div className={cn(CARD, "flex items-center justify-between gap-3 px-4 py-3")}>
+          <div className="text-xs text-kumo-subtle">
+            Sign out of this browser. Other devices and any active bearer tokens
+            are unaffected.
+          </div>
+          <Button
+            variant="secondary-destructive"
+            size="sm"
+            icon={<SignOutIcon size={13} />}
+            disabled={busy}
+            onClick={onLogout}
+            className="shrink-0"
+          >
+            Log out
+          </Button>
+        </div>
+      )}
     </>
   );
 }
+
+const NO_ACCOUNT_ACCESS: Record<"cookie" | "bearer" | "trusted_origin" | "auth_disabled", string> = {
+  cookie: "You got in with the instance password.",
+  bearer: "You got in with an API token.",
+  trusted_origin: "Requests from this machine are trusted without signing in.",
+  auth_disabled: "Anyone who can reach this address can read and change everything in it."
+};
 
 function inviteUrl(token: string): string {
   return `${window.location.origin}/invite/${token}`;
@@ -761,9 +816,14 @@ function WorkspaceTimezoneCard() {
     }
   }, []);
 
+  // Nobody chose the default the instance runs on, so the field offers the
+  // browser's zone instead; it only takes effect when saved.
+  const suggested = data?.timezoneSet === false ? browserTimezone() : null;
+  const suggestion = suggested && suggested !== data?.timezone ? suggested : null;
+
   useEffect(() => {
-    if (data) setTimezone(data.timezone);
-  }, [data]);
+    if (data) setTimezone(suggestion ?? data.timezone);
+  }, [data, suggestion]);
 
   function onPick(value: string) {
     setTimezone(value);
@@ -829,6 +889,12 @@ function WorkspaceTimezoneCard() {
           {update.isPending ? "Saving..." : "Save"}
         </Button>
       </form>
+      {suggestion && (
+        <Notice tone="neutral">
+          Nobody has chosen a timezone yet, so this instance uses {data?.timezone}. Your browser is
+          in {suggestion}; save to use it.
+        </Notice>
+      )}
       {message && <Notice tone="success">{message}</Notice>}
       {update.error && <Notice tone="error">{errorText(update.error)}</Notice>}
     </div>
