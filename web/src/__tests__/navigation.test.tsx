@@ -184,7 +184,8 @@ describe("keyboard shortcuts", () => {
     });
     renderApp("/backlog");
     await userEvent.click(screen.getByRole("button", { name: "New" }));
-    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Project" }), "p-1");
+    await userEvent.click(await screen.findByRole("combobox", { name: "Project" }));
+    await userEvent.click(await screen.findByRole("option", { name: /botnote/ }));
     await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "From the keyboard");
     await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "details{Meta>}{Enter}{/Meta}");
     await waitFor(() => expect(created).toHaveLength(1));

@@ -1,4 +1,3 @@
-import { format } from "date-fns";
 import { Input } from "@cloudflare/kumo/components/input";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -8,6 +7,7 @@ import type { EntityKind } from "../api/types";
 import { ENTITY_KINDS } from "../api/types";
 import { KIND_LABEL } from "../lib/kindLabel";
 import { KindBadge } from "../components/KindBadge";
+import { Timestamp } from "../components/Timestamp";
 import { projectLookup } from "../components/tasks/utils";
 import { useDrawer } from "../hooks/useDrawer";
 import { displayTitle, isUntitled } from "../lib/entityTitle";
@@ -176,7 +176,7 @@ export function SearchPage() {
                     <Snippet body={h.entity.body} query={q} />
                     <div className="text-xxs text-kumo-placeholder mt-1 flex items-center gap-2">
                       {project && <span>{project.name}</span>}
-                      <span>{format(new Date(h.entity.updatedAt), "MMM d, yyyy")}</span>
+                      <Timestamp value={h.entity.updatedAt} />
                     </div>
                   </div>
                 </button>

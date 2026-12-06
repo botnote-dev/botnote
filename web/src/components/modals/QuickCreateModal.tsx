@@ -2,7 +2,8 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { Checkbox } from "@cloudflare/kumo/components/checkbox";
 import { Input, InputArea } from "@cloudflare/kumo/components/input";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { useMatch } from "react-router-dom";
 import {
   useConfigureRecurrence,
   useProjectTasks,
@@ -20,11 +21,16 @@ import {
 import { useDrawer } from "../../hooks/useDrawer";
 import { displayTitle } from "../../lib/entityTitle";
 import { KIND_LABEL } from "../../lib/kindLabel";
+import { RECURRENCE_LABEL, RECURRENCE_PRESETS, RECURRENCE_UNIT } from "../../lib/rrule";
+import { lastProjectId, rememberProjectId } from "../../lib/lastProject";
 import { MOD_KEY } from "../../lib/modKey";
 import { useModals } from "../../state/modals";
 import { ModalShell } from "../ModalShell";
-import { NativeSelect } from "../NativeSelect";
+import { DateField } from "../DateField";
+import { SelectField } from "../SelectField";
 import { PriorityIcon, PRIORITY_LABEL } from "../tasks/icons";
+
+const NO_PARENT = "none";
 
 export function QuickCreateModal({
   initialProjectId,
@@ -37,7 +43,9 @@ export function QuickCreateModal({
 }) {
   const { data: projects } = useProjects();
   const [kind, setKind] = useState<EntityKind>(initialKind ?? "task");
-  const [projectId, setProjectId] = useState(initialProjectId ?? "");
+  const routeKey = useMatch("/p/:key/*")?.params.key;
+  const [pickedProjectId, setPickedProjectId] = useState<string | null>(null);
+  const [lastUsedProjectId] = useState(lastProjectId);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [tagsStr, setTagsStr] = useState("");
@@ -48,12 +56,21 @@ export function QuickCreateModal({
   const [repeatAnchor, setRepeatAnchor] = useState<RecurrenceAnchor>("scheduled");
   const [pinned, setPinned] = useState(false);
   const [parentId, setParentId] = useState<string>(initialParentId ?? "");
+  const intervalId = useId();
   const write = useWriteEntity();
   const configureRecurrence = useConfigureRecurrence();
   const { close } = useModals();
   const { open: openDrawer } = useDrawer();
 
-  const project = projects?.find((p) => p.id === projectId);
+  const project =
+    [
+      pickedProjectId ?? initialProjectId,
+      projects?.find((p) => p.key === routeKey)?.id,
+      lastUsedProjectId
+    ]
+      .map((id) => projects?.find((p) => p.id === id))
+      .find(Boolean) ?? undefined;
+  const projectId = project?.id ?? "";
   const isNote = kind === "note";
   // A new task only gets a parent picker when it was opened as a sub-task, so the
   // plain create flow stays short.
@@ -112,6 +129,7 @@ export function QuickCreateModal({
               }
             });
           }
+          rememberProjectId(projectId);
           close();
           openDrawer(entity.id);
         }}
@@ -134,19 +152,14 @@ export function QuickCreateModal({
             onValueChange={(v) => setKind(v as EntityKind)}
             className="shrink-0"
           />
-          <NativeSelect
+          <SelectField
             aria-label="Project"
             className="flex-1"
             value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
-          >
-            <option value="">— pick a project —</option>
-            {projects?.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.key} · {p.name}
-              </option>
-            ))}
-          </NativeSelect>
+            onChange={setPickedProjectId}
+            placeholder="Pick a project"
+            options={(projects ?? []).map((p) => ({ value: p.id, label: p.name, hint: p.key }))}
+          />
         </div>
         <Input
           autoFocus
@@ -158,115 +171,113 @@ export function QuickCreateModal({
         />
         <InputArea
           aria-label="Body"
-          className="h-32 w-full resize-y py-1.5 font-mono text-xs leading-snug"
+          className="h-32 w-full resize-y py-2 text-sm leading-relaxed"
           placeholder="Body (Markdown, optional)"
           value={body}
           onChange={(e) => setBody(e.target.value)}
         />
-        <div className="flex flex-wrap gap-2">
-          <Input
-            aria-label="Tags"
-            className="min-w-48 flex-1"
-            placeholder="Tags (comma-separated, optional)"
-            value={tagsStr}
-            onChange={(e) => setTagsStr(e.target.value)}
-          />
-          {kind === "task" && (
-            <>
-              <Input
-                type="date"
-                aria-label="Due date"
-                className="flex-1 sm:w-36 sm:flex-none"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                title="Due date"
-              />
-              <NativeSelect
-                aria-label="Priority"
-                className="flex-1 sm:w-36 sm:flex-none"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as Priority)}
-                title="Priority"
-              >
-                {PRIORITY_LEVELS.map((p) => (
-                  <option key={p} value={p}>
-                    {PRIORITY_LABEL[p]}
-                  </option>
-                ))}
-              </NativeSelect>
-            </>
-          )}
-        </div>
         {kind === "task" && (
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_84px_132px] gap-2">
-            <NativeSelect
-              aria-label="Repeat"
-              value={repeat}
-              onChange={(e) => setRepeat(e.target.value as RecurrencePreset | "none")}
-              title="Repeat"
-            >
-              <option value="none">Repeat: none</option>
-              <option value="hourly">Hourly</option>
-              <option value="daily">Daily</option>
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
-              <option value="yearly">Yearly</option>
-            </NativeSelect>
-            <Input
-              type="number"
-              min={1}
-              max={999}
-              aria-label="Repeat interval"
+          <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3">
+            <DateField label="Due date" className="w-full" value={dueDate} onChange={setDueDate} />
+            <SelectField
+              label="Priority"
               className="w-full"
-              value={repeatInterval}
-              disabled={repeat === "none"}
-              onChange={(e) => setRepeatInterval(Math.max(1, Number(e.target.value) || 1))}
-              title="Repeat interval"
+              value={priority}
+              onChange={setPriority}
+              options={PRIORITY_LEVELS.map((p) => ({
+                value: p,
+                label: PRIORITY_LABEL[p],
+                icon: <PriorityIcon priority={p} size={12} />
+              }))}
             />
-            <NativeSelect
-              aria-label="Repeat anchor"
-              value={repeatAnchor}
-              disabled={repeat === "none"}
-              onChange={(e) => setRepeatAnchor(e.target.value as RecurrenceAnchor)}
-              title="Repeat anchor"
-            >
-              <option value="scheduled">Scheduled</option>
-              <option value="completion">Completion</option>
-            </NativeSelect>
+            <SelectField
+              label="Repeat"
+              className="w-full"
+              value={repeat}
+              onChange={setRepeat}
+              options={[
+                { value: "none", label: "Does not repeat" },
+                ...RECURRENCE_PRESETS.map((preset) => ({
+                  value: preset,
+                  label: RECURRENCE_LABEL[preset]
+                }))
+              ]}
+            />
+            {repeat !== "none" && (
+              <>
+                <div className="grid min-w-0 gap-2 sm:col-start-2">
+                  <label
+                    id={`${intervalId}-label`}
+                    htmlFor={intervalId}
+                    className="text-base font-medium text-kumo-default"
+                  >
+                    Every
+                  </label>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Input
+                      id={intervalId}
+                      aria-labelledby={`${intervalId}-label`}
+                      type="number"
+                      min={1}
+                      max={999}
+                      className="w-16"
+                      value={repeatInterval}
+                      onChange={(e) => setRepeatInterval(Math.max(1, Number(e.target.value) || 1))}
+                    />
+                    <span className="truncate text-sm text-kumo-subtle">
+                      {RECURRENCE_UNIT[repeat]}
+                      {repeatInterval === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                </div>
+                <SelectField
+                  label="Counted from"
+                  className="w-full"
+                  value={repeatAnchor}
+                  onChange={setRepeatAnchor}
+                  options={[
+                    { value: "scheduled", label: "Due date" },
+                    { value: "completion", label: "Completion" }
+                  ]}
+                />
+                {!dueDate && (
+                  <div className="col-span-full text-xs text-kumo-subtle">
+                    A repeating task needs a due date for its first occurrence.
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
-        {kind === "task" && priority !== "none" && (
-          <div className="flex items-center gap-1.5 text-xxs text-kumo-subtle">
-            <PriorityIcon priority={priority} size={11} />
-            <span>{PRIORITY_LABEL[priority]} priority</span>
-          </div>
-        )}
+        <Input
+          aria-label="Tags"
+          className="w-full"
+          placeholder="Tags (comma-separated, optional)"
+          value={tagsStr}
+          onChange={(e) => setTagsStr(e.target.value)}
+        />
         {isNote && (
           <Checkbox
-            label="📌 Pin to project — auto-include in agent opening brief"
+            label="Pin to project — include in every agent's opening brief"
             checked={pinned}
             onCheckedChange={setPinned}
           />
         )}
         {showParentPicker && projectTasks && projectTasks.length > 0 && (
-          <div className="flex items-center gap-2 text-sm text-kumo-subtle">
-            <span className="shrink-0">{isNote ? "Link to task:" : "Sub-task of:"}</span>
-            <NativeSelect
-              size="sm"
-              aria-label={isNote ? "Link to task" : "Parent task"}
-              className="flex-1"
-              value={parentId}
-              onChange={(e) => setParentId(e.target.value)}
-            >
-              <option value="">— none —</option>
-              {projectTasks.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {project?.key && t.sequenceId ? `${project.key}-${t.sequenceId} · ` : ""}
-                  {displayTitle(t)}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
+          <SelectField
+            label={isNote ? "Link to task" : "Sub-task of"}
+            className="w-full"
+            value={parentId || NO_PARENT}
+            onChange={(v) => setParentId(v === NO_PARENT ? "" : v)}
+            options={[
+              { value: NO_PARENT, label: "None" },
+              ...projectTasks.map((t) => ({
+                value: t.id,
+                label: displayTitle(t),
+                hint: project?.key && t.sequenceId ? `${project.key}-${t.sequenceId}` : undefined
+              }))
+            ]}
+          />
         )}
         <div className="flex justify-end sm:justify-between items-center pt-1">
           <div className="hidden sm:block text-xxs text-kumo-subtle">
