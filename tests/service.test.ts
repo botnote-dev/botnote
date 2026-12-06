@@ -1855,6 +1855,61 @@ describe("botnote service", () => {
     expect((await get(S, db, a.id))?.parentId).toBeNull();
   });
 
+  it("update and link reject parent cycles of any length, through either linkage style", async () => {
+    const p = await createProject(S, db, { key: "CYC", name: "Cycles" });
+    const base = { body: "", tags: [], status: "open", actorKind: "human", metadata: {} } as const;
+    const a = await write(S, db, { kind: "task", projectId: p.id, title: "A", ...base });
+    const b = await write(S, db, { kind: "task", projectId: p.id, title: "B", parentId: a.id, ...base });
+    const c = await write(S, db, { kind: "task", projectId: p.id, title: "C", parentId: b.id, ...base });
+    const cycle = { statusCode: 400, message: expect.stringContaining("parent cycle") };
+
+    await expect(update(S, db, a.id, { parentId: c.id })).rejects.toMatchObject(cycle);
+    await expect(link(S, db, { fromId: b.id, toId: a.id, kind: "parent_of" })).rejects.toMatchObject(cycle);
+    await expect(link(S, db, { fromId: c.id, toId: a.id, kind: "parent_of" })).rejects.toMatchObject(cycle);
+    expect((await link(S, db, { fromId: c.id, toId: a.id, kind: "references" })).created).toBe(true);
+    expect((await link(S, db, { fromId: a.id, toId: c.id, kind: "parent_of" })).created).toBe(true);
+
+    const x = await write(S, db, { kind: "note", projectId: p.id, title: "X", ...base });
+    const y = await write(S, db, { kind: "note", projectId: p.id, title: "Y", ...base });
+    const z = await write(S, db, { kind: "note", projectId: p.id, title: "Z", ...base });
+    await link(S, db, { fromId: x.id, toId: y.id, kind: "parent_of" });
+    await link(S, db, { fromId: y.id, toId: z.id, kind: "parent_of" });
+    await expect(update(S, db, x.id, { parentId: y.id })).rejects.toMatchObject(cycle);
+    await expect(update(S, db, x.id, { parentId: z.id })).rejects.toMatchObject(cycle);
+    await expect(link(S, db, { fromId: z.id, toId: x.id, kind: "parent_of" })).rejects.toMatchObject(cycle);
+
+    const loops = await db.execute<{ n: number }>(sql`
+      SELECT (
+        (SELECT count(*) FROM entities e JOIN entities o ON o.id = e.parent_id AND o.parent_id = e.id) +
+        (SELECT count(*) FROM edges e JOIN edges o ON o.from_id = e.to_id AND o.to_id = e.from_id AND o.kind = e.kind
+         WHERE e.kind = 'parent_of')
+      )::int AS n
+    `);
+    expect(loops.rows[0]!.n).toBe(0);
+  });
+
+  it("changing or clearing parentId takes the old parent_of edge with it, so the relation can be turned around", async () => {
+    const p = await createProject(S, db, { key: "TRN", name: "Turn" });
+    const base = { body: "", tags: [], status: "open", actorKind: "human", metadata: {} } as const;
+    const a = await write(S, db, { kind: "task", projectId: p.id, title: "A", ...base });
+    const b = await write(S, db, { kind: "task", projectId: p.id, title: "B", parentId: a.id, ...base });
+    const c = await write(S, db, { kind: "task", projectId: p.id, title: "C", parentId: a.id, ...base });
+    const childrenOf = async (id: string) => (await listChildren(S, db, id)).map((e) => e.title).sort();
+    expect(await childrenOf(a.id)).toEqual(["B", "C"]);
+
+    await update(S, db, c.id, { parentId: b.id });
+    expect(await childrenOf(a.id)).toEqual(["B"]);
+    expect(await childrenOf(b.id)).toEqual(["C"]);
+
+    await update(S, db, b.id, { parentId: null });
+    expect(await childrenOf(a.id)).toEqual([]);
+    expect((await hierarchyFor(S, db, [b.id])).get(b.id)?.parent).toBeNull();
+
+    const turned = await update(S, db, a.id, { parentId: b.id });
+    expect(turned.parentId).toBe(b.id);
+    expect(await childrenOf(b.id)).toEqual(["A", "C"]);
+  });
+
   it("migration 0027 clears self-parent rows and self edges and is idempotent", async () => {
     const p = await createProject(S, db, { key: "SLF", name: "Self" });
     const base = { body: "", tags: [], status: "open", actorKind: "human", metadata: {} } as const;

@@ -444,6 +444,95 @@ describe("workspace export/import", () => {
     );
   });
 
+  it("imports a dump with parent cycles without the cyclic links and reports each one", async () => {
+    const at = "2031-02-03T04:05:06.789Z";
+    const id = () => randomUUID();
+    const [a, b, c, d, e, self, child, top, low] = [id(), id(), id(), id(), id(), id(), id(), id(), id()];
+    const note = (noteId: string, parentId: string | null) =>
+      JSON.stringify({ type: "entity", id: noteId, kind: "note", body: "n", parentId, createdAt: at, updatedAt: at });
+    const edge = (fromId: string, toId: string, kind = "parent_of") =>
+      JSON.stringify({ type: "edge", fromId, toId, kind, createdAt: at });
+    const dump = [
+      syntheticHeader(),
+      note(a, b),
+      note(b, a),
+      note(c, d),
+      note(d, e),
+      note(e, c),
+      note(self, self),
+      note(child, a),
+      note(top, null),
+      note(low, top),
+      edge(a, b),
+      edge(b, a),
+      edge(a, b, "references"),
+      edge(b, a, "references"),
+      edge(self, self),
+      edge(a, child),
+      edge(top, low),
+      edge(low, top)
+    ];
+
+    const report = await importWorkspace(S, db, dump);
+    expect(report.counts.entity).toEqual({ imported: 9, skipped: 0, conflicts: 6 });
+    expect(report.counts.edge).toEqual({ imported: 3, skipped: 0, conflicts: 5 });
+    const conflicted = (type: string) =>
+      report.conflicts.filter((x) => x.type === type).map((x) => x.id).sort();
+    expect(conflicted("entity")).toEqual([a, b, c, d, e, self].sort());
+    expect(report.conflicts.find((x) => x.id === a)?.reason).toBe(
+      `parent ${b} is also a descendant of this entity (parent cycle); imported without a parent`
+    );
+    expect(conflicted("edge")).toEqual(
+      [`${a}->${b}:parent_of`, `${b}->${a}:parent_of`, `${self}->${self}:parent_of`, `${top}->${low}:parent_of`, `${low}->${top}:parent_of`].sort()
+    );
+    expect(report.conflicts.find((x) => x.id === `${a}->${b}:parent_of`)?.reason).toBe("would create a parent cycle");
+
+    const parents = new Map(
+      (await db.execute<{ id: string; parent_id: string | null }>(sql`SELECT id::text, parent_id::text FROM entities`)).rows.map(
+        (r) => [r.id, r.parent_id]
+      )
+    );
+    for (const cyclic of [a, b, c, d, e, self]) expect(parents.get(cyclic)).toBeNull();
+    expect(parents.get(child)).toBe(a);
+    expect(parents.get(low)).toBe(top);
+    const stored = (
+      await db.execute<{ label: string }>(sql`SELECT from_id::text || '->' || to_id::text || ':' || kind AS label FROM edges`)
+    ).rows.map((r) => r.label);
+    expect(stored.sort()).toEqual([`${a}->${b}:references`, `${b}->${a}:references`, `${a}->${child}:parent_of`].sort());
+  });
+
+  it("drops an imported parent_of edge that contradicts a parent link, also across batches", async () => {
+    const at = "2031-02-03T04:05:06.789Z";
+    const pairs = Array.from({ length: 520 }, () => ({ parent: randomUUID(), child: randomUUID() }));
+    const [x, y, z] = [randomUUID(), randomUUID(), randomUUID()];
+    const note = (noteId: string, parentId: string | null) =>
+      JSON.stringify({ type: "entity", id: noteId, kind: "note", body: "n", parentId, createdAt: at, updatedAt: at });
+    const edge = (fromId: string, toId: string) =>
+      JSON.stringify({ type: "edge", fromId, toId, kind: "parent_of", createdAt: at });
+    const dump = [
+      syntheticHeader(),
+      ...pairs.flatMap((p) => [note(p.child, p.parent), note(p.parent, null)]),
+      note(x, null),
+      note(y, x),
+      note(z, null),
+      edge(x, z),
+      ...pairs.map((p) => edge(p.parent, p.child)),
+      edge(y, x),
+      edge(z, y)
+    ];
+
+    const report = await importWorkspace(S, db, dump);
+    expect(report.counts.entity).toEqual({ imported: 1043, skipped: 0, conflicts: 0 });
+    expect(report.conflicts).toEqual([
+      { type: "edge", id: `${y}->${x}:parent_of`, reason: "would create a parent cycle" }
+    ]);
+    expect(report.counts.edge).toEqual({ imported: 522, skipped: 0, conflicts: 1 });
+
+    const again = await importWorkspace(S, db, dump);
+    expect(again.counts.entity).toEqual({ imported: 0, skipped: 1043, conflicts: 0 });
+    expect(again.counts.edge).toEqual({ imported: 0, skipped: 522, conflicts: 1 });
+  });
+
   it("answers 400 with the line number for a truncated or rejected dump and writes nothing", async () => {
     await seed();
     const dump = await collect(exportWorkspace(S, db));

@@ -17,6 +17,7 @@ import {
   workspaces
 } from "../db/schema.js";
 import { VERSION } from "../version.js";
+import { findParentCycles } from "./hierarchy.js";
 import { assertOwner, type Scope } from "./scope.js";
 import { ContentLanguageEnum, EntityKindEnum, Uuid } from "./types.js";
 
@@ -419,6 +420,29 @@ async function tokenIdsInScope(scope: Scope, db: Db, ids: Array<string | null>):
   return new Set(rows.map((r) => r.id));
 }
 
+/** The ids that sit on a cycle of `parentOf` (child id to parent id). */
+function cycleMembers(parentOf: ReadonlyMap<string, string>): Set<string> {
+  const onCycle = new Set<string>();
+  const settled = new Set<string>();
+  for (const start of parentOf.keys()) {
+    const path: string[] = [];
+    const position = new Map<string, number>();
+    let id: string | undefined = start;
+    while (id !== undefined && !settled.has(id) && !position.has(id)) {
+      position.set(id, path.length);
+      path.push(id);
+      id = parentOf.get(id);
+    }
+    if (id !== undefined && position.has(id)) {
+      for (const member of path.slice(position.get(id))) onCycle.add(member);
+    }
+    for (const seen of path) settled.add(seen);
+  }
+  return onCycle;
+}
+
+const edgeLabel = (e: { fromId: string; toId: string; kind: string }) => `${e.fromId}->${e.toId}:${e.kind}`;
+
 class Importer {
   readonly counts = Object.fromEntries(
     RECORD_TYPES.map((t) => [t, { imported: 0, skipped: 0, conflicts: 0 }])
@@ -429,6 +453,8 @@ class Importer {
   private readonly importedProjectStamps = new Map<string, Date>();
   /** Parent links of the entities this import inserted, written by linkParents(). */
   private readonly pendingParents = new Map<string, { parentId: string; updatedAt: Date }>();
+  /** parent_of edges wait for linkParents(), so the cycle check sees every parent. */
+  private pendingParentEdges: z.infer<typeof EdgeRecord>[] = [];
 
   constructor(
     private readonly scope: Scope,
@@ -512,6 +538,17 @@ class Importer {
    * parent before its children. Link them once every entity is present.
    */
   private async linkParents(): Promise<void> {
+    // Rows that were already here keep their parent and new rows have none
+    // yet, so a cycle can only run through the links of this import.
+    const cyclic = cycleMembers(new Map([...this.pendingParents].map(([id, l]) => [id, l.parentId])));
+    for (const id of cyclic) {
+      this.conflict(
+        "entity",
+        id,
+        `parent ${this.pendingParents.get(id)!.parentId} is also a descendant of this entity (parent cycle); imported without a parent`
+      );
+      this.pendingParents.delete(id);
+    }
     const links = [...this.pendingParents].map(([id, link]) => ({ id, ...link }));
     this.pendingParents.clear();
     for (let i = 0; i < links.length; i += BATCH) {
@@ -557,6 +594,7 @@ class Importer {
    */
   async finish(): Promise<void> {
     await this.linkParents();
+    await this.linkParentEdges();
     const stamps = [...this.importedProjectStamps];
     for (let i = 0; i < stamps.length; i += BATCH) {
       const chunk = stamps.slice(i, i + BATCH);
@@ -637,17 +675,53 @@ class Importer {
     );
     const fresh = rows.filter((e) => {
       if (known.has(e.fromId) && known.has(e.toId)) return true;
-      this.conflict("edge", `${e.fromId}->${e.toId}:${e.kind}`, "an endpoint is not in the target workspace");
+      this.conflict("edge", edgeLabel(e), "an endpoint is not in the target workspace");
       return false;
     });
-    if (fresh.length === 0) return;
+    this.pendingParentEdges.push(...fresh.filter((e) => e.kind === "parent_of"));
+    await this.insertEdges(fresh.filter((e) => e.kind !== "parent_of"));
+  }
+
+  private async insertEdges(rows: z.infer<typeof EdgeRecord>[]): Promise<void> {
+    if (rows.length === 0) return;
     const inserted = await this.db
       .insert(edges)
-      .values(fresh)
+      .values(rows)
       .onConflictDoNothing()
       .returning({ fromId: edges.fromId, toId: edges.toId, kind: edges.kind });
     this.counts.edge.imported += inserted.length;
-    this.counts.edge.skipped += fresh.length - inserted.length;
+    this.counts.edge.skipped += rows.length - inserted.length;
+  }
+
+  private async linkParentEdges(): Promise<void> {
+    const pending = this.pendingParentEdges;
+    this.pendingParentEdges = [];
+    const present = new Set(pending.map((e) => `${e.fromId}>${e.toId}`));
+    const cyclic = "would create a parent cycle";
+    // Dropping both halves of an opposite pair here keeps the outcome
+    // independent of which batch each half lands in.
+    const oneWay = pending.filter((e) => {
+      if (e.fromId !== e.toId && !present.has(`${e.toId}>${e.fromId}`)) return true;
+      this.conflict("edge", edgeLabel(e), cyclic);
+      return false;
+    });
+    const link = (e: z.infer<typeof EdgeRecord>) => ({ parentId: e.fromId, childId: e.toId });
+    for (let i = 0; i < oneWay.length; i += BATCH) {
+      const chunk = oneWay.slice(i, i + BATCH);
+      const suspect = new Set(
+        (await findParentCycles(this.db, this.scope.workspaceId, chunk.map(link))).map(
+          (l) => `${l.parentId}>${l.childId}`
+        )
+      );
+      await this.insertEdges(chunk.filter((e) => !suspect.has(`${e.fromId}>${e.toId}`)));
+      // A suspect may only close a cycle together with another edge of the
+      // chunk. Taking them one at a time keeps as many as possible.
+      for (const e of chunk.filter((c) => suspect.has(`${c.fromId}>${c.toId}`))) {
+        const closes = await findParentCycles(this.db, this.scope.workspaceId, [link(e)]);
+        if (closes.length > 0) this.conflict("edge", edgeLabel(e), cyclic);
+        else await this.insertEdges([e]);
+      }
+    }
   }
 
   async rules(rows: z.infer<typeof RuleRecord>[]): Promise<void> {
