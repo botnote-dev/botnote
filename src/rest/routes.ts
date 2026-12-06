@@ -83,6 +83,7 @@ import {
   contentLanguageRule,
   DEFAULT_WORKSPACE_TIMEZONE,
   getWorkspaceSettings,
+  workspaceSettingsTouched,
   updateWorkspaceSettings
 } from "../service/workspace_settings.js";
 import {
@@ -262,8 +263,7 @@ async function workspaceSettingsResponse(scope: Scope, db: ServerContext["db"]) 
     // The row is created with the default zone and touched by every save, so
     // an untouched row still carrying the default was never chosen by anyone.
     timezoneSet:
-      settings.timezone !== DEFAULT_WORKSPACE_TIMEZONE ||
-      settings.updatedAt.getTime() !== settings.createdAt.getTime(),
+      settings.timezone !== DEFAULT_WORKSPACE_TIMEZONE || (await workspaceSettingsTouched(scope, db)),
     contentLanguage: settings.contentLanguage,
     updatedAt: settings.updatedAt
   };
