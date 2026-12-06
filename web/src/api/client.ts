@@ -1,4 +1,6 @@
 import type {
+  NotificationCount,
+  NotificationItem,
   CreateKeyResultInput,
   CreateNoteInput,
   CreateObjectiveInput,
@@ -315,6 +317,21 @@ export const api = {
   revokeToken: (id: string) => request<void>(`/v1/tokens/${id}`, { method: "DELETE" }),
 
   // ----- auth -----
+  notifications: (opts: { unread?: boolean; before?: string; limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.unread) params.set("unread", "true");
+    if (opts.before) params.set("before", opts.before);
+    if (opts.limit) params.set("limit", String(opts.limit));
+    const query = params.toString();
+    return request<NotificationItem[]>(`/v1/notifications${query ? `?${query}` : ""}`);
+  },
+  notificationCount: () => request<NotificationCount>("/v1/notifications/count"),
+  markNotificationsRead: (input: { ids: string[] } | { entityId: string } | { all: true }) =>
+    request<{ updated: number }>("/v1/notifications/read", {
+      method: "POST",
+      body: JSON.stringify(input)
+    }),
+
   authStatus: () => request<AuthStatus>("/v1/auth/status"),
   /** `email` is omitted on an instance that has no account yet and still
    *  signs in with its instance password. */

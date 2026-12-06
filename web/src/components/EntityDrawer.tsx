@@ -43,8 +43,11 @@ import {
   useSkipOccurrence,
   useSplitRecurrence,
   useStopRecurrence,
+  useMarkNotificationsRead,
   useMe,
   useMembers,
+  useNotificationCount,
+  useNotifications,
   useUpdateEntity,
   useWorklog
 } from "../api/hooks";
@@ -151,6 +154,19 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
   const memories = (children ?? []).filter((c) => c.kind === "note");
   const { data: recurrence } = useRecurrence(entity?.kind === "task" ? id : undefined);
   const update = useUpdateEntity();
+  // Looking at a task is reading what happened to it. A waiting decision
+  // stays: the server leaves those out of a sweep by task.
+  const { data: me } = useMe();
+  const { data: inbox } = useNotificationCount(Boolean(me));
+  const { mutate: markTaskRead } = useMarkNotificationsRead();
+  const sweepable = (inbox?.unread ?? 0) - (inbox?.decisions ?? 0);
+  const openedTaskId = entity?.kind === "task" ? entity.id : undefined;
+  const sweptRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openedTaskId || sweepable <= 0 || sweptRef.current === openedTaskId) return;
+    sweptRef.current = openedTaskId;
+    markTaskRead({ entityId: openedTaskId });
+  }, [openedTaskId, sweepable, markTaskRead]);
   const deleteWithUndo = useUndoableDelete();
   const configureRecurrence = useConfigureRecurrence();
   const skipOccurrence = useSkipOccurrence();
@@ -1714,6 +1730,17 @@ function WorklogSection({ entity, canWrite }: { entity: Entity; canWrite: boolea
   const { data, isLoading } = useWorklog(entity.id);
   const [showAll, setShowAll] = useState(false);
   const entries = data ?? [];
+  const asksDecision = entries.some((e) => e.metadata?.needsDecision === true);
+  const { data: unreadPages } = useNotifications(true, asksDecision);
+  const waitingIds = useMemo(
+    () =>
+      new Set(
+        (unreadPages?.pages.flat() ?? [])
+          .filter((n) => n.type === "decision_requested" && n.entity.id === entity.id && n.sourceId)
+          .map((n) => n.sourceId as string)
+      ),
+    [unreadPages, entity.id]
+  );
   if (!canWrite && entries.length === 0) return null;
 
   const hidden = showAll || entries.length <= WORKLOG_TAIL + 1 ? 0 : entries.length - WORKLOG_TAIL;
@@ -1756,7 +1783,12 @@ function WorklogSection({ entity, canWrite }: { entity: Entity; canWrite: boolea
             </li>
           )}
           {visible.map((c, i) => (
-            <WorklogEntry key={c.id} entry={c} isLast={!canWrite && i === visible.length - 1} />
+            <WorklogEntry
+              key={c.id}
+              entry={c}
+              isLast={!canWrite && i === visible.length - 1}
+              waiting={waitingIds.has(c.id)}
+            />
           ))}
           {canWrite && <WorklogComposer entityId={entity.id} isFirst={entries.length === 0} />}
         </ol>
@@ -1820,7 +1852,16 @@ function actorHint(entity: Entity): string | undefined {
   return actor.token ? `${actor.user}'s agent, token "${actor.token}"` : `${actor.user}'s agent`;
 }
 
-function WorklogEntry({ entry, isLast }: { entry: Entity; isLast: boolean }) {
+function WorklogEntry({
+  entry,
+  isLast,
+  waiting
+}: {
+  entry: Entity;
+  isLast: boolean;
+  /** The entry asks for a decision that nobody has answered yet. */
+  waiting: boolean;
+}) {
   return (
     <li className="relative flex gap-3 pb-5">
       {!isLast && <TimelineRail />}
@@ -1837,6 +1878,20 @@ function WorklogEntry({ entry, isLast }: { entry: Entity; isLast: boolean }) {
           <span className="truncate font-medium text-kumo-default" title={actorHint(entry)}>
             {actorName(entry)}
           </span>
+          {waiting ? (
+            <span
+              className="shrink-0 rounded-full bg-kumo-warning-tint px-1.5 text-xxs font-medium leading-4 text-kumo-warning"
+              title="Your agent is waiting. Write an entry below to answer."
+            >
+              Needs decision
+            </span>
+          ) : (
+            entry.metadata?.needsDecision === true && (
+              <span className="shrink-0 text-xxs text-kumo-placeholder" title="This entry asked for a decision">
+                asked for a decision
+              </span>
+            )
+          )}
           <Timestamp
             value={entry.createdAt}
             className="ml-auto shrink-0 tabular-nums text-kumo-placeholder"

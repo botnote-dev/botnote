@@ -304,6 +304,8 @@ export interface NotificationView {
   createdAt: Date;
   lastEventAt: Date;
   payload: Record<string, unknown>;
+  /** The worklog entry behind the item, when there is one. */
+  sourceId: string | null;
   /** Who caused it. `agent` is true when the write came through an API token. */
   actor: { name: string; agent: boolean; token?: string } | null;
   entity: { id: string; ref: string; title: string | null; status: string; projectId: string | null };
@@ -332,6 +334,7 @@ export async function listViews(scope: Scope, db: Database["db"], input: ListInp
       createdAt: n.createdAt,
       lastEventAt: n.lastEventAt,
       payload: n.payload,
+      sourceId: n.sourceEntityId,
       actor: name ? { name, agent: n.actorTokenId != null, ...(token ? { token } : {}) } : null,
       entity: {
         id: entity.id,

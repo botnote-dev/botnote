@@ -15,6 +15,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { useNotificationCount } from "../api/hooks";
 import { useColorMode } from "../hooks/useColorMode";
 import { COLOR_MODES, type ColorMode } from "../lib/colorMode";
 import { MOD_KEY } from "../lib/modKey";
@@ -34,6 +35,8 @@ export function TopBar() {
   // Logging out ends a browser session; a request that got in without one has nothing to end.
   const { data: who } = useQuery({ queryKey: ["whoami"], queryFn: api.whoami });
   const hasSession = who?.via === "cookie";
+  const { data: inbox } = useNotificationCount(Boolean(who?.user));
+  const unread = inbox?.unread ?? 0;
 
   async function onLogout() {
     try {
@@ -48,14 +51,24 @@ export function TopBar() {
     <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-kumo-line bg-kumo-base px-3">
       <div className="flex min-w-0 items-center gap-2">
         {isMobile ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            shape="square"
-            icon={<ListIcon size={18} />}
-            aria-label="Open navigation"
-            onClick={toggleSidebar}
-          />
+          <span className="relative">
+            <Button
+              variant="ghost"
+              size="sm"
+              shape="square"
+              icon={<ListIcon size={18} />}
+              aria-label={unread > 0 ? `Open navigation, ${unread} unread in Inbox` : "Open navigation"}
+              onClick={toggleSidebar}
+            />
+            {unread > 0 && (
+              <span
+                aria-hidden
+                className={`pointer-events-none absolute right-1 top-1 size-2 rounded-full ring-2 ring-kumo-base ${
+                  inbox?.decisions ? "bg-kumo-warning" : "bg-kumo-brand"
+                }`}
+              />
+            )}
+          </span>
         ) : (
           <Button
             variant="ghost"

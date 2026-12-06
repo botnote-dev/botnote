@@ -506,3 +506,27 @@ export interface RecordReviewInput {
   body: string;
   top5: ReviewTopItem[];
 }
+
+export type NotificationType = "assigned" | "status_changed" | "worklog_added" | "decision_requested";
+
+/** One Inbox item: something that happened to a task, told to one person. */
+export interface NotificationItem {
+  id: string;
+  type: NotificationType;
+  read: boolean;
+  eventCount: number;
+  createdAt: string;
+  lastEventAt: string;
+  payload: { from?: string; to?: string; answerId?: string };
+  /** The worklog entry behind the item, when there is one. */
+  sourceId: string | null;
+  actor: { name: string; agent: boolean; token?: string } | null;
+  entity: { id: string; ref: string; title: string | null; status: string; projectId: string | null };
+  excerpt: string | null;
+}
+
+export interface NotificationCount {
+  unread: number;
+  /** Unread decision requests, a subset of `unread`. */
+  decisions: number;
+}
