@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -51,6 +52,16 @@ function countBy(rows: Record[]): Map<RecordType, number> {
   const m = new Map<RecordType, number>();
   for (const r of rows) m.set(r.type, (m.get(r.type) ?? 0) + 1);
   return m;
+}
+
+function syntheticHeader(): string {
+  return JSON.stringify({
+    type: "header",
+    formatVersion: FORMAT_VERSION,
+    botnoteVersion: "test",
+    exportedAt: "",
+    workspace: { id: "elsewhere" }
+  });
 }
 
 async function wipe(opts: { tokens?: boolean } = {}): Promise<void> {
@@ -342,6 +353,141 @@ describe("workspace export/import", () => {
       message: expect.stringContaining("invalid project record")
     });
     await expect(importWorkspace(S, db, [])).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it("imports children that come before their parent, across batches, and keeps their timestamps", async () => {
+    const projectId = randomUUID();
+    const at = "2031-02-03T04:05:06.789Z";
+    const parents = Array.from({ length: 600 }, () => randomUUID());
+    const entity = (id: string, parentId: string | null, n: number) =>
+      JSON.stringify({
+        type: "entity",
+        id,
+        projectId,
+        kind: "task",
+        title: `task ${n}`,
+        parentId,
+        sequenceId: n,
+        createdAt: at,
+        updatedAt: at
+      });
+    const children = parents.map((parentId, i) => ({ id: randomUUID(), parentId, n: i + 1 }));
+    const grandchild = { id: randomUUID(), parentId: children[0]!.id, n: 2000 };
+    const dump = [
+      syntheticHeader(),
+      JSON.stringify({ type: "project", id: projectId, key: "DEEP", createdAt: at, updatedAt: at }),
+      entity(grandchild.id, grandchild.parentId, grandchild.n),
+      ...children.map((c) => entity(c.id, c.parentId, c.n)),
+      ...parents.map((id, i) => entity(id, null, 1000 + i))
+    ];
+
+    const report = await importWorkspace(S, db, dump);
+    expect(report.conflicts).toEqual([]);
+    expect(report.counts.entity).toEqual({ imported: 1201, skipped: 0, conflicts: 0 });
+
+    const rows = await db
+      .execute<{ id: string; parent_id: string | null; touched: boolean }>(
+        sql`SELECT id::text, parent_id::text, updated_at <> ${at}::timestamptz AS touched FROM entities`
+      )
+      .then((r) => new Map(r.rows.map((row) => [row.id, row])));
+    for (const c of [grandchild, ...children]) expect(rows.get(c.id)?.parent_id, `task ${c.n}`).toBe(c.parentId);
+    expect([...rows.values()].filter((r) => r.touched)).toEqual([]);
+    const [project] = (
+      await db.execute<{ touched: boolean }>(sql`SELECT updated_at <> ${at}::timestamptz AS touched FROM projects`)
+    ).rows;
+    expect(project?.touched).toBe(false);
+
+    const again = await importWorkspace(S, db, dump);
+    expect(again.counts.entity).toEqual({ imported: 0, skipped: 1201, conflicts: 0 });
+  });
+
+  it("imports an entity whose parent is missing without the link and reports it", async () => {
+    const at = "2031-02-03T04:05:06.789Z";
+    const existing = await write(S, db, {
+      kind: "task",
+      projectId: null,
+      title: "Already here",
+      body: "",
+      tags: [],
+      status: "open",
+      actorKind: "human",
+      metadata: {}
+    });
+    const orphan = randomUUID();
+    const adopted = randomUUID();
+    const missingParent = randomUUID();
+    const dump = [
+      syntheticHeader(),
+      JSON.stringify({ type: "entity", id: orphan, kind: "note", body: "orphan", parentId: missingParent, createdAt: at, updatedAt: at }),
+      JSON.stringify({ type: "entity", id: adopted, kind: "note", body: "adopted", parentId: existing.id, createdAt: at, updatedAt: at })
+    ];
+
+    const report = await importWorkspace(S, db, dump);
+    expect(report.counts.entity).toEqual({ imported: 2, skipped: 0, conflicts: 1 });
+    expect(report.conflicts).toEqual([
+      {
+        type: "entity",
+        id: orphan,
+        reason: `parent ${missingParent} is neither in the dump nor in the target workspace; imported without a parent`
+      }
+    ]);
+    const rows = (
+      await db.execute<{ id: string; parent_id: string | null }>(
+        sql`SELECT id::text, parent_id::text FROM entities WHERE id IN (${orphan}::uuid, ${adopted}::uuid)`
+      )
+    ).rows;
+    expect(new Map(rows.map((r) => [r.id, r.parent_id]))).toEqual(
+      new Map([
+        [orphan, null],
+        [adopted, existing.id]
+      ])
+    );
+  });
+
+  it("answers 400 with the line number for a truncated or rejected dump and writes nothing", async () => {
+    await seed();
+    const dump = await collect(exportWorkspace(S, db));
+    await wipe();
+    const count = async () =>
+      (
+        await db.execute<{ n: number }>(
+          sql`SELECT (SELECT count(*) FROM projects)::int + (SELECT count(*) FROM entities)::int AS n`
+        )
+      ).rows[0]!.n;
+
+    const last = dump[dump.length - 1]!;
+    const truncated = [...dump.slice(0, -1), last.slice(0, Math.floor(last.length / 2))];
+    await expect(importWorkspace(S, db, truncated)).rejects.toMatchObject({
+      statusCode: 400,
+      message: `line ${dump.length}: not valid JSON (the dump may be truncated or damaged)`
+    });
+    expect(await count()).toBe(0);
+
+    const overRest = await server.inject({
+      method: "POST",
+      url: "/v1/import",
+      remoteAddress: "127.0.0.1",
+      headers: { "content-type": "application/x-ndjson" },
+      payload: truncated.join("\n")
+    });
+    expect(overRest.statusCode).toBe(400);
+    expect(overRest.json().message).toContain(`line ${dump.length}: not valid JSON`);
+    expect(await count()).toBe(0);
+
+    const at = "2031-02-03T04:05:06.789Z";
+    const rejected = [
+      ...dump,
+      JSON.stringify({ type: "project", id: randomUUID(), key: "BAD", status: "no-such-status", createdAt: at, updatedAt: at })
+    ];
+    await expect(importWorkspace(S, db, rejected)).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringMatching(new RegExp(`^line ${rejected.length}: the database rejected a project record \\(.*projects_status_check`))
+    });
+    expect(await count()).toBe(0);
+
+    const report = await importWorkspace(S, db, dump);
+    expect(report.conflictsTotal).toBe(0);
+    expect(await count()).toBeGreaterThan(5);
   });
 
   it("streams over REST as application/x-ndjson in both directions", async () => {
