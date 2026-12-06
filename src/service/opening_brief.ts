@@ -289,6 +289,24 @@ function formatOkrSection(okr: BriefOkr, isProject: boolean): string[] {
   return lines;
 }
 
+function majorMinor(version: string | undefined): [number, number] | null {
+  const m = /^v?(\d+)\.(\d+)\.\d+/.exec(version?.trim() ?? "");
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+
+/**
+ * One line for a plugin at least a minor version behind this server within
+ * the same major, or null. Skills and hooks ship with the plugin, so an old
+ * copy calls tools the server has since dropped. A patch behind, a newer
+ * plugin and a version that does not parse all stay silent.
+ */
+export function pluginUpdateNotice(pluginVersion: string | undefined, serverVersion: string): string | null {
+  const plugin = majorMinor(pluginVersion);
+  const server = majorMinor(serverVersion);
+  if (!plugin || !server || plugin[0] !== server[0] || plugin[1] >= server[1]) return null;
+  return `botnote plugin ${pluginVersion!.trim()} is older than this server (${serverVersion}), so its skills and hooks may be out of date. Update the plugin and start a new session: see "Updating the plugin" in the botnote README, or run \`botnote setup\`.`;
+}
+
 export function formatOpeningBrief(brief: OpeningBrief): string {
   const lines: string[] = [];
   const projectKey = brief.project?.key ?? null;

@@ -14,7 +14,8 @@ const targets = [
   { path: ".cursor-plugin/marketplace.json", keys: ["metadata.version", "plugins.0.version"] },
   { path: "plugins/botnote/.claude-plugin/plugin.json", keys: ["version"] },
   { path: "plugins/botnote/.codex-plugin/plugin.json", keys: ["version"] },
-  { path: "plugins/botnote/.cursor-plugin/plugin.json", keys: ["version"] }
+  { path: "plugins/botnote/.cursor-plugin/plugin.json", keys: ["version", "mcpServers.botnote.headers.X-Botnote-Plugin-Version"] },
+  { path: "plugins/botnote/.mcp.json", keys: ["mcpServers.botnote.headers.X-Botnote-Plugin-Version"] }
 ];
 
 function setPath(obj, path, value) {

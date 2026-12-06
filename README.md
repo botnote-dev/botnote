@@ -572,6 +572,45 @@ The skills CLI installs `SKILL.md` files only. It does not connect the agent to
 botnote, which the skills depend on: add the `/mcp` endpoint once per machine
 as shown under [MCP](#mcp).
 
+### Updating the plugin
+
+Tools and their descriptions come from the daemon and are always current.
+Skills, hooks and the curator subagent ship with the plugin and stay at the
+version that was installed, and marketplaces outside the official ones do not
+update on their own. An old plugin keeps calling tools the daemon no longer
+has.
+
+To make that visible, the plugin sends its version with every request, in the
+`X-Botnote-Plugin-Version` header of its MCP configuration (Claude Code,
+Cursor) and of the Claude Code session hooks. When that version is at least
+one minor version behind the daemon (same major version), the opening brief
+starts with one line naming both versions: in the `opening_brief` tool, in
+`POST /v1/opening-brief` (also as the `pluginNotice` field) and in what the
+`SessionStart` hook prints. A patch-level difference, a newer plugin and a
+request without the header add nothing.
+
+```bash
+# Claude Code
+claude plugin marketplace update botnote
+claude plugin update botnote@botnote
+
+# Codex: refresh the marketplace, then add the plugin again
+codex plugin marketplace upgrade botnote-plugins
+codex plugin add botnote@botnote-plugins
+```
+
+In Cursor, update the plugin under **Plugins**. Then start a new session.
+
+Two kinds of install cannot report a version, so nothing warns when they
+fall behind; update them whenever you upgrade the daemon:
+
+- The Codex plugin carries skills only and has no MCP configuration of its
+  own. The connection made with `codex mcp add` sends no plugin version.
+- Stand-alone skill copies installed with `npx skills add` are plain
+  `SKILL.md` files. Run `npx skills update` to refresh them
+  (`npx skills list` shows where they are installed). A copy made by hand
+  has to be replaced by hand from `plugins/botnote/skills/`.
+
 ### Known limitation: restart sessions after a plugin update
 
 Plugin clients (Claude Code, Codex, Cursor) cache the plugin under a
@@ -597,7 +636,7 @@ botnote exposes the following tools + resources at `/mcp`.
 | `get_project` | `readOnly` | Fetch a project by key, including its description |
 | `create_project` | — | Create a project |
 | `update_project` | `destructive idempotent` | Update project status, name, description, color, or icon |
-| `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID. A repeating task comes with its schedule |
+| `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID. Returns compact text: a summary line, the fields that are set (parent, due, pinned, schedule of a repeating task, author), the whole body, then the children |
 | `get_entity_by_key` | `readOnly` | Fetch one task or note by human-readable identifier, e.g. `DEMO-12` |
 | `create_task` | `idempotent` | Create a structured task; `recurrence` makes it repeat |
 | `skip_occurrence` | `destructive` | Skip the current recurring occurrence and advance the series |

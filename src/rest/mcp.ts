@@ -12,6 +12,12 @@ export function isMcpPath(url: string): boolean {
 // calls are trusted exactly as much as the /mcp request that caused them.
 const IDENTITY_HEADERS = ["authorization", "cookie", "x-forwarded-for", "cf-connecting-ip"] as const;
 
+/** Sent by the plugin's MCP config and session hook: the plugin's version. */
+export const PLUGIN_VERSION_HEADER = "x-botnote-plugin-version";
+// Replayed the same way, so the opening brief a tool fetches can tell the
+// agent that the plugin which configured this connection is out of date.
+const REPLAYED_HEADERS = [...IDENTITY_HEADERS, PLUGIN_VERSION_HEADER] as const;
+
 /**
  * fetch() that dispatches into this Fastify instance instead of the network.
  * MCP tools stay ordinary REST clients (same routes, validation, auth and
@@ -25,7 +31,7 @@ function inProcessFetch(app: FastifyInstance, caller: FastifyRequest): typeof fe
     new Headers(init?.headers).forEach((value, key) => {
       headers[key] = value;
     });
-    for (const name of IDENTITY_HEADERS) {
+    for (const name of REPLAYED_HEADERS) {
       const value = caller.headers[name];
       if (typeof value === "string") headers[name] = value;
       else delete headers[name];

@@ -20,7 +20,8 @@
     "botnote": {
       "url": "${BOTNOTE_URL}/mcp",
       "headers": {
-        "Authorization": "Bearer ${BOTNOTE_TOKEN}"
+        "Authorization": "Bearer ${BOTNOTE_TOKEN}",
+        "X-Botnote-Plugin-Version": "0.5.10"
       }
     }
   },
