@@ -408,3 +408,73 @@ describe("what puts an item in someone's Inbox", () => {
     expect(await inbox(ann)).toEqual([]);
   });
 });
+
+describe("losing access", () => {
+  const titles = async (who: Who) =>
+    ((await call("GET", "/v1/notifications", who)).json() as Array<{ entity: { title: string } }>).map(
+      (i) => i.entity.title
+    );
+  const rowsFor = async (userId: string) =>
+    Number(
+      (await db.execute<{ n: string }>(sql`SELECT count(*) AS n FROM notifications WHERE recipient_user_id = ${userId}::uuid`))
+        .rows[0]!.n
+    );
+
+  it("a project turning private removes other people's items about it for good", async () => {
+    const project = (await call("POST", "/v1/projects", ann, { key: "TMP", name: "Temp", visibility: "shared" })).json();
+    const t = await task(annScope, project.id, "In a project that closes");
+    await notify(benId, t.id, { actorUserId: annId });
+    await notify(annId, t.id, { actorUserId: benId });
+    expect(await titles(ben)).toEqual(["In a project that closes"]);
+
+    await call("PATCH", `/v1/projects/${project.id}`, ann, { visibility: "private" });
+    expect(await titles(ben)).toEqual([]);
+    expect((await call("GET", "/v1/notifications/count", ben)).json().unread).toBe(0);
+    expect(await rowsFor(benId)).toBe(0);
+    expect(await titles(ann)).toEqual(["In a project that closes"]);
+
+    await call("PATCH", `/v1/projects/${project.id}`, ann, { visibility: "shared" });
+    expect(await titles(ben)).toEqual([]);
+  });
+
+  it("moving a task out of sight hides the item and moving it back shows it again", async () => {
+    const t = await task(annScope, sharedProject, "Moves around");
+    await notify(benId, t.id, { actorUserId: annId });
+    await call("PATCH", `/v1/entities/${t.id}`, ann, { projectId: annPrivateProject });
+    expect(await titles(ben)).toEqual([]);
+    await call("PATCH", `/v1/entities/${t.id}`, ann, { projectId: sharedProject });
+    expect(await titles(ben)).toEqual(["Moves around"]);
+  });
+
+  it("trashing hides, restoring shows, purging deletes", async () => {
+    const t = await task(annScope, sharedProject, "Trash cycle");
+    await notify(benId, t.id, { actorUserId: annId });
+    await call("DELETE", `/v1/entities/${t.id}`, ann);
+    expect(await titles(ben)).toEqual([]);
+    expect(await rowsFor(benId)).toBe(1);
+    await call("POST", `/v1/entities/${t.id}/restore`, ann);
+    expect(await titles(ben)).toEqual(["Trash cycle"]);
+    await db.execute(sql`DELETE FROM entities WHERE id = ${t.id}::uuid`);
+    expect(await rowsFor(benId)).toBe(0);
+  });
+
+  it("removing a member deletes their items and keeps the ones they caused", async () => {
+    const invite = (await call("POST", "/v1/invites", ann, {})).json();
+    const joined = await call("POST", "/v1/auth/invite/accept", {}, {
+      token: invite.token,
+      email: "cat@example.com",
+      name: "Cat",
+      password: "yet another password"
+    });
+    const catId = joined.json().user.id as string;
+    const t = await task(annScope, sharedProject, "Cat was here");
+    await notify(catId, t.id, { actorUserId: annId });
+    await notify(annId, t.id, { type: "worklog_added", actorUserId: catId });
+
+    const removed = await call("DELETE", `/v1/members/${catId}`, ann);
+    expect(removed.statusCode, removed.body).toBeLessThan(300);
+    expect(await rowsFor(catId)).toBe(0);
+    const anns = (await call("GET", "/v1/notifications", ann)).json();
+    expect(anns).toMatchObject([{ entity: { title: "Cat was here" }, actor: { name: "Cat" } }]);
+  });
+});

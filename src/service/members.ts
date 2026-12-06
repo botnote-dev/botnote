@@ -4,6 +4,7 @@ import type { Database } from "../db/client.js";
 import {
   entities,
   projects,
+  notifications,
   sessions,
   tokens,
   users,
@@ -328,6 +329,10 @@ export async function removeMember(scope: Scope, db: Database["db"], userId: str
       .delete(tokens)
       .where(and(eq(tokens.workspaceId, scope.workspaceId), eq(tokens.userId, userId)));
     await tx.delete(sessions).where(eq(sessions.userId, userId));
+    // Items the person caused for others stay, and keep showing their name.
+    await tx
+      .delete(notifications)
+      .where(and(eq(notifications.workspaceId, scope.workspaceId), eq(notifications.recipientUserId, userId)));
     await tx.update(users).set({ disabledAt: new Date() }).where(eq(users.id, userId));
     await tx
       .update(entities)
