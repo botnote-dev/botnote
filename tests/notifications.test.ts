@@ -214,3 +214,61 @@ describe("notification storage", () => {
     expect((await list(annScope, db)).map((i) => i.entity.title).sort()).toEqual(["new read", "new unread"]);
   });
 });
+
+describe("Inbox over REST", () => {
+  it("lists, counts and marks read for the caller only", async () => {
+    const shared = await task(annScope, sharedProject, "Review the 发布 checklist");
+    const secret = await task(annScope, annPrivateProject, "Ann's private task");
+    const entry = await write(annScope, db, {
+      kind: "worklog",
+      projectId: sharedProject,
+      parentId: shared.id,
+      ...base,
+      body: "First line.\n\n  Second   line with   spaces."
+    });
+    await notify(benId, shared.id, { type: "worklog_added", sourceEntityId: entry.id, actorUserId: annId });
+    await notify(benId, shared.id, { type: "decision_requested" });
+    await notify(benId, secret.id, { actorUserId: annId });
+
+    const listed = (await call("GET", "/v1/notifications", ben)).json();
+    expect(listed).toHaveLength(2);
+    const worklog = listed.find((i: { type: string }) => i.type === "worklog_added");
+    expect(worklog).toMatchObject({
+      read: false,
+      eventCount: 1,
+      payload: {},
+      actor: { name: "ann", agent: false },
+      entity: { id: shared.id, ref: `HOME-${shared.sequenceId}`, title: "Review the 发布 checklist", status: "open" },
+      excerpt: "First line. Second line with spaces."
+    });
+    expect(JSON.stringify(listed)).not.toContain("private");
+    expect((await call("GET", "/v1/notifications/count", ben)).json()).toEqual({ unread: 2, decisions: 1 });
+    expect((await call("GET", "/v1/notifications", ann)).json()).toEqual([]);
+
+    const swept = await call("POST", "/v1/notifications/read", ben, { all: true });
+    expect(swept.json()).toEqual({ updated: 1 });
+    expect((await call("POST", "/v1/notifications/read", ben, { all: true })).json()).toEqual({ updated: 0 });
+    const unread = (await call("GET", "/v1/notifications?unread=true", ben)).json();
+    expect(unread.map((i: { type: string }) => i.type)).toEqual(["decision_requested"]);
+    expect((await call("GET", "/v1/notifications?limit=1", ben)).json()).toHaveLength(1);
+
+    expect((await call("POST", "/v1/notifications/read", ann, { ids: [unread[0].id] })).json()).toEqual({ updated: 0 });
+    expect((await call("POST", "/v1/notifications/read", ben, { ids: [unread[0].id] })).json()).toEqual({ updated: 1 });
+    expect((await call("GET", "/v1/notifications/count", ben)).json()).toEqual({ unread: 0, decisions: 0 });
+  });
+
+  it("refuses a malformed mark-read body and an unauthenticated caller", async () => {
+    for (const body of [{}, { ids: [] }, { all: false }, { ids: ["x"] }, { all: true, entityId: annId }]) {
+      expect((await call("POST", "/v1/notifications/read", ben, body)).statusCode, JSON.stringify(body)).toBe(400);
+    }
+    expect((await call("GET", "/v1/notifications", {})).statusCode).toBe(401);
+    expect((await call("GET", "/v1/notifications/count", {})).statusCode).toBe(401);
+  });
+
+  it("documents the routes under a notifications tag", async () => {
+    const spec = (await call("GET", "/docs/json", ann)).json();
+    expect(spec.paths["/v1/notifications"].get.tags).toEqual(["notifications"]);
+    expect(spec.paths["/v1/notifications/count"].get.tags).toEqual(["notifications"]);
+    expect(spec.paths["/v1/notifications/read"].post.tags).toEqual(["notifications"]);
+  });
+});

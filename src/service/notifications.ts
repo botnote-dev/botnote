@@ -2,11 +2,13 @@ import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { notifications, type Notification, type NotificationType } from "../db/schema.js";
 import type { Executor } from "./revisions.js";
+import { userNames } from "./members.js";
 import { entityInScope, type Scope } from "./scope.js";
+import { tokenLabels } from "./tokens.js";
 
 const READ_RETENTION_DAYS = 30;
 const UNREAD_RETENTION_DAYS = 90;
-const EXCERPT_CHARS = 200;
+const EXCERPT_CHARS = 240;
 const TASK = sql`ne`;
 
 export interface EmitInput {
@@ -131,7 +133,7 @@ export async function list(scope: Scope, db: Database["db"], input: ListInput = 
              ne.kind AS e_kind, ne.title AS e_title, ne.body AS e_body, ne.status AS e_status,
              ne.project_id AS e_project_id, ne.sequence_id AS e_sequence_id,
              p.key AS project_key,
-             left(se.body, ${EXCERPT_CHARS}) AS source_body
+             left(regexp_replace(btrim(se.body), '\\s+', ' ', 'g'), ${EXCERPT_CHARS}) AS source_body
       FROM notifications n
       JOIN entities ne ON ne.id = n.entity_id
       LEFT JOIN projects p ON p.id = ne.project_id
@@ -205,7 +207,11 @@ export async function markRead(scope: Scope, db: Database["db"], input: MarkRead
   const mine = and(
     eq(notifications.recipientUserId, scope.userId),
     eq(notifications.workspaceId, scope.workspaceId),
-    isNull(notifications.readAt)
+    isNull(notifications.readAt),
+    // Same rule as reading: the count returned must not hint at hidden items.
+    sql`${notifications.entityId} IN (
+      SELECT ne.id FROM entities ne WHERE ne.deleted_at IS NULL AND ${entityInScope(scope, TASK)}
+    )`
   );
   const notDecision = sql`${notifications.type} <> 'decision_requested'`;
   let where;
@@ -238,4 +244,56 @@ export async function pruneExpired(db: Database["db"], now = new Date()): Promis
     )
     .returning({ id: notifications.id });
   return deleted.length;
+}
+
+export interface NotificationView {
+  id: string;
+  type: NotificationType;
+  read: boolean;
+  eventCount: number;
+  createdAt: Date;
+  lastEventAt: Date;
+  payload: Record<string, unknown>;
+  /** Who caused it. `agent` is true when the write came through an API token. */
+  actor: { name: string; agent: boolean; token?: string } | null;
+  entity: { id: string; ref: string; title: string | null; status: string; projectId: string | null };
+  excerpt: string | null;
+}
+
+/** The items as a client shows them: names instead of ids, a printable reference. */
+export async function listViews(scope: Scope, db: Database["db"], input: ListInput = {}): Promise<NotificationView[]> {
+  const items = await list(scope, db, input);
+  if (items.length === 0) return [];
+  const names = await userNames(
+    db,
+    items.map((i) => i.notification.actorUserId).filter((id): id is string => !!id)
+  );
+  const labels = items.some((i) => i.notification.actorTokenId)
+    ? await tokenLabels(scope, db)
+    : new Map<string, string>();
+  return items.map(({ notification: n, entity, excerpt }) => {
+    const name = n.actorUserId ? names.get(n.actorUserId) : undefined;
+    const token = n.actorTokenId ? labels.get(n.actorTokenId) : undefined;
+    return {
+      id: n.id,
+      type: n.type,
+      read: n.readAt != null,
+      eventCount: n.eventCount,
+      createdAt: n.createdAt,
+      lastEventAt: n.lastEventAt,
+      payload: n.payload,
+      actor: name ? { name, agent: n.actorTokenId != null, ...(token ? { token } : {}) } : null,
+      entity: {
+        id: entity.id,
+        ref:
+          entity.projectKey && entity.sequenceId != null
+            ? `${entity.projectKey}-${entity.sequenceId}`
+            : `${entity.kind}/${entity.id.slice(0, 8)}`,
+        title: entity.title,
+        status: entity.status,
+        projectId: entity.projectId
+      },
+      excerpt
+    };
+  });
 }

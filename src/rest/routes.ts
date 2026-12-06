@@ -87,6 +87,11 @@ import {
   updateWorkspaceSettings
 } from "../service/workspace_settings.js";
 import {
+  count as countNotifications,
+  listViews as listNotificationViews,
+  markRead as markNotificationsRead
+} from "../service/notifications.js";
+import {
   createSession,
   revokeSession,
   verifyMasterPassword
@@ -668,6 +673,59 @@ export async function registerRoutes(
       }
     },
     async (req) => stats(req.scope, ctx.db, StatsInput.parse(req.body ?? {}))
+  );
+
+  const NotificationsQuery = z.object({
+    unread: z.enum(["true", "false"]).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    before: z.coerce.date().optional()
+  });
+
+  app.get(
+    "/v1/notifications",
+    {
+      schema: {
+        tags: ["notifications"],
+        summary: "The caller's Inbox items, newest first; `unread=true` filters, `before` pages",
+        querystring: NotificationsQuery
+      }
+    },
+    async (req) => {
+      const { unread, limit, before } = NotificationsQuery.parse(req.query);
+      return listNotificationViews(req.scope, ctx.db, { unread: unread === "true", limit, before });
+    }
+  );
+
+  app.get(
+    "/v1/notifications/count",
+    {
+      schema: {
+        tags: ["notifications"],
+        summary: "How many Inbox items are unread, and how many of those are waiting decisions"
+      }
+    },
+    async (req) => countNotifications(req.scope, ctx.db)
+  );
+
+  const MarkNotificationsRead = z.union([
+    z.object({ ids: z.array(Uuid).min(1).max(500) }).strict(),
+    z.object({ entityId: Uuid }).strict(),
+    z.object({ all: z.literal(true) }).strict()
+  ]);
+
+  app.post(
+    "/v1/notifications/read",
+    {
+      schema: {
+        tags: ["notifications"],
+        summary:
+          "Mark Inbox items read: by `ids`, everything about one task (`entityId`), or `all`. The last two leave waiting decisions alone",
+        body: MarkNotificationsRead
+      }
+    },
+    async (req) => ({
+      updated: await markNotificationsRead(req.scope, ctx.db, MarkNotificationsRead.parse(req.body))
+    })
   );
 
   app.post(

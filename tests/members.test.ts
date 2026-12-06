@@ -289,13 +289,23 @@ describe("what a member can see", () => {
     ["POST", "/v1/search", { query: SHARED_WORD }],
     ["POST", "/v1/search", { query: "PRIV-1 BEN-1" }],
     ["GET", "/v1/tokens"],
-    ["GET", "/v1/setup/status"]
+    ["GET", "/v1/setup/status"],
+    ["GET", "/v1/notifications"],
+    ["GET", "/v1/notifications/count"]
   ];
 
   it("never returns another member's private content from any list or search", async () => {
     const pending = await ok(
       call("POST", "/v1/auth/device", {}, { clientName: "botnote CLI", hostname: "somewhere" })
     );
+    // An Inbox item about a task its recipient cannot see must stay invisible.
+    await db.execute(sql`
+      INSERT INTO notifications (recipient_user_id, type, entity_id)
+      SELECT u.id, 'assigned', e.id
+      FROM users u CROSS JOIN entities e
+      WHERE e.kind = 'task' AND u.id <> e.author_user_id
+      ON CONFLICT DO NOTHING
+    `);
     for (const [method, url, body] of [...READS, ["GET", `/v1/auth/device/${pending.userCode}`] as const]) {
       const label = `${method} ${url} ${JSON.stringify(body ?? "")}`;
       const asBen = await call(method as "GET", url, ben, body);
