@@ -1,3 +1,4 @@
+import { exactTime } from "../../lib/time";
 import { AssigneeButton } from "../tasks/Assignee";
 import { Button } from "@cloudflare/kumo/components/button";
 import { CaretLeftIcon, CaretRightIcon, PlusIcon } from "@phosphor-icons/react";
@@ -249,7 +250,7 @@ function KanbanCard({ task, project }: { task: Entity; project: Project }) {
             className={`tabular-nums shrink-0 whitespace-nowrap ${
               overdue ? "text-kumo-danger font-medium" : ""
             }`}
-            title={`${visibleDateLabel} ${new Date(visibleDate).toLocaleString()}`}
+            title={`${visibleDateLabel} ${exactTime(visibleDate)}`}
           >
             {format(new Date(visibleDate), "MMM d")}
           </span>

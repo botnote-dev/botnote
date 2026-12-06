@@ -13,6 +13,7 @@ import { ParentChip, SubtaskProgress } from "./hierarchy";
 import { PriorityIcon, PRIORITY_LABEL, RecurrenceIcon } from "./icons";
 import { StatusPickerButton } from "./StatusPickerButton";
 import { isRecurring, isTaskOverdue } from "./utils";
+import { exactTime } from "../../lib/time";
 
 const PRIORITY_OPTIONS: Priority[] = ["urgent", "high", "medium", "low", "none"];
 
@@ -100,7 +101,7 @@ export function TaskRow({
           {visibleDate && (
             <span
               className={`text-xxs tabular-nums shrink-0 sm:order-6 ${overdue ? "text-kumo-danger font-medium" : "text-kumo-subtle"}`}
-              title={`${visibleDateLabel} ${new Date(visibleDate).toLocaleString()}`}
+              title={`${visibleDateLabel} ${exactTime(visibleDate)}`}
             >
               {format(new Date(visibleDate), "MMM d")}
             </span>
