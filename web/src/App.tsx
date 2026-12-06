@@ -38,6 +38,7 @@ export default function App() {
               <Route path="/okr" element={<OkrPage />} />
               <Route path="/trash" element={<TrashPage />} />
               <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/settings/:section" element={<SettingsPage />} />
               <Route path="/p/:key" element={<ProjectPage />} />
               <Route path="/p/:key/e/:id" element={<EntityDetailPage />} />
               <Route path="/search" element={<SearchPage />} />

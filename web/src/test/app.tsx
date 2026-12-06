@@ -25,6 +25,7 @@ export function stubBrowser(respond?: Responder) {
     dispatchEvent: () => false
   })) as typeof window.matchMedia;
   Element.prototype.getAnimations ??= () => [];
+  Element.prototype.scrollIntoView ??= () => {};
   vi.stubGlobal(
     "ResizeObserver",
     class {

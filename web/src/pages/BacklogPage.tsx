@@ -7,6 +7,7 @@ import { AssigneeFilter } from "../components/tasks/AssigneeFilter";
 import { TaskRow } from "../components/tasks/TaskRow";
 import { projectLookup } from "../components/tasks/utils";
 import { useModals } from "../state/modals";
+import { usePageTitle } from "../lib/pageTitle";
 
 const PRIORITY_ORDER: Record<string, number> = {
   urgent: 0,
@@ -17,6 +18,7 @@ const PRIORITY_ORDER: Record<string, number> = {
 };
 
 export function BacklogPage() {
+  usePageTitle("Backlog");
   const { data: tasksData, isLoading } = useTasksRange({
     includeBacklog: true,
     includeDone: false

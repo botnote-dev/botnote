@@ -23,12 +23,14 @@ import { isTaskOverdue } from "../components/tasks/utils";
 import { displayTitle, isUntitled } from "../lib/entityTitle";
 import { actorText } from "../lib/actor";
 import { PROJECT_STATUS_GROUPS, PROJECT_STATUS_LABEL } from "../lib/projectStatus";
+import { usePageTitle } from "../lib/pageTitle";
 
 const DEFAULT_COLLAPSED_GROUPS: Partial<Record<ProjectStatus, boolean>> = {
   archived: true
 };
 
 export function OverviewPage() {
+  usePageTitle("Overview");
   const { data: projects } = useProjects({ includeArchived: true });
   const { data: recent } = useRecent({ limit: 20 });
   // One workspace-wide query feeds every card's open/overdue counts.

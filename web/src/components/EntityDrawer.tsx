@@ -66,6 +66,7 @@ import { useDrawer } from "../hooks/useDrawer";
 import { useUndoableDelete } from "../hooks/useUndoableDelete";
 import { displayTitle, isUntitled } from "../lib/entityTitle";
 import { actorText } from "../lib/actor";
+import { useOverlayTitle } from "../lib/pageTitle";
 import { useModals } from "../state/modals";
 import { parseRRule, RECURRENCE_PRESETS, RECURRENCE_WEEKDAYS } from "../lib/rrule";
 import { applyRecurrenceScope } from "../lib/recurrenceScope";
@@ -262,6 +263,12 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEditing, diff]);
+
+  useOverlayTitle(
+    entity
+      ? [entityKey(entity, projects ?? []), displayTitle(entity)].filter(Boolean).join(" · ")
+      : null
+  );
 
   if (isLoading || !entity) {
     return (

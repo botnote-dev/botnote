@@ -4,6 +4,7 @@ import { SignInIcon, UserPlusIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, type AuthStatus } from "../api/client";
+import { usePageTitle } from "../lib/pageTitle";
 
 const PASSWORD_MIN_LENGTH = 8;
 
@@ -31,6 +32,7 @@ function failureText(err: unknown, mode: Mode): string {
 }
 
 export function LoginPage() {
+  usePageTitle("Sign in");
   const [mode, setMode] = useState<Mode>("loading");
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [name, setName] = useState("");

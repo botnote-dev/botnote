@@ -54,7 +54,8 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { MemberAvatar } from "../components/tasks/Assignee";
 import { squareAvatar } from "../lib/avatarImage";
-import { useNavigate } from "react-router-dom";
+import { Link as RouterLink, Navigate, useNavigate, useParams } from "react-router-dom";
+import { usePageTitle } from "../lib/pageTitle";
 import { api, type AccountUser, type Invite, type Member } from "../api/client";
 import {
   useBackfillEmbeddings,
@@ -76,7 +77,7 @@ const MAX_EMBEDDING_BACKFILL = 100000;
 
 const CARD = "rounded-lg border border-kumo-line bg-kumo-base";
 
-type TabId = "account" | "members" | "tokens" | "cli" | "plugin" | "embedding" | "mcp" | "about";
+type TabId = "account" | "members" | "tokens" | "cli" | "plugin" | "embeddings" | "mcp" | "about";
 
 interface TabDef {
   id: TabId;
@@ -84,19 +85,26 @@ interface TabDef {
   icon: Icon;
 }
 
+const DEFAULT_TAB: TabId = "account";
+
 const TABS: TabDef[] = [
   { id: "account", label: "Account", icon: UserIcon },
   { id: "members", label: "Members", icon: UsersIcon },
   { id: "tokens", label: "API tokens", icon: KeyIcon },
   { id: "cli", label: "CLI", icon: TerminalWindowIcon },
   { id: "plugin", label: "Plugin", icon: PuzzlePieceIcon },
-  { id: "embedding", label: "Embeddings", icon: BrainIcon },
+  { id: "embeddings", label: "Embeddings", icon: BrainIcon },
   { id: "mcp", label: "MCP", icon: PlugIcon },
   { id: "about", label: "About", icon: InfoIcon }
 ];
 
 export function SettingsPage() {
-  const [tab, setTab] = useState<TabId>("account");
+  const { section } = useParams<{ section: string }>();
+  const navigate = useNavigate();
+  const current = TABS.find((t) => t.id === section);
+  usePageTitle(current ? `Settings · ${current.label}` : "Settings");
+  if (!current) return <Navigate to={`/settings/${DEFAULT_TAB}`} replace />;
+  const tab = current.id;
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-kumo-canvas md:flex-row">
@@ -113,9 +121,8 @@ export function SettingsPage() {
             const active = tab === t.id;
             return (
               <li key={t.id}>
-                <button
-                  type="button"
-                  onClick={() => setTab(t.id)}
+                <RouterLink
+                  to={`/settings/${t.id}`}
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none",
@@ -126,7 +133,7 @@ export function SettingsPage() {
                 >
                   <t.icon size={15} className={active ? "text-kumo-brand" : "text-kumo-placeholder"} />
                   {t.label}
-                </button>
+                </RouterLink>
               </li>
             );
           })}
@@ -139,7 +146,7 @@ export function SettingsPage() {
           size="sm"
           tabs={TABS.map((t) => ({ value: t.id, label: t.label }))}
           value={tab}
-          onValueChange={(v) => setTab(v as TabId)}
+          onValueChange={(v) => navigate(`/settings/${v}`)}
         />
       </div>
 
@@ -150,7 +157,7 @@ export function SettingsPage() {
           {tab === "tokens" && <TokensSection />}
           {tab === "cli" && <CliSection />}
           {tab === "plugin" && <PluginSection />}
-          {tab === "embedding" && <EmbeddingSection />}
+          {tab === "embeddings" && <EmbeddingSection />}
           {tab === "mcp" && <McpSection />}
           {tab === "about" && <AboutSection />}
         </div>
