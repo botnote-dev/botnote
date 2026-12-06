@@ -22,6 +22,8 @@ daemon on the same machine, which needs no token. `BOTNOTE_URL` and
 
 ```bash
 botnote today                                   # today + overdue tasks
+botnote tasks --project OPS                     # unfinished tasks in one project
+botnote show OPS-12                             # one task: body, sub-tasks, latest worklog
 botnote task "Rotate the staging certs" --project OPS --due 2026-10-01
 botnote worklog OPS-12 "Renewed staging, prod still pending"
 botnote done OPS-12 --worklog "Both environments renewed"
