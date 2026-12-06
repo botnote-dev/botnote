@@ -70,6 +70,24 @@ function pruneOldState() {
   }
 }
 
+// The daemon compares this with its own version and puts an update notice at
+// the top of the opening brief when the plugin has fallen behind.
+function pluginVersion() {
+  try {
+    return JSON.parse(readFileSync(new URL("../.claude-plugin/plugin.json", import.meta.url), "utf8")).version;
+  } catch {
+    return undefined;
+  }
+}
+
+function requestHeaders(token) {
+  const headers = { "content-type": "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const version = pluginVersion();
+  if (typeof version === "string" && version) headers["x-botnote-plugin-version"] = version;
+  return headers;
+}
+
 function setting(value) {
   const v = value?.trim();
   return v && !v.startsWith("${") ? v : undefined;
@@ -96,8 +114,7 @@ function daemon() {
 async function onSessionStart() {
   if (/^(0|false|off|no)$/i.test(process.env.BOTNOTE_SESSION_BRIEF || "")) return;
   const { url, token } = daemon();
-  const headers = { "content-type": "application/json" };
-  if (token) headers.authorization = `Bearer ${token}`;
+  const headers = requestHeaders(token);
   const signal = AbortSignal.timeout(HTTP_TIMEOUT_MS);
 
   const body = { recentLimit: 5 };
@@ -109,14 +126,17 @@ async function onSessionStart() {
 
   const res = await fetch(`${url}/v1/opening-brief`, { method: "POST", headers, body: JSON.stringify(body), signal });
   if (!res.ok) return;
-  const markdown = String((await res.json()).markdown || "").trim();
-  if (!markdown) return;
+  const reply = await res.json();
+  const full = String(reply.markdown || "").trim();
+  if (!full) return;
+  const notice = typeof reply.pluginNotice === "string" && full.startsWith(reply.pluginNotice) ? reply.pluginNotice : "";
+  const markdown = full.slice(notice.length).trim();
   const brief =
     markdown.length > BRIEF_MAX_CHARS
       ? `${markdown.slice(0, BRIEF_MAX_CHARS)}\n\n[Brief cut here. Call the opening_brief tool for the rest.]`
       : markdown;
   process.stdout.write(
-    `botnote opening brief, loaded when the session started. Call the opening_brief tool with a project key for one project's full context.\n\n${brief}\n`
+    `${notice ? `${notice}\n\n` : ""}botnote opening brief, loaded when the session started. Call the opening_brief tool with a project key for one project's full context.\n\n${brief}\n`
   );
 }
 
@@ -218,11 +238,9 @@ async function onStop(event) {
   if (!state.taskRef) return;
   const { url, token } = daemon();
   const summary = String(event.last_assistant_message || "").trim().slice(0, 2000);
-  const headers = { "content-type": "application/json" };
-  if (token) headers.authorization = `Bearer ${token}`;
   await fetch(`${url}/v1/tasks/${encodeURIComponent(state.taskRef)}/session-snapshot`, {
     method: "PUT",
-    headers,
+    headers: requestHeaders(token),
     body: JSON.stringify({
       sessionId: String(event.session_id),
       client: "claude-code",

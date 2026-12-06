@@ -27,7 +27,12 @@ import {
 } from "../service/entities.js";
 import { attachHierarchy } from "../service/hierarchy.js";
 import { callerIdentity, formatIdentity } from "../service/identity.js";
-import { formatOpeningBrief, openingBrief } from "../service/opening_brief.js";
+import {
+  formatOpeningBrief,
+  openingBrief,
+  pluginUpdateNotice,
+  type OpeningBrief
+} from "../service/opening_brief.js";
 import {
   createProject,
   getProject,
@@ -144,6 +149,7 @@ import {
   Uuid
 } from "../service/types.js";
 import { VERSION } from "../version.js";
+import { PLUGIN_VERSION_HEADER } from "./mcp.js";
 import { attachActorLabels } from "./attribution.js";
 import { requestOrigin, sessionCookieSecure } from "./auth.js";
 import type { ServerContext } from "./server.js";
@@ -190,6 +196,23 @@ const LinkBody = LinkInput.omit({ fromId: true });
  * hybrid search, and `bodyTsv` is the tsvector used by BM25 — neither is
  * useful to REST consumers (web or agent) and both add significant token noise.
  */
+function serializeOpeningBrief(brief: OpeningBrief, req: FastifyRequest) {
+  const pluginVersion = req.headers[PLUGIN_VERSION_HEADER];
+  const pluginNotice = pluginUpdateNotice(typeof pluginVersion === "string" ? pluginVersion : undefined, VERSION);
+  const markdown = formatOpeningBrief(brief);
+  return {
+    ...brief,
+    pinnedNotes: serializeEntities(brief.pinnedNotes),
+    openTasks: serializeEntities(brief.openTasks),
+    latestWorklog: serializeEntities(brief.latestWorklog),
+    // Pre-0.2.16 plugins read the old field name.
+    latestComments: serializeEntities(brief.latestWorklog),
+    recent: serializeEntities(brief.recent),
+    markdown: pluginNotice ? `${pluginNotice}\n\n${markdown}` : markdown,
+    ...(pluginNotice ? { pluginNotice } : {})
+  };
+}
+
 function serializeEntity(e: Entity) {
   const { bodyVec: _bv, bodyTsv: _bt, ...rest } = e;
   return rest;
@@ -499,16 +522,7 @@ export async function registerRoutes(
       const bodyOpts = OpeningBriefBody.parse(req.body);
       const input = OpeningBriefInput.parse({ projectId: id, recentLimit: bodyOpts?.recentLimit });
       const brief = await openingBrief(req.scope, ctx.db, input, { tokenId: req.actorTokenId });
-      return {
-        ...brief,
-        pinnedNotes: serializeEntities(brief.pinnedNotes),
-        openTasks: serializeEntities(brief.openTasks),
-        latestWorklog: serializeEntities(brief.latestWorklog),
-        // Pre-0.2.16 plugins read the old field name.
-        latestComments: serializeEntities(brief.latestWorklog),
-        recent: serializeEntities(brief.recent),
-        markdown: formatOpeningBrief(brief)
-      };
+      return serializeOpeningBrief(brief, req);
     }
   );
 
@@ -528,16 +542,7 @@ export async function registerRoutes(
     async (req) => {
       const input = OpeningBriefInput.parse(req.body ?? {});
       const brief = await openingBrief(req.scope, ctx.db, input, { tokenId: req.actorTokenId });
-      return {
-        ...brief,
-        pinnedNotes: serializeEntities(brief.pinnedNotes),
-        openTasks: serializeEntities(brief.openTasks),
-        latestWorklog: serializeEntities(brief.latestWorklog),
-        // Pre-0.2.16 plugins read the old field name.
-        latestComments: serializeEntities(brief.latestWorklog),
-        recent: serializeEntities(brief.recent),
-        markdown: formatOpeningBrief(brief)
-      };
+      return serializeOpeningBrief(brief, req);
     }
   );
 
