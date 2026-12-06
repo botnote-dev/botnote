@@ -1,3 +1,5 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -476,5 +478,108 @@ describe("losing access", () => {
     expect(await rowsFor(catId)).toBe(0);
     const anns = (await call("GET", "/v1/notifications", ann)).json();
     expect(anns).toMatchObject([{ entity: { title: "Cat was here" }, actor: { name: "Cat" } }]);
+  });
+});
+
+describe("asking for a decision", () => {
+  let annToken: Who;
+  const post = (who: Who, id: string, body: Record<string, unknown>) =>
+    call("POST", `/v1/entities/${id}/worklog`, who, body);
+  const decisions = async (who: Who) =>
+    ((await call("GET", "/v1/notifications", who)).json() as Array<{
+      id: string;
+      type: string;
+      read: boolean;
+      eventCount: number;
+      payload: Record<string, unknown>;
+      excerpt: string | null;
+    }>).filter((i) => i.type === "decision_requested");
+
+  beforeAll(async () => {
+    const mint = async (who: Who, name: string) =>
+      ({ bearer: (await call("POST", "/v1/tokens", who, { name })).json().plaintext as string });
+    annToken = await mint(ann, "ann decisions");
+  });
+
+  it("goes to the person the agent acts for, and a newer question replaces it", async () => {
+    const t = await task(annScope, sharedProject, "Needs a choice");
+    const asked = await post(annToken, t.id, { body: "Keychain or file?", needsDecision: true, actorKind: "agent" });
+    expect(asked.statusCode, asked.body).toBeLessThan(300);
+    expect(asked.json().metadata).toMatchObject({ needsDecision: true });
+    expect(await decisions(ann)).toMatchObject([{ read: false, eventCount: 1, excerpt: "Keychain or file?" }]);
+    expect((await call("GET", "/v1/notifications/count", ann)).json()).toEqual({ unread: 1, decisions: 1 });
+
+    await post(annToken, t.id, { body: "Actually: flag on or off?", needsDecision: true });
+    expect(await decisions(ann)).toMatchObject([{ read: false, eventCount: 1, excerpt: "Actually: flag on or off?" }]);
+    expect(await decisions(ben)).toEqual([]);
+  });
+
+  it("the add_worklog tool says who was asked", async () => {
+    const t = await task(annScope, sharedProject, "Asked over MCP");
+    await server.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = server.server.address() as { port: number };
+    const client = new Client({ name: "inbox-test", version: "0.0.1" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${annToken.bearer}` } }
+      })
+    );
+    try {
+      const res = await client.callTool({
+        name: "add_worklog",
+        arguments: { id: `HOME-${t.sequenceId}`, body: "Flag on or off by default?", needsDecision: true }
+      });
+      const text = (res.content as Array<{ text: string }>)[0]!.text;
+      expect(text).toContain("decision requested from ann");
+      expect(text).toContain("Do not continue this part until it is answered");
+    } finally {
+      await client.close();
+    }
+    expect(await decisions(ann)).toMatchObject([{ read: false, excerpt: "Flag on or off by default?" }]);
+  });
+
+  it("is refused on a memory", async () => {
+    const note = (await call("POST", "/v1/notes", ann, { projectId: sharedProject, title: "M", body: "x" })).json();
+    expect((await post(annToken, note.id, { body: "?", needsDecision: true })).statusCode).toBe(400);
+  });
+
+  it("is answered by the person writing on the task in the browser", async () => {
+    const t = await task(annScope, sharedProject, "Answered");
+    await post(annToken, t.id, { body: "A or B?", needsDecision: true });
+    await post(ben, t.id, { body: "I would pick A" });
+    expect(await decisions(ann)).toMatchObject([{ read: false }]);
+
+    const answer = (await post(ann, t.id, { body: "Use B." })).json();
+    expect(await decisions(ann)).toMatchObject([{ read: true, payload: { answerId: answer.id } }]);
+    expect((await call("GET", "/v1/notifications/count", ann)).json().decisions).toBe(0);
+  });
+
+  it("is closed without an answer when the agent writes on or the task is closed", async () => {
+    const moved = await task(annScope, sharedProject, "Moved on");
+    await post(annToken, moved.id, { body: "A or B?", needsDecision: true });
+    await post(annToken, moved.id, { body: "Went with A as told in the session." });
+    const [first] = await decisions(ann);
+    expect(first).toMatchObject({ read: true });
+    expect(first!.payload).not.toHaveProperty("answerId");
+
+    const closed = await task(annScope, sharedProject, "Closed");
+    await post(annToken, closed.id, { body: "Ship it?", needsDecision: true });
+    await call("PATCH", `/v1/entities/${closed.id}`, ben, { status: "done" });
+    const items = await decisions(ann);
+    expect(items.every((i) => i.read)).toBe(true);
+  });
+
+  it("on someone else's task: the assignee hears of the entry, the asker gets the question", async () => {
+    const res = await call("POST", "/v1/tasks", ann, {
+      projectId: sharedProject,
+      title: "Ben's task",
+      assignee: "ben@example.com"
+    });
+    await db.execute(sql`TRUNCATE notifications`);
+    await post(annToken, res.json().id, { body: "Which API?", needsDecision: true });
+    const types = async (who: Who) =>
+      ((await call("GET", "/v1/notifications", who)).json() as Array<{ type: string }>).map((i) => i.type);
+    expect(await types(ben)).toEqual(["worklog_added"]);
+    expect(await types(ann)).toEqual(["decision_requested"]);
   });
 });

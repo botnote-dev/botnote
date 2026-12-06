@@ -26,7 +26,7 @@ beforeAll(async () => {
     RESTART IDENTITY CASCADE
   `);
 
-  server = await buildServer({ db: rawDb, embedding, logLevel: "warn" });
+  server = await buildServer({ db: rawDb, embedding, logLevel: "warn", rateLimitMax: 100000 });
   await server.listen({ port: 0, host: "127.0.0.1" });
   const addr = server.server.address();
   if (typeof addr === "object" && addr !== null) {
@@ -639,6 +639,24 @@ describe("botnote MCP", () => {
 
   it.each(WORKLOG_BODIES)("worklog nudge for %j is %s", (body, nudge) => {
     expect(mentionsRemainingWork(body, "BOT-268")).toBe(nudge);
+  });
+
+  it("add_worklog with needsDecision on an instance without accounts writes the entry and says nobody is notified", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "NDC", name: "Needs decision" } });
+    await client.callTool({ name: "create_task", arguments: { projectId: "NDC", title: "Blocked" } });
+    const text = textOf(
+      await client.callTool({
+        name: "add_worklog",
+        arguments: { id: "NDC-1", body: "Keychain or file? Still need to pick one.", needsDecision: true }
+      })
+    );
+    expect(text).toContain("added worklog entry");
+    expect(text).toContain("no member to notify");
+    expect(text).not.toContain("parentId=NDC-1");
+    const listed = textOf(await client.callTool({ name: "list_worklog", arguments: { id: "NDC-1" } }));
+    expect(listed).toContain("Keychain or file?");
+    const [{ n }] = (await rawDb.execute<{ n: string }>(sql`SELECT count(*) AS n FROM notifications`)).rows as [{ n: string }];
+    expect(Number(n)).toBe(0);
   });
 
   it("nudges after a worklog entry only when it states untracked unfinished work", async () => {

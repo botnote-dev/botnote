@@ -117,6 +117,8 @@ export const CreateWorklogEntryInput = z.object({
   body: z.string().min(1),
   actorKind: ActorKindEnum.default("human"),
   metadata: z.record(z.unknown()).default({}),
+  /** The writer cannot continue without a choice from the person it acts for. */
+  needsDecision: z.boolean().default(false),
   idempotencyKey: z.string().min(1).max(200).nullish()
 });
 export type CreateWorklogEntryInput = z.infer<typeof CreateWorklogEntryInput>;

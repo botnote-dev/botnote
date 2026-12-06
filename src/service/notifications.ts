@@ -63,6 +63,56 @@ export async function emit(db: Executor, input: EmitInput): Promise<void> {
   }
 }
 
+/**
+ * Ask a person for a decision on a task. A newer question replaces an
+ * unanswered one: the earlier text stays in the task's worklog, and the
+ * Inbox shows what is being asked now.
+ */
+export async function requestDecision(
+  db: Executor,
+  input: Omit<EmitInput, "type" | "sourceEntityId"> & { sourceEntityId: string }
+): Promise<void> {
+  await db
+    .delete(notifications)
+    .where(
+      and(
+        eq(notifications.recipientUserId, input.recipientUserId),
+        eq(notifications.entityId, input.entityId),
+        eq(notifications.type, "decision_requested"),
+        isNull(notifications.readAt)
+      )
+    );
+  await emit(db, { ...input, type: "decision_requested" });
+}
+
+/**
+ * Close waiting decisions on a task. With `answerId` the entry is the
+ * person's answer; without it the question was overtaken (the agent moved
+ * on, or the task was closed). `recipientUserId` limits it to one person.
+ */
+export async function closeDecisions(
+  db: Executor,
+  entityId: string,
+  opts: { recipientUserId?: string; answerId?: string } = {}
+): Promise<void> {
+  await db
+    .update(notifications)
+    .set({
+      readAt: new Date(),
+      ...(opts.answerId
+        ? { payload: sql`${notifications.payload} || ${JSON.stringify({ answerId: opts.answerId })}::jsonb` }
+        : {})
+    })
+    .where(
+      and(
+        eq(notifications.entityId, entityId),
+        eq(notifications.type, "decision_requested"),
+        isNull(notifications.readAt),
+        opts.recipientUserId ? eq(notifications.recipientUserId, opts.recipientUserId) : undefined
+      )
+    );
+}
+
 export interface NotificationItem {
   notification: Notification;
   entity: {

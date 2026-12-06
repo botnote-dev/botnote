@@ -11,7 +11,12 @@ import {
   type ContentFieldKey
 } from "./recurrence.js";
 import { findParentCycles } from "./hierarchy.js";
-import { emit as emitNotification, type EmitInput } from "./notifications.js";
+import {
+  closeDecisions,
+  emit as emitNotification,
+  requestDecision,
+  type EmitInput
+} from "./notifications.js";
 import { canSeeLocation, resolveAssignee } from "./members.js";
 import { recordRevision, type Executor, type RevisionSnapshot } from "./revisions.js";
 import { entityInScope, entityVisible, projectVisible, type Scope } from "./scope.js";
@@ -268,7 +273,7 @@ export async function addWorklogEntry(
   scope: Scope,
   db: Database["db"],
   parentIdOrPrefix: string,
-  input: CreateWorklogEntryInput,
+  input: Omit<CreateWorklogEntryInput, "needsDecision"> & { needsDecision?: boolean },
   attribution: WriteAttribution = {}
 ): Promise<Entity> {
   const parent = await get(scope, db, parentIdOrPrefix);
@@ -277,23 +282,47 @@ export async function addWorklogEntry(
   if (parent.kind === "worklog") {
     throw clientError("worklog entries cannot be nested; log on the task itself", 400);
   }
+  if (input.needsDecision && parent.kind !== "task") {
+    throw clientError("a decision can only be requested on a task", 400);
+  }
   // An entry on someone else's task tells its assignee, however many follow.
   const recipient =
     parent.kind === "task" && scope.userId && parent.assigneeUserId && parent.assigneeUserId !== scope.userId
       ? parent.assigneeUserId
       : null;
-  const afterInsert = recipient
-    ? (tx: Executor, row: Entity) =>
-        emitNotification(tx, {
-          workspaceId: scope.workspaceId,
-          recipientUserId: recipient,
-          type: "worklog_added",
-          entityId: parent.id,
-          sourceEntityId: row.id,
-          actorUserId: scope.userId,
-          actorTokenId: attribution.actorTokenId ?? null
-        })
-    : undefined;
+  const writer = scope.userId;
+  const actor = { actorUserId: writer, actorTokenId: attribution.actorTokenId ?? null };
+  const afterInsert = async (tx: Executor, row: Entity) => {
+    if (recipient) {
+      await emitNotification(tx, {
+        workspaceId: scope.workspaceId,
+        recipientUserId: recipient,
+        type: "worklog_added",
+        entityId: parent.id,
+        sourceEntityId: row.id,
+        ...actor
+      });
+    }
+    if (!writer || parent.kind !== "task") return;
+    if (input.needsDecision) {
+      // The question goes to the person the writer acts for: they started
+      // the session and their next one carries on.
+      await requestDecision(tx, {
+        workspaceId: scope.workspaceId,
+        recipientUserId: writer,
+        entityId: parent.id,
+        sourceEntityId: row.id,
+        ...actor
+      });
+    } else {
+      // The person writing in the browser is answering. Their agent writing
+      // on means it moved on, usually because they answered in the session.
+      await closeDecisions(tx, parent.id, {
+        recipientUserId: writer,
+        ...(attribution.actorTokenId ? {} : { answerId: row.id })
+      });
+    }
+  };
   return write(
     scope,
     db,
@@ -307,7 +336,7 @@ export async function addWorklogEntry(
     parentId: parent.id,
     actorKind: input.actorKind,
     actorTokenId: attribution.actorTokenId ?? null,
-    metadata: input.metadata,
+    metadata: input.needsDecision ? { ...input.metadata, needsDecision: true } : input.metadata,
     dueAt: null,
     priority: "none",
     pinned: false,
@@ -558,6 +587,10 @@ export async function update(
       .where(and(eq(entities.id, entityId), inScope(scope)))
       .returning();
     if (notice && updated[0]) await emitNotification(tx, notice);
+    // A closed task has nothing left to decide.
+    if (updated[0]?.kind === "task" && (updated[0].status === "done" || updated[0].status === "rejected")) {
+      await closeDecisions(tx, entityId);
+    }
     if (movesProject && updated[0]) {
       // Worklog entries follow their parent so project-scoped search and
       // recent still find them. Shifting updated_at by a microsecond makes the
