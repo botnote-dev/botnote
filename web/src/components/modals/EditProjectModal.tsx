@@ -2,13 +2,13 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { Input } from "@cloudflare/kumo/components/input";
 import { useEffect, useState } from "react";
 import { useMe, useProject, useUpdateProject } from "../../api/hooks";
-import { PROJECT_STATUSES, type ProjectStatus, type ProjectVisibility } from "../../api/types";
+import type { ProjectStatus, ProjectVisibility } from "../../api/types";
 import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON } from "../../lib/projectTheme";
-import { PROJECT_STATUS_HELP, PROJECT_STATUS_LABEL } from "../../lib/projectStatus";
+import { PROJECT_STATUS_OPTIONS, projectVisibilityOptions } from "../../lib/projectStatus";
 import { useModals } from "../../state/modals";
 import { IconColorPicker } from "../IconColorPicker";
 import { ModalShell } from "../ModalShell";
-import { NativeSelect } from "../NativeSelect";
+import { SelectField } from "../SelectField";
 
 export function EditProjectModal({ projectId }: { projectId: string }) {
   const { data: project } = useProject(projectId);
@@ -95,7 +95,7 @@ export function EditProjectModal({ projectId }: { projectId: string }) {
           className="w-full"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="Marketing site for the bakery, repo acme/site"
+          placeholder="e.g. Marketing site for the bakery, repo acme/site"
           maxLength={300}
           description="One line on what this project is. Agents use it to pick the right project."
         />
@@ -105,30 +105,23 @@ export function EditProjectModal({ projectId }: { projectId: string }) {
           onIconChange={setIcon}
           onColorChange={setColor}
         />
-        <NativeSelect
+        <SelectField
           label="Status"
           className="w-full"
           value={status}
-          onChange={(e) => setStatus(e.target.value as ProjectStatus)}
-        >
-          {PROJECT_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {PROJECT_STATUS_LABEL[s]} · {PROJECT_STATUS_HELP[s]}
-            </option>
-          ))}
-        </NativeSelect>
+          onChange={setStatus}
+          options={PROJECT_STATUS_OPTIONS}
+        />
         {me && (
           <div className="space-y-1">
-            <NativeSelect
+            <SelectField
               label="Who can see it"
               className="w-full"
               value={visibility}
-              onChange={(e) => setVisibility(e.target.value as ProjectVisibility)}
+              onChange={setVisibility}
+              options={projectVisibilityOptions("only the owner and their agents")}
               disabled={!canShare}
-            >
-              <option value="private">Private · only the owner and their agents</option>
-              <option value="shared">Shared · everyone on this botnote</option>
-            </NativeSelect>
+            />
             {!canShare && (
               <div className="text-xxs text-kumo-subtle">
                 Only the person who owns this project can change who sees it.

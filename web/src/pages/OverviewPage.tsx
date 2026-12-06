@@ -17,6 +17,7 @@ import type { FeedbackCategory, FeedbackStatus, Project, ProjectStatus } from ".
 import { FEEDBACK_CATEGORIES } from "../api/types";
 import { KindBadge } from "../components/KindBadge";
 import { ProjectIcon } from "../components/ProjectIcon";
+import { Timestamp } from "../components/Timestamp";
 import { useDrawer } from "../hooks/useDrawer";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { isTaskOverdue } from "../components/tasks/utils";
@@ -131,7 +132,7 @@ export function OverviewPage() {
                         {displayTitle(e)}
                       </div>
                       <div className="text-xxs text-kumo-subtle mt-0.5">
-                        {project ? project.key : "—"} · {timeAgo(e.createdAt)} ·{" "}
+                        {project ? project.key : "—"} · <Timestamp value={e.createdAt} /> ·{" "}
                         <span className="opacity-70">{actorText(e)}</span>
                       </div>
                     </div>
@@ -243,7 +244,7 @@ function FeedbackSection() {
                   </div>
                   <div className="text-xxs text-kumo-subtle mt-0.5">
                     {tool && <span className="font-mono">{tool} · </span>}
-                    {actorText(f)} · {timeAgo(f.createdAt)}
+                    {actorText(f)} · <Timestamp value={f.createdAt} />
                   </div>
                 </div>
                 {resolvable && (
@@ -340,7 +341,7 @@ function ProjectCard({
           </span>
         </div>
         <span className="text-xxs text-kumo-placeholder shrink-0">
-          Updated {new Date(project.updatedAt).toLocaleDateString()}
+          Updated <Timestamp value={project.updatedAt} variant="detail" />
         </span>
       </div>
       <div className="text-sm font-medium text-kumo-default mt-1 truncate">{project.name}</div>
@@ -355,13 +356,4 @@ function ProjectCard({
       </div>
     </Link>
   );
-}
-
-function timeAgo(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  if (diff < 60_000) return "just now";
-  if (diff < 3600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86400_000) return `${Math.floor(diff / 3600_000)}h ago`;
-  if (diff < 7 * 86400_000) return `${Math.floor(diff / 86400_000)}d ago`;
-  return new Date(iso).toLocaleDateString();
 }

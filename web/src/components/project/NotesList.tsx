@@ -3,12 +3,12 @@ import { Tabs } from "@cloudflare/kumo/components/tabs";
 import { PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { formatDistanceToNow } from "date-fns";
 import { useEntityList, useUpdateEntity } from "../../api/hooks";
 import type { Project } from "../../api/types";
-import { displayTitle, isUntitled } from "../../lib/entityTitle";
+import { bodyPreview, displayTitle } from "../../lib/entityTitle";
 import { actorText } from "../../lib/actor";
 import { TagChip } from "../TagChip";
+import { Timestamp } from "../Timestamp";
 import { useModals } from "../../state/modals";
 
 export function NotesList({ project }: { project: Project }) {
@@ -23,7 +23,11 @@ export function NotesList({ project }: { project: Project }) {
     setSearch(search, { replace: true });
   }
 
-  const filtered = (notes ?? []).filter((n) => (filter === "pinned" ? n.pinned : true));
+  // Created, not updated: pinning or retagging a memory must not move it, and the
+  // time on each row has to be the one the list is ordered by.
+  const filtered = (notes ?? [])
+    .filter((n) => (filter === "pinned" ? n.pinned : true))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   return (
     <div className="h-full flex flex-col">
@@ -101,20 +105,12 @@ export function NotesList({ project }: { project: Project }) {
                   )}
                 </button>
                 <div className="flex-1 min-w-0">
-                  <div
-                    className={`text-sm truncate ${
-                      isUntitled(n) ? "text-kumo-subtle italic" : "text-kumo-default"
-                    }`}
-                  >
-                    {displayTitle(n)}
-                  </div>
-                  {!isUntitled(n) && n.body && (
-                    <div className="text-xs text-kumo-subtle truncate mt-0.5">
-                      {n.body.replace(/\n/g, " ").slice(0, 200)}
-                    </div>
+                  <div className="truncate text-sm text-kumo-default">{displayTitle(n)}</div>
+                  {bodyPreview(n) && (
+                    <div className="mt-0.5 truncate text-xs text-kumo-subtle">{bodyPreview(n)}</div>
                   )}
                   <div className="text-xxs text-kumo-placeholder mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="whitespace-nowrap">{formatDistanceToNow(new Date(n.updatedAt), { addSuffix: true })}</span>
+                    <Timestamp value={n.createdAt} className="whitespace-nowrap" />
                     <span>·</span>
                     <span>{actorText(n)}</span>
                     {n.tags.length > 0 && (

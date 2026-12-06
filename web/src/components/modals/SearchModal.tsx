@@ -13,8 +13,12 @@ import { useProjects, useSearch } from "../../api/hooks";
 import type { EntityKind, SearchHit } from "../../api/types";
 import { useDrawer } from "../../hooks/useDrawer";
 import { displayTitle } from "../../lib/entityTitle";
+import { excerpt } from "../../lib/plainText";
 import { useModals } from "../../state/modals";
+import { Highlight } from "../Highlight";
 import { StatusCircle } from "../tasks/icons";
+
+const SNIPPET_RADIUS = 60;
 
 const KIND_META: Record<EntityKind, { label: string; icon: Icon | null }> = {
   task: { label: "task", icon: null },
@@ -78,7 +82,7 @@ export function SearchModal() {
             const projectKey = h.entity.projectId ? projectKeyById.get(h.entity.projectId) : null;
             const idLabel =
               projectKey && h.entity.sequenceId != null ? `${projectKey}-${h.entity.sequenceId}` : null;
-            const snippet = h.entity.body.replace(/\n/g, " ").slice(0, 140);
+            const snippet = excerpt(h.entity.body, debounced, SNIPPET_RADIUS);
             return (
               <CommandPalette.Item
                 key={h.entity.id}
@@ -96,10 +100,15 @@ export function SearchModal() {
                         {idLabel}
                       </span>
                     )}
-                    <span className="truncate text-sm text-kumo-default">{displayTitle(h.entity)}</span>
+                    <span className="truncate text-sm text-kumo-default">
+                      <Highlight text={displayTitle(h.entity)} query={debounced} />
+                    </span>
                   </div>
-                  {snippet && (
-                    <div className="mt-0.5 truncate text-xs text-kumo-subtle">{snippet}</div>
+                  {snippet.text && (
+                    <div className="mt-0.5 truncate text-xs text-kumo-subtle">
+                      {snippet.clippedStart && "… "}
+                      <Highlight text={snippet.text} query={debounced} />
+                    </div>
                   )}
                   <div className="mt-0.5 flex gap-1.5 text-xxs text-kumo-placeholder">
                     <span>{kind.label}</span>

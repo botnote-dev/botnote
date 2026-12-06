@@ -40,7 +40,6 @@ import {
   WarningIcon,
   type Icon
 } from "@phosphor-icons/react";
-import { formatDistanceToNow } from "date-fns";
 import {
   useEffect,
   useId,
@@ -53,6 +52,7 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { MemberAvatar } from "../components/tasks/Assignee";
+import { Timestamp } from "../components/Timestamp";
 import { squareAvatar } from "../lib/avatarImage";
 import { Link as RouterLink, Navigate, useNavigate, useParams } from "react-router-dom";
 import { DEFAULT_LOCAL_URL, localDaemonUrl } from "../lib/instanceUrl";
@@ -514,7 +514,7 @@ function MembersSection() {
                       {i.email ?? "Anyone with the link"}
                       <span className="text-kumo-subtle">
                         {" "}
-                        · expires {formatDistanceToNow(new Date(i.expiresAt), { addSuffix: true })}
+                        · expires <Timestamp value={i.expiresAt} />
                       </span>
                     </span>
                     <Button
@@ -2026,12 +2026,16 @@ function TokensSection() {
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xxs text-kumo-subtle">
                   <code className="font-mono text-kumo-placeholder">{t.prefix}…</code>
                   <span>
-                    created {formatDistanceToNow(new Date(t.createdAt), { addSuffix: true })}
+                    created <Timestamp value={t.createdAt} />
                   </span>
                   <span>
-                    {t.lastUsedAt
-                      ? `used ${formatDistanceToNow(new Date(t.lastUsedAt), { addSuffix: true })}`
-                      : "never used"}
+                    {t.lastUsedAt ? (
+                      <>
+                        used <Timestamp value={t.lastUsedAt} />
+                      </>
+                    ) : (
+                      "never used"
+                    )}
                   </span>
                 </div>
               </div>
