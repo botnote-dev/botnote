@@ -347,3 +347,119 @@ export async function listViews(scope: Scope, db: Database["db"], input: ListInp
     };
   });
 }
+
+const BRIEF_DECISION_LIMIT = 5;
+const BRIEF_DECISION_DAYS = 7;
+const BRIEF_EXCERPT_CHARS = 200;
+
+export interface BriefDecision {
+  ref: string;
+  state: "waiting" | "answered" | "dismissed";
+  question: string;
+  askedAt: Date;
+  answer: string | null;
+  answeredBy: string | null;
+  answeredAt: Date | null;
+}
+
+export interface BriefDecisions {
+  items: BriefDecision[];
+  /** Workspace brief only: projects holding waiting decisions, by key. */
+  waitingElsewhere: Array<{ key: string; count: number }>;
+}
+
+/**
+ * What an agent's person decided, or still has to, for the brief of one
+ * project (or of what sits outside every project). A waiting question stays
+ * while its task is open. An answered or dismissed one stays until the
+ * person's agent writes on the task again, the task closes, or a week passes:
+ * by then the answer has been picked up or no longer matters.
+ */
+export async function decisionsFor(
+  scope: Scope,
+  db: Database["db"],
+  projectId: string | null
+): Promise<BriefDecisions> {
+  if (!scope.userId) return { items: [], waitingElsewhere: [] };
+  const rows = (
+    await db.execute<{
+      read_at: Date | string | null;
+      project_key: string | null;
+      sequence_id: number | null;
+      entity_id: string;
+      e_kind: string;
+      question: string;
+      asked_at: Date | string;
+      answer: string | null;
+      answered_at: Date | string | null;
+      answered_by: string | null;
+    }>(sql`
+      SELECT n.read_at, p.key AS project_key, ne.sequence_id, ne.id AS entity_id, ne.kind AS e_kind,
+             left(regexp_replace(btrim(q.body), '\\s+', ' ', 'g'), ${BRIEF_EXCERPT_CHARS}) AS question,
+             q.created_at AS asked_at,
+             left(regexp_replace(btrim(a.body), '\\s+', ' ', 'g'), ${BRIEF_EXCERPT_CHARS}) AS answer,
+             a.created_at AS answered_at,
+             a.author_user_id AS answered_by
+      FROM notifications n
+      JOIN entities ne ON ne.id = n.entity_id
+      JOIN entities q ON q.id = n.source_entity_id AND q.deleted_at IS NULL
+      LEFT JOIN projects p ON p.id = ne.project_id
+      LEFT JOIN entities a ON a.id = (n.payload->>'answerId')::uuid AND a.deleted_at IS NULL
+      WHERE ${visibleTo(scope)}
+        AND n.type = 'decision_requested'
+        AND ne.status IN ('open', 'in_progress')
+        AND ${projectId ? sql`ne.project_id = ${projectId}::uuid` : sql`ne.project_id IS NULL`}
+        AND (
+          n.read_at IS NULL
+          OR (
+            n.read_at > now() - make_interval(days => ${BRIEF_DECISION_DAYS})
+            AND NOT EXISTS (
+              SELECT 1 FROM entities w
+              WHERE w.parent_id = ne.id AND w.kind = 'worklog' AND w.deleted_at IS NULL
+                AND w.author_user_id = n.recipient_user_id
+                AND w.actor_token_id IS NOT NULL
+                AND w.id <> q.id
+                AND w.created_at > q.created_at
+            )
+          )
+        )
+      ORDER BY (n.read_at IS NULL) DESC, n.last_event_at DESC
+      LIMIT ${BRIEF_DECISION_LIMIT}
+    `)
+  ).rows;
+  const names = await userNames(
+    db,
+    rows.map((r) => r.answered_by).filter((id): id is string => !!id)
+  );
+  const items = rows.map((r): BriefDecision => ({
+    ref:
+      r.project_key && r.sequence_id != null
+        ? `${r.project_key}-${r.sequence_id}`
+        : `${r.e_kind}/${r.entity_id.slice(0, 8)}`,
+    state: r.read_at == null ? "waiting" : r.answer != null ? "answered" : "dismissed",
+    question: r.question,
+    askedAt: asDate(r.asked_at),
+    answer: r.answer,
+    answeredBy: r.answered_by ? (names.get(r.answered_by) ?? null) : null,
+    answeredAt: r.answered_at ? asDate(r.answered_at) : null
+  }));
+
+  let waitingElsewhere: BriefDecisions["waitingElsewhere"] = [];
+  if (!projectId) {
+    waitingElsewhere = (
+      await db.execute<{ key: string; count: string }>(sql`
+        SELECT p.key, count(*) AS count
+        FROM notifications n
+        JOIN entities ne ON ne.id = n.entity_id
+        JOIN projects p ON p.id = ne.project_id
+        WHERE ${visibleTo(scope)}
+          AND n.type = 'decision_requested'
+          AND n.read_at IS NULL
+          AND ne.status IN ('open', 'in_progress')
+        GROUP BY p.key
+        ORDER BY count(*) DESC, p.key
+      `)
+    ).rows.map((r) => ({ key: r.key, count: Number(r.count) }));
+  }
+  return { items, waitingElsewhere };
+}

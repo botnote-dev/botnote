@@ -583,3 +583,80 @@ describe("asking for a decision", () => {
     expect(await types(ann)).toEqual(["decision_requested"]);
   });
 });
+
+describe("decisions in the opening brief", () => {
+  let annToken: Who;
+  let benToken: Who;
+  const brief = async (who: Who, projectId?: string) =>
+    (await call("POST", "/v1/opening-brief", who, projectId ? { projectId } : {})).json().markdown as string;
+  const post = (who: Who, id: string, body: Record<string, unknown>) =>
+    call("POST", `/v1/entities/${id}/worklog`, who, body);
+
+  beforeAll(async () => {
+    const mint = async (who: Who, name: string) =>
+      ({ bearer: (await call("POST", "/v1/tokens", who, { name })).json().plaintext as string });
+    annToken = await mint(ann, "ann brief");
+    benToken = await mint(ben, "ben brief");
+  });
+
+  it("is absent, and the brief unchanged, when there is nothing to decide", async () => {
+    const text = await brief(annToken, sharedProject);
+    expect(text).not.toContain("Decisions");
+  });
+
+  it("shows a waiting question first, then the answer, then nothing once the agent has moved on", async () => {
+    const t = await task(annScope, sharedProject, "Token store");
+    const ref = `HOME-${t.sequenceId}`;
+    await post(annToken, t.id, { body: "Keychain or a 0600 file?", needsDecision: true });
+
+    let text = await brief(annToken, sharedProject);
+    expect(text).toContain("## Decisions (1)");
+    expect(text).toContain(`- [${ref}] WAITING since`);
+    expect(text).toContain('"Keychain or a 0600 file?" Do not decide this yourself');
+    expect(text.indexOf("## Decisions")).toBeLessThan(text.indexOf("## Open Tasks"));
+    expect(await brief(benToken, sharedProject)).not.toContain("Decisions");
+    expect(await brief(annToken, annPrivateProject)).not.toContain("Decisions");
+    expect(await brief(annToken)).toContain("Decisions waiting in: HOME (1)");
+    expect(await brief(annToken)).not.toContain("## Decisions");
+
+    await post(ann, t.id, { body: "Use the 0600 file. Keychain can wait." });
+    text = await brief(annToken, sharedProject);
+    expect(text).toMatch(
+      new RegExp(`- \\[${ref}\\] ANSWERED by ann \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d: "Use the 0600 file\\. Keychain can wait\\." \\(asked: "Keychain or a 0600 file\\?"\\)`)
+    );
+    expect(await brief(annToken)).not.toContain("Decisions waiting in");
+
+    await post(annToken, t.id, { body: "Implemented the 0600 file store." });
+    expect(await brief(annToken, sharedProject)).not.toContain("Decisions");
+  });
+
+  it("shows a dismissed question as dismissed, and drops it after a week or when the task closes", async () => {
+    const t = await task(annScope, sharedProject, "Dismissed question");
+    await post(annToken, t.id, { body: "Ship with the flag on?", needsDecision: true });
+    const [item] = (await call("GET", "/v1/notifications?unread=true", ann)).json();
+    await call("POST", "/v1/notifications/read", ann, { ids: [item.id] });
+    expect(await brief(annToken, sharedProject)).toContain(
+      `DISMISSED without an answer; ask the user if it still matters (asked: "Ship with the flag on?")`
+    );
+
+    await db.execute(sql`UPDATE notifications SET read_at = now() - interval '8 days' WHERE id = ${item.id}::uuid`);
+    expect(await brief(annToken, sharedProject)).not.toContain("Decisions");
+
+    await db.execute(sql`UPDATE notifications SET read_at = now() WHERE id = ${item.id}::uuid`);
+    expect(await brief(annToken, sharedProject)).toContain("DISMISSED");
+    await call("PATCH", `/v1/entities/${t.id}`, ann, { status: "done" });
+    expect(await brief(annToken, sharedProject)).not.toContain("Decisions");
+  });
+
+  it("lists at most five, with long questions cut", async () => {
+    for (let i = 0; i < 6; i++) {
+      const t = await task(annScope, sharedProject, `Many ${i}`);
+      await post(annToken, t.id, { body: `${"q".repeat(400)} ${i}`, needsDecision: true });
+    }
+    const text = await brief(annToken, sharedProject);
+    expect(text).toContain("## Decisions (5)");
+    const section = text.slice(text.indexOf("## Decisions"), text.indexOf("\n## ", text.indexOf("## Decisions") + 5));
+    expect(section.split("\n").filter((l) => l.startsWith("- [")).every((l) => l.includes("q".repeat(200)) && !l.includes("q".repeat(201)))).toBe(true);
+    expect(section.length).toBeLessThan(1900);
+  });
+});
