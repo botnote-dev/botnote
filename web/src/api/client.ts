@@ -99,6 +99,22 @@ function shouldRedirectOn401(path: string): boolean {
   return true;
 }
 
+/** A response the server answered with an error status. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** True when a lookup by id failed because the id is malformed (400) or names nothing visible (404). */
+export function isMissing(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 400 || error.status === 404);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body !== undefined && init?.body !== null && !headers.has("content-type")) {
@@ -126,7 +142,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore
     }
-    throw new Error(`${init?.method ?? "GET"} ${path} -> ${res.status} ${detail}`);
+    throw new ApiError(`${init?.method ?? "GET"} ${path} -> ${res.status} ${detail}`, res.status);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;

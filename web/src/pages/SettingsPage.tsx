@@ -55,6 +55,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MemberAvatar } from "../components/tasks/Assignee";
 import { squareAvatar } from "../lib/avatarImage";
 import { Link as RouterLink, Navigate, useNavigate, useParams } from "react-router-dom";
+import { DEFAULT_LOCAL_URL, localDaemonUrl } from "../lib/instanceUrl";
 import { usePageTitle } from "../lib/pageTitle";
 import { api, type AccountUser, type Invite, type Member } from "../api/client";
 import {
@@ -71,8 +72,9 @@ import {
 } from "../api/hooks";
 import type { CreatedToken, EmbeddingProvider, EmbeddingStatusReason } from "../api/types";
 
-const BOTNOTE_HOST =
-  typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:4280";
+const BOTNOTE_HOST = typeof window !== "undefined" ? window.location.origin : DEFAULT_LOCAL_URL;
+const LOCAL_URL = typeof window !== "undefined" ? localDaemonUrl(window.location) : DEFAULT_LOCAL_URL;
+const LOCAL_IS_DEFAULT = LOCAL_URL === DEFAULT_LOCAL_URL;
 const MAX_EMBEDDING_BACKFILL = 100000;
 
 const CARD = "rounded-lg border border-kumo-line bg-kumo-base";
@@ -933,9 +935,17 @@ function CliSection() {
     {
       note: (
         <>
-          One-time login. The default URL is the daemon on the same machine,{" "}
-          <code className="text-kumo-default">http://127.0.0.1:4280</code> (no token needed, loopback is
-          trusted). From another machine enter <code className="text-kumo-default">{BOTNOTE_HOST}</code> and
+          One-time login. On the daemon host{" "}
+          {LOCAL_IS_DEFAULT ? (
+            <>
+              keep the default URL, <code className="text-kumo-default">{DEFAULT_LOCAL_URL}</code>
+            </>
+          ) : (
+            <>
+              enter <code className="text-kumo-default">{LOCAL_URL}</code>
+            </>
+          )}{" "}
+          (no token needed, loopback is trusted). From another machine enter <code className="text-kumo-default">{BOTNOTE_HOST}</code> and
           paste a bearer token from Settings → API tokens.
         </>
       ),
@@ -963,7 +973,7 @@ function CliSection() {
           <code className="text-kumo-default">~/.config/botnote/config.json</code>:
         </>
       ),
-      code: "BOTNOTE_URL=http://127.0.0.1:4280 botnote today"
+      code: `BOTNOTE_URL=${BOTNOTE_HOST} botnote today`
     },
     {
       note: (
@@ -972,7 +982,7 @@ function CliSection() {
           <code className="text-kumo-default">~/.config/botnote/config.json</code>:
         </>
       ),
-      code: '{ "baseUrl": "http://127.0.0.1:4280" }'
+      code: `{ "baseUrl": "${LOCAL_URL}" }`
     }
   ];
 
@@ -1034,9 +1044,17 @@ function PluginSection() {
             {
               note: (
                 <>
-                  Claude Code prompts for <code className="text-kumo-default">botnote_url</code> — leave it
-                  empty on the daemon host (defaults to{" "}
-                  <code className="text-kumo-default">http://127.0.0.1:4280</code>), enter{" "}
+                  Claude Code prompts for <code className="text-kumo-default">botnote_url</code> —{" "}
+                  {LOCAL_IS_DEFAULT ? (
+                    <>
+                      leave it empty on the daemon host (defaults to <code className="text-kumo-default">{DEFAULT_LOCAL_URL}</code>)
+                    </>
+                  ) : (
+                    <>
+                      enter <code className="text-kumo-default">{LOCAL_URL}</code> on the daemon host
+                    </>
+                  )}
+                  , enter{" "}
                   <code className="text-kumo-default">{BOTNOTE_HOST}</code> elsewhere — and{" "}
                   <code className="text-kumo-default">botnote_token</code>, a bearer from Settings → API
                   tokens (skip on loopback).
@@ -1191,7 +1209,7 @@ function PluginSection() {
             {
               note: (
                 <>
-                  On the daemon host use <code className="text-kumo-default">http://127.0.0.1:4280</code> and
+                  On the daemon host use <code className="text-kumo-default">{LOCAL_URL}</code> and
                   skip the token. Want the bundled MCP prompts and the session-close feedback hook?
                   Use the Claude Code plugin tab instead.
                 </>
@@ -1233,8 +1251,8 @@ function PluginSection() {
                 <>
                   One-time login. Remote clients: save{" "}
                   <code className="text-kumo-default">{BOTNOTE_HOST}</code> plus a bearer token from
-                  Settings → API tokens. On the daemon host, keep the default{" "}
-                  <code className="text-kumo-default">http://127.0.0.1:4280</code> and skip the token.
+                  Settings → API tokens. On the daemon host,{" "}
+                  {LOCAL_IS_DEFAULT ? "keep the default" : "enter"} <code className="text-kumo-default">{LOCAL_URL}</code> and skip the token.
                 </>
               ),
               code: "botnote login"
@@ -1293,8 +1311,17 @@ function PluginSection() {
 
       <Notice tone="info">
         Use <code className="text-kumo-default">{BOTNOTE_HOST}</code> with an API token from this
-        settings page on remote devices. On the daemon host, leave the URL empty (defaults to{" "}
-        <code className="text-kumo-default">http://127.0.0.1:4280</code>) and skip the token.
+        settings page on remote devices. On the daemon host,{" "}
+        {LOCAL_IS_DEFAULT ? (
+          <>
+            leave the URL empty (defaults to <code className="text-kumo-default">{DEFAULT_LOCAL_URL}</code>)
+          </>
+        ) : (
+          <>
+            set the URL to <code className="text-kumo-default">{LOCAL_URL}</code>
+          </>
+        )}{" "}
+        and skip the token.
       </Notice>
 
       <section className="space-y-3">
@@ -1741,8 +1768,7 @@ function AboutSection() {
       <SectionHeader title="About" blurb="Build + runtime info for this daemon." />
       <div className={cn(CARD, "space-y-2 px-4 py-3 text-xs text-kumo-subtle")}>
         <div>
-          <span className="text-kumo-default">botnote {versionLabel}</span> — Postgres 16 + pgvector + Fastify 5 +
-          MCP SDK
+          <span className="text-kumo-default">botnote {versionLabel}</span> — Postgres + pgvector + Fastify 5 + MCP SDK
         </div>
         <div>
           REST: <code className="text-kumo-default">{BOTNOTE_HOST}</code> · docs:{" "}

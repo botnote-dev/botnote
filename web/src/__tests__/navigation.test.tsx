@@ -41,6 +41,9 @@ beforeEach(() => {
     if (url.pathname === "/v1/projects/by-key/BOT") return { body: PROJECT };
     if (url.pathname === "/v1/entities/e-1") return { body: TASK };
     if (url.pathname === "/v1/tasks/e-1/recurrence") return { status: 404, body: { error: "not_found" } };
+    if (url.pathname === "/v1/entities/x") return { status: 400, body: { error: "bad_request" } };
+    if (url.pathname === "/v1/entities/gone") return { status: 404, body: { error: "not_found" } };
+    if (url.pathname === "/v1/entities/down") return { status: 500, body: { error: "internal" } };
     return undefined;
   });
 });
@@ -118,5 +121,74 @@ describe("page titles", () => {
     await waitFor(() => expect(document.title).toBe("BOT-250 · Ship the shell · botnote"));
     fireEvent.keyDown(document.body, { key: "Escape" });
     await waitFor(() => expect(document.title).toBe("Backlog · botnote"));
+  });
+});
+
+describe("drawer with an entity that cannot be shown", () => {
+  it.each(["x", "gone"])("says ?d=%s was not found and closes", async (id) => {
+    renderApp(`/backlog?d=${id}`);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Not found");
+    expect(screen.queryByText("Loading…")).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
+    await waitFor(() => expect(location()).toBe("/backlog"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers a retry when the server fails", async () => {
+    renderApp("/backlog?d=down");
+    const alert = await screen.findByRole("alert", {}, { timeout: 4000 });
+    expect(alert.textContent).toContain("Could not load this item");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+describe("keyboard shortcuts", () => {
+  const dialogs = () => screen.queryAllByRole("dialog").length;
+
+  it("opens search on Cmd/Ctrl+K and closes it on Escape", async () => {
+    renderApp("/backlog");
+    fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+    await waitFor(() => expect(dialogs()).toBe(1));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(dialogs()).toBe(0));
+  });
+
+  it("has no bare-letter shortcut and does not advertise one", async () => {
+    renderApp("/backlog");
+    await userEvent.keyboard("n");
+    expect(dialogs()).toBe(0);
+    expect(document.body.innerHTML).not.toContain("(n)");
+  });
+
+  it("closes the New project dialog on Escape", async () => {
+    renderApp("/backlog");
+    const buttons = screen.getByText("Projects").parentElement!.querySelectorAll("button");
+    await userEvent.click(buttons[buttons.length - 1]!);
+    expect(await screen.findByRole("dialog", { name: "New project" })).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(dialogs()).toBe(0));
+  });
+
+  it("submits quick create on Cmd/Ctrl+Enter from any field", async () => {
+    const created: unknown[] = [];
+    stubBrowser((url, init) => {
+      if (url.pathname === "/v1/projects") return { body: [PROJECT] };
+      if (url.pathname === "/v1/entities/e-1") return { body: TASK };
+      if (url.pathname === "/v1/tasks/e-1/recurrence") return { status: 404, body: { error: "not_found" } };
+      if (url.pathname === "/v1/tasks" && init?.method === "POST") {
+        created.push(JSON.parse(String(init.body)));
+        return { body: TASK };
+      }
+      return undefined;
+    });
+    renderApp("/backlog");
+    await userEvent.click(screen.getByRole("button", { name: "New" }));
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Project" }), "p-1");
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "From the keyboard");
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "details{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({ title: "From the keyboard", body: "details" });
+    await waitFor(() => expect(dialogs()).toBe(0));
   });
 });

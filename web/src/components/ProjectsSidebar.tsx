@@ -160,7 +160,7 @@ export function ProjectsSidebar() {
                 size="sm"
                 shape="square"
                 icon={<PlusIcon size={14} />}
-                title="New project (n)"
+                title="New project"
                 className="text-kumo-subtle"
                 onClick={() => open({ kind: "new-project" })}
               />
