@@ -372,6 +372,30 @@ describe("what a member can see", () => {
     expect(task.deletedAt).toBeNull();
   });
 
+  it("answers 404, not 500, when updating an entity the caller cannot see", async () => {
+    const missing = "00000000-0000-4000-8000-00000000dead";
+    const attempts: Array<[string, unknown]> = [
+      [ids.privTask!, { projectId: ids.shared }],
+      [ids.privTask!.slice(0, 8), { projectId: ids.shared }],
+      [ids.privTask!, { projectId: null }],
+      [ids.annLoose!, { projectId: ids.benProject }],
+      [ids.privTask!, { title: "intruder" }],
+      [missing, { projectId: ids.shared }],
+      [missing.slice(0, 8), { status: "done" }]
+    ];
+    for (const [id, body] of attempts) {
+      const res = await call("PATCH", `/v1/entities/${id}`, ben, body);
+      expect(res.statusCode, `${id} ${JSON.stringify(body)}: ${res.body}`).toBe(404);
+      expect(res.body).not.toContain(ANN_SECRET);
+    }
+    for (const body of [{ name: "intruder" }, { visibility: "shared" }]) {
+      const res = await call("PATCH", `/v1/projects/${ids.priv}`, ben, body);
+      expect(res.statusCode, `${JSON.stringify(body)}: ${res.body}`).toBe(404);
+    }
+    const task = await ok(call("GET", `/v1/entities/${ids.privTask}`, ann));
+    expect(task.projectId).toBe(ids.priv);
+  });
+
   it("shares a project with everyone, and only its owner decides", async () => {
     const shared = await ok<Array<{ key: string }>>(call("GET", "/v1/projects", ben));
     expect(shared.map((p) => p.key).sort()).toEqual(["BEN", "HOME"]);

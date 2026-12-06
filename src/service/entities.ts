@@ -30,6 +30,10 @@ function clientError(message: string, statusCode: number): Error {
   return err;
 }
 
+function notFound(id: string): Error {
+  return clientError(`entity ${id} not found`, 404);
+}
+
 /** Writes against a trashed entity are refused until it is restored. */
 function inTrash(): Error {
   return clientError("entity is in trash; restore first", 409);
@@ -79,7 +83,7 @@ export async function resolveEntityId(
   ).rows;
 
   if (rows.length === 1) return rows[0]!.id;
-  if (rows.length > 1) throw new Error(`entity id prefix ${idOrPrefix} is ambiguous`);
+  if (rows.length > 1) throw clientError(`entity id prefix ${idOrPrefix} is ambiguous`, 400);
   return null;
 }
 
@@ -308,7 +312,7 @@ export async function update(
   attribution: WriteAttribution = {}
 ): Promise<Entity> {
   const entityId = await resolveEntityId(scope, db, id);
-  if (!entityId) throw new Error(`entity ${id} not found`);
+  if (!entityId) throw notFound(id);
   if (fields.parentId) await assertParentAllowed(scope, db, entityId, fields.parentId);
 
   const normalizedFields: UpdateInput = { ...fields };
@@ -373,7 +377,7 @@ export async function update(
       .from(entities)
       .where(and(eq(entities.id, entityId), inScope(scope)))
       .limit(1);
-    if (!prior[0]) throw new Error(`entity ${id} not found`);
+    if (!prior[0]) throw notFound(id);
     if (prior[0].deletedAt) throw inTrash();
     if (prior[0].kind === "worklog") {
       throw clientError("worklog entries are append-only; add a new entry instead of editing", 400);
@@ -509,7 +513,7 @@ export async function update(
     }
     return updated;
   });
-  if (!row) throw new Error(`entity ${id} not found`);
+  if (!row) throw notFound(id);
   if (fields.parentId !== undefined && fields.parentId !== null) {
     await db
       .insert(edges)

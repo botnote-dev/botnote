@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BotnoteHttpClient } from "../packages/cli/src/mcp/http-client.js";
 import { mentionsRemainingWork } from "../packages/cli/src/mcp/server.js";
 import { buildServer } from "../src/rest/server.js";
@@ -221,15 +221,26 @@ describe("botnote MCP", () => {
   });
 
   it("unexpected tool errors nudge toward submit_feedback, client errors do not", async () => {
-    // update on a nonexistent UUID surfaces as an unexpected (5xx) error.
+    // A query that fails inside the daemon surfaces as an unexpected (5xx) error.
+    const brokenQuery = vi.spyOn(pool, "query").mockRejectedValueOnce(new Error("connection lost") as never);
     const unexpectedResp = await client.callTool({
       name: "update_entity",
       arguments: { id: "00000000-0000-0000-0000-000000000000", title: "x" }
     });
+    brokenQuery.mockRestore();
     const unexpectedText =
       (unexpectedResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(unexpectedResp.isError).toBe(true);
     expect(unexpectedText).toContain("submit_feedback");
+
+    // An entity that does not exist is the caller's mistake (404) — no nudge.
+    const missingResp = await client.callTool({
+      name: "update_entity",
+      arguments: { id: "00000000-0000-0000-0000-000000000000", title: "x" }
+    });
+    expect(missingResp.isError).toBe(true);
+    expect(textOf(missingResp)).toContain("not found");
+    expect(textOf(missingResp)).not.toContain("submit_feedback");
 
     // A malformed KEY-SEQ lookup is the caller's mistake (404) — no nudge.
     const clientErrResp = await client.callTool({
