@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, isMissing } from "./client";
 import { useAssigneeFilter } from "../state/assigneeFilter";
 import type {
@@ -108,7 +108,42 @@ export function useAddWorklogEntry() {
       qc.invalidateQueries({ queryKey: ["worklog", parentId] });
       qc.invalidateQueries({ queryKey: ["opening-brief", entry.projectId ?? undefined] });
       qc.invalidateQueries({ queryKey: ["recent"] });
+      // Writing on a task answers a decision that was waiting on it.
+      qc.invalidateQueries({ queryKey: ["notifications"] });
     }
+  });
+}
+
+export const INBOX_PAGE_SIZE = 50;
+
+/** The Inbox list, newest first, one page per `before` cursor. */
+export function useNotifications(unread: boolean, enabled = true) {
+  return useInfiniteQuery({
+    enabled,
+    queryKey: ["notifications", "list", unread],
+    queryFn: ({ pageParam }) =>
+      api.notifications({ unread, limit: INBOX_PAGE_SIZE, ...(pageParam ? { before: pageParam } : {}) }),
+    initialPageParam: "",
+    getNextPageParam: (last) =>
+      last.length === INBOX_PAGE_SIZE ? last[last.length - 1]!.lastEventAt : undefined,
+    refetchInterval: 30_000
+  });
+}
+
+export function useNotificationCount(enabled = true) {
+  return useQuery({
+    queryKey: ["notifications", "count"],
+    queryFn: api.notificationCount,
+    enabled,
+    refetchInterval: 30_000
+  });
+}
+
+export function useMarkNotificationsRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.markNotificationsRead,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] })
   });
 }
 

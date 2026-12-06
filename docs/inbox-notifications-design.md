@@ -885,8 +885,12 @@ What a later version needs, none of which the v1 schema blocks:
 
 ## Open questions for the owner
 
-Each has a recommended answer. The task breakdown assumes the
-recommendations.
+Decided on 2026-12-06: every recommendation below is accepted except
+question 7. The brief does not tell the agent how many items its person has
+unread: the agent can do nothing with the number, and it costs context. The
+brief carries the Decisions section only. Question 9 is accepted knowing who
+it affects: someone trying botnote on their own machine without ever creating
+an account has no Inbox until they create one.
 
 1. **Does a change made by my own agent to my own task notify me?**
    Recommended: no. Only an explicit decision request does. Otherwise my own

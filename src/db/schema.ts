@@ -458,6 +458,39 @@ export const deviceAuthorizations = pgTable(
   })
 );
 
+export const NOTIFICATION_TYPES = ["assigned", "status_changed", "worklog_added", "decision_requested"] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceRef(),
+    recipientUserId: uuid("recipient_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").$type<NotificationType>().notNull(),
+    entityId: uuid("entity_id")
+      .notNull()
+      .references(() => entities.id, { onDelete: "cascade" }),
+    sourceEntityId: uuid("source_entity_id").references(() => entities.id, { onDelete: "set null" }),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorTokenId: uuid("actor_token_id").references(() => tokens.id, { onDelete: "set null" }),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    eventCount: integer("event_count").notNull().default(1),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastEventAt: timestamp("last_event_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => ({
+    unreadUnique: uniqueIndex("notifications_unread_unique")
+      .on(t.recipientUserId, t.entityId, t.type)
+      .where(sql`${t.readAt} IS NULL`),
+    recipientRecentIdx: index("notifications_recipient_recent_idx").on(t.recipientUserId, t.lastEventAt),
+    entityIdx: index("notifications_entity_idx").on(t.entityId)
+  })
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type Entity = typeof entities.$inferSelect;
@@ -473,3 +506,4 @@ export type DeviceAuthorization = typeof deviceAuthorizations.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type WorkspaceMember = typeof workspaceMembers.$inferSelect;
 export type WorkspaceInvite = typeof workspaceInvites.$inferSelect;
+export type Notification = typeof notifications.$inferSelect;

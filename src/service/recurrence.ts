@@ -9,6 +9,7 @@ import {
   type RecurrenceRule
 } from "../db/schema.js";
 import { allDayDueAtInZone, normalizeDueAt } from "./dates.js";
+import { emit as emitNotification } from "./notifications.js";
 import { entityInScope, type Scope } from "./scope.js";
 import type {
   RecurrenceInput,
@@ -875,6 +876,19 @@ export async function skipOccurrence(
     .where(eq(entities.id, task.id))
     .returning();
   if (!skipped) throw new Error(`entity ${task.id} not found`);
+
+  // Skipping closes the occurrence, which its assignee should hear about when
+  // someone else did it.
+  if (scope.userId && task.assigneeUserId && task.assigneeUserId !== scope.userId) {
+    await emitNotification(db, {
+      workspaceId: scope.workspaceId,
+      recipientUserId: task.assigneeUserId,
+      type: "status_changed",
+      entityId: task.id,
+      actorUserId: scope.userId,
+      payload: { from: task.status, to: "rejected" }
+    });
+  }
 
   // A replaced rule has no next occurrence of its own: the daemon creates the
   // new schedule's first one when it comes due.

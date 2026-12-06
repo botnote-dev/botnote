@@ -303,6 +303,9 @@ Project status values are `planned`, `active`, `watching`, `paused`, and
 | `POST` | `/v1/entities/:id/links` | Link entity to another |
 | `POST` | `/v1/recent` | Recent activity |
 | `POST` | `/v1/stats` | Count entities, optionally grouped by project, kind, status, tag or month |
+| `GET` | `/v1/notifications` | The caller's Inbox items, newest first (`unread=true`, `limit`, `before`) |
+| `GET` | `/v1/notifications/count` | Unread Inbox items, and how many of them are waiting decisions |
+| `POST` | `/v1/notifications/read` | Mark Inbox items read: `{ids}`, `{entityId}` or `{all: true}` |
 | `POST` | `/v1/search` | Hybrid search |
 | `POST` | `/v1/tasks/range` | Scheduled, overdue, and backlog tasks |
 | `GET` | `/v1/settings/embedding` | Embedding provider/model/key status + vector coverage |
@@ -373,6 +376,23 @@ botnote stop-recurrence OPS-12
 Use `scheduled` for calendar-like events, meetings, and fixed routines. Use
 `completion` for maintenance work where the next due date should be calculated
 from when the previous occurrence was actually completed.
+
+## Inbox
+
+Once an instance has accounts, each person has an Inbox in the web UI. Three
+things put an item there:
+
+- someone else assigns you a task;
+- someone else changes the status of a task assigned to you, or writes a
+  worklog entry on it (ten entries are one item);
+- your own agent calls `add_worklog` with `needsDecision: true` because it
+  cannot continue without your choice.
+
+What you or your own agent do to your tasks never notifies you. You answer a
+decision by writing on the task, from the Inbox or the task itself, and the
+agent's next session finds the answer at the top of its opening brief. An
+instance without accounts has no Inbox, because there is no person to
+address. Design notes: [docs/inbox-notifications-design.md](docs/inbox-notifications-design.md).
 
 ## Your data
 

@@ -311,7 +311,8 @@ function AccountSection() {
             <div className="text-sm font-semibold text-kumo-default">Create the owner account</div>
             <p className="mt-0.5 text-xs leading-relaxed text-kumo-subtle">
               The owner signs in with an email and password and can invite other people. From then
-              on other devices have to sign in or present an API token.
+              on other devices have to sign in or present an API token. An account also gives you
+              an Inbox, where your agent's questions and changes to your tasks arrive.
             </p>
           </div>
           <Button

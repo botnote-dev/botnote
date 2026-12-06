@@ -102,6 +102,15 @@ export async function updateProject(
           ne(entities.assigneeUserId, row.ownerUserId)
         )
       );
+    // Their Inbox items about it are already hidden by the read filter;
+    // deleting them keeps sharing the project again from bringing old news back.
+    await db.execute(sql`
+      DELETE FROM notifications n
+      USING entities e
+      WHERE e.id = n.entity_id
+        AND e.project_id = ${row.id}::uuid
+        AND n.recipient_user_id <> ${row.ownerUserId}::uuid
+    `);
   }
   return row;
 }

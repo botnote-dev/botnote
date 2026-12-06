@@ -7,6 +7,7 @@ export * as feedbackService from "./feedback.js";
 export * as okrService from "./okr.js";
 export * as tasksService from "./tasks.js";
 export * as statsService from "./stats.js";
+export * as notificationService from "./notifications.js";
 export { EmbeddingService, EMBED_DIM, EMBED_MODEL } from "./embedding.js";
 export type { EmbedFn } from "./embedding.js";
 export * as embeddingSettingsService from "./embedding_settings.js";

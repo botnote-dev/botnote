@@ -11,10 +11,46 @@ afterEach(() => {
 });
 
 describe("renamed routes", () => {
-  it("sends /inbox to /backlog", async () => {
+  it("shows the Inbox at /inbox, with the unread count in the navigation, to a signed-in person", async () => {
+    vi.unstubAllGlobals();
+    const me = { id: "u1", name: "Ann", email: "ann@example.com", role: "owner", avatar: null };
+    stubBrowser((url) => {
+      if (url.pathname === "/v1/auth/whoami") return { body: { authenticated: true, via: "cookie", user: me } };
+      if (url.pathname === "/v1/notifications/count") return { body: { unread: 120, decisions: 0 } };
+      if (url.pathname === "/v1/notifications") {
+        return {
+          body: [
+            {
+              id: "n1",
+              type: "assigned",
+              read: false,
+              eventCount: 1,
+              createdAt: new Date().toISOString(),
+              lastEventAt: new Date().toISOString(),
+              payload: {},
+              sourceId: null,
+              actor: { name: "Ben", agent: false },
+              entity: { id: "e1", ref: "BOT-7", title: "Rotate the certificates", status: "open", projectId: null },
+              excerpt: null
+            }
+          ]
+        };
+      }
+      return undefined;
+    });
     renderApp("/inbox");
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/backlog"));
-    expect(screen.getByRole("heading", { level: 1, name: "Backlog" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Inbox" })).toBeTruthy();
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
+    expect(await screen.findByText("Rotate the certificates")).toBeTruthy();
+    expect(screen.getByText("Ben assigned this to you")).toBeTruthy();
+    const link = await screen.findByRole("link", { name: /Inbox/ });
+    expect(link.textContent).toContain("99+");
+  });
+
+  it("has no Inbox in the navigation on an instance without accounts", async () => {
+    renderApp("/today");
+    await screen.findByRole("link", { name: "Backlog" });
+    expect(screen.queryByRole("link", { name: /Inbox/ })).toBeNull();
   });
 
   it("sends /dashboard to /overview", async () => {
@@ -27,7 +63,6 @@ describe("renamed routes", () => {
     renderApp("/today");
     const labels = screen.getAllByRole("link").map((a) => a.textContent);
     expect(labels).toEqual(expect.arrayContaining(["Backlog", "Overview"]));
-    expect(labels).not.toContain("Inbox");
     expect(labels).not.toContain("Workspace");
   });
 });

@@ -11,15 +11,17 @@ import {
   SunHorizonIcon,
   TrashIcon,
   TargetIcon,
+  TrayArrowDownIcon,
   TrayIcon,
   UsersIcon,
   type Icon
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, type ReactNode } from "react";
 import { useLocation, useParams } from "react-router-dom";
-import { useProjects, useTrash } from "../api/hooks";
+import { useMe, useNotificationCount, useProjects, useTrash } from "../api/hooks";
 import type { Project, ProjectStatus } from "../api/types";
 import { usePersistedState } from "../hooks/usePersistedState";
+import { badgeText } from "../lib/inbox";
 import { PROJECT_STATUS_GROUPS, PROJECT_STATUS_LABEL } from "../lib/projectStatus";
 import { useModals } from "../state/modals";
 import { BrandLink } from "./BrandLink";
@@ -75,6 +77,10 @@ export function ProjectsSidebar() {
     );
   }, [projects, sort]);
   const projectCount = projects?.length ?? 0;
+  // The Inbox belongs to a person; an instance without accounts has none.
+  const { data: me } = useMe();
+  const { data: inbox } = useNotificationCount(Boolean(me));
+  const unreadBadge = badgeText(inbox?.unread ?? 0);
   const groupCollapsed = (status: ProjectStatus) =>
     collapsedGroups[status] ?? DEFAULT_COLLAPSED_GROUPS[status] ?? false;
   const isActive = (to: string, end = false) =>
@@ -91,6 +97,23 @@ export function ProjectsSidebar() {
       <Sidebar.Content>
         <Sidebar.Group>
           <Sidebar.Menu>
+            {me && (
+              <NavItem to="/inbox" icon={TrayArrowDownIcon} label="Inbox" active={isActive("/inbox")}>
+                {unreadBadge && (
+                  <span
+                    aria-label={`${inbox?.unread} unread${inbox?.decisions ? `, ${inbox.decisions} waiting for your decision` : ""}`}
+                    className={cn(
+                      "ml-auto rounded-full px-1.5 text-xxs font-medium tabular-nums leading-4",
+                      inbox?.decisions
+                        ? "bg-kumo-warning-tint text-kumo-warning"
+                        : "bg-kumo-brand-tint text-kumo-link"
+                    )}
+                  >
+                    {unreadBadge}
+                  </span>
+                )}
+              </NavItem>
+            )}
             <NavItem
               to="/today"
               icon={SunHorizonIcon}

@@ -7,6 +7,7 @@ import { LOCK_KEYS, withAdvisoryLock } from "./service/locks.js";
 import { materializeScheduledRecurrences } from "./service/recurrence.js";
 import { resolveDefaultScope } from "./service/scope.js";
 import { pruneExpiredDeviceAuthorizations } from "./service/device_auth.js";
+import { pruneExpired as pruneExpiredNotifications } from "./service/notifications.js";
 import { pruneExpiredSessions } from "./service/sessions.js";
 import { DEFAULT_PORT, envValue } from "./config.js";
 import { authConfigFromEnv, isLoopback } from "./rest/auth.js";
@@ -127,6 +128,17 @@ async function runRest(): Promise<void> {
   await pruneSessions();
   const sessionTimer = setInterval(pruneSessions, SESSION_PRUNE_INTERVAL_MS);
 
+  const pruneNotifications = async () => {
+    try {
+      const run = await withAdvisoryLock(pool, LOCK_KEYS.notificationPrune, () => pruneExpiredNotifications(db));
+      if (run.acquired && run.value > 0) app.log.info(`pruned ${run.value} old notification(s)`);
+    } catch (err) {
+      app.log.error({ err }, "notification prune failed");
+    }
+  };
+  await pruneNotifications();
+  const notificationTimer = setInterval(pruneNotifications, DAILY_MS);
+
   const sweepMissingEmbeddings = async () => {
     if (!embedding.isEnabled()) return;
     try {
@@ -148,6 +160,7 @@ async function runRest(): Promise<void> {
     if (recurrenceTimer) clearInterval(recurrenceTimer);
     if (trashTimer) clearInterval(trashTimer);
     clearInterval(sessionTimer);
+    clearInterval(notificationTimer);
     clearInterval(embeddingTimer);
     await app.close();
     process.exit(0);

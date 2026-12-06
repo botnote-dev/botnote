@@ -11,8 +11,14 @@ import {
   type ContentFieldKey
 } from "./recurrence.js";
 import { findParentCycles } from "./hierarchy.js";
+import {
+  closeDecisions,
+  emit as emitNotification,
+  requestDecision,
+  type EmitInput
+} from "./notifications.js";
 import { canSeeLocation, resolveAssignee } from "./members.js";
-import { recordRevision, type RevisionSnapshot } from "./revisions.js";
+import { recordRevision, type Executor, type RevisionSnapshot } from "./revisions.js";
 import { entityInScope, entityVisible, projectVisible, type Scope } from "./scope.js";
 import type {
   CreateWorklogEntryInput,
@@ -164,7 +170,13 @@ async function assertAssignable(
   );
 }
 
-export async function write(scope: Scope, db: Database["db"], input: WriteInput): Promise<Entity> {
+export async function write(
+  scope: Scope,
+  db: Database["db"],
+  input: WriteInput,
+  /** Runs in the insert's transaction, so what it writes exists only if the row does. */
+  afterInsert?: (tx: Executor, row: Entity) => Promise<void>
+): Promise<Entity> {
   if (input.idempotencyKey) {
     const existing = await db
       .select()
@@ -198,44 +210,58 @@ export async function write(scope: Scope, db: Database["db"], input: WriteInput)
       input.assignee == null ? (scope.userId ?? null) : await resolveAssignee(scope, db, input.assignee);
     await assertAssignable(scope, db, assigneeUserId, projectId, scope.userId ?? null);
   }
-  const [row] = await db
-    .insert(entities)
-    .values({
-      workspaceId: scope.workspaceId,
-      kind: input.kind,
-      projectId,
-      title: input.title ?? null,
-      body: input.body,
-      tags: input.tags,
-      status,
-      parentId: input.parentId ?? null,
-      actorKind: input.actorKind,
-      actorTokenId: input.actorTokenId ?? null,
-      authorUserId: scope.userId ?? null,
-      assigneeUserId,
-      metadata: input.metadata,
-      dueAt: normalizeDueAt(input.dueAt),
-      priority: input.priority,
-      pinned: input.pinned,
-      // Mirror the PATCH path: a task created already-done gets a
-      // completedAt stamp so the calendar renders it on the right day.
-      // An explicit completedAt (backdated completion) wins over the stamp.
-      // Non-task kinds never carry a stamp, even when created done.
-      completedAt:
-        input.completedAt ?? (input.kind === "task" && status === "done" ? new Date() : null),
-      idempotencyKey: input.idempotencyKey ?? null
-    })
-    .returning();
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(entities)
+      .values({
+        workspaceId: scope.workspaceId,
+        kind: input.kind,
+        projectId,
+        title: input.title ?? null,
+        body: input.body,
+        tags: input.tags,
+        status,
+        parentId: input.parentId ?? null,
+        actorKind: input.actorKind,
+        actorTokenId: input.actorTokenId ?? null,
+        authorUserId: scope.userId ?? null,
+        assigneeUserId,
+        metadata: input.metadata,
+        dueAt: normalizeDueAt(input.dueAt),
+        priority: input.priority,
+        pinned: input.pinned,
+        // Mirror the PATCH path: a task created already-done gets a
+        // completedAt stamp so the calendar renders it on the right day.
+        // An explicit completedAt (backdated completion) wins over the stamp.
+        // Non-task kinds never carry a stamp, even when created done.
+        completedAt:
+          input.completedAt ?? (input.kind === "task" && status === "done" ? new Date() : null),
+        idempotencyKey: input.idempotencyKey ?? null
+      })
+      .returning();
 
-  if (!row) throw new Error("entities insert returned no row");
+    if (!row) throw new Error("entities insert returned no row");
 
-  if (input.parentId) {
-    await db
-      .insert(edges)
-      .values({ fromId: input.parentId, toId: row.id, kind: "parent_of" })
-      .onConflictDoNothing();
-  }
-  return row;
+    if (input.parentId) {
+      await tx
+        .insert(edges)
+        .values({ fromId: input.parentId, toId: row.id, kind: "parent_of" })
+        .onConflictDoNothing();
+    }
+    // A task created for someone else lands in their Inbox.
+    if (input.kind === "task" && scope.userId && assigneeUserId && assigneeUserId !== scope.userId) {
+      await emitNotification(tx, {
+        workspaceId: scope.workspaceId,
+        recipientUserId: assigneeUserId,
+        type: "assigned",
+        entityId: row.id,
+        actorUserId: scope.userId,
+        actorTokenId: input.actorTokenId ?? null
+      });
+    }
+    if (afterInsert) await afterInsert(tx, row);
+    return row;
+  });
 }
 
 /**
@@ -247,7 +273,7 @@ export async function addWorklogEntry(
   scope: Scope,
   db: Database["db"],
   parentIdOrPrefix: string,
-  input: CreateWorklogEntryInput,
+  input: Omit<CreateWorklogEntryInput, "needsDecision"> & { needsDecision?: boolean },
   attribution: WriteAttribution = {}
 ): Promise<Entity> {
   const parent = await get(scope, db, parentIdOrPrefix);
@@ -256,7 +282,51 @@ export async function addWorklogEntry(
   if (parent.kind === "worklog") {
     throw clientError("worklog entries cannot be nested; log on the task itself", 400);
   }
-  return write(scope, db, {
+  if (input.needsDecision && parent.kind !== "task") {
+    throw clientError("a decision can only be requested on a task", 400);
+  }
+  // An entry on someone else's task tells its assignee, however many follow.
+  const recipient =
+    parent.kind === "task" && scope.userId && parent.assigneeUserId && parent.assigneeUserId !== scope.userId
+      ? parent.assigneeUserId
+      : null;
+  const writer = scope.userId;
+  const actor = { actorUserId: writer, actorTokenId: attribution.actorTokenId ?? null };
+  const afterInsert = async (tx: Executor, row: Entity) => {
+    if (recipient) {
+      await emitNotification(tx, {
+        workspaceId: scope.workspaceId,
+        recipientUserId: recipient,
+        type: "worklog_added",
+        entityId: parent.id,
+        sourceEntityId: row.id,
+        ...actor
+      });
+    }
+    if (!writer || parent.kind !== "task") return;
+    if (input.needsDecision) {
+      // The question goes to the person the writer acts for: they started
+      // the session and their next one carries on.
+      await requestDecision(tx, {
+        workspaceId: scope.workspaceId,
+        recipientUserId: writer,
+        entityId: parent.id,
+        sourceEntityId: row.id,
+        ...actor
+      });
+    } else {
+      // The person writing in the browser is answering. Their agent writing
+      // on means it moved on, usually because they answered in the session.
+      await closeDecisions(tx, parent.id, {
+        recipientUserId: writer,
+        ...(attribution.actorTokenId ? {} : { answerId: row.id })
+      });
+    }
+  };
+  return write(
+    scope,
+    db,
+    {
     kind: "worklog",
     projectId: parent.projectId,
     title: null,
@@ -266,12 +336,14 @@ export async function addWorklogEntry(
     parentId: parent.id,
     actorKind: input.actorKind,
     actorTokenId: attribution.actorTokenId ?? null,
-    metadata: input.metadata,
+    metadata: input.needsDecision ? { ...input.metadata, needsDecision: true } : input.metadata,
     dueAt: null,
     priority: "none",
     pinned: false,
     idempotencyKey: input.idempotencyKey
-  });
+    },
+    afterInsert
+  );
 }
 
 /** Worklog entries for one parent entity, oldest first. */
@@ -360,6 +432,7 @@ export async function update(
   let revision: RevisionSnapshot | null = null;
   let movesProject = false;
   let priorParentId: string | null = null;
+  let notice: EmitInput | null = null;
 
   {
     const prior = await db
@@ -453,6 +526,27 @@ export async function update(
         priority: prior[0].priority
       };
     }
+    // Tell the assignee when someone else hands them the task or moves its
+    // status. Being handed a task says it all, so a status change in the same
+    // call adds nothing. A request without a person has nobody to be "else".
+    if (prior[0].kind === "task" && scope.userId) {
+      const assigneeAfter =
+        "assigneeUserId" in set ? (set.assigneeUserId as string | null) : prior[0].assigneeUserId;
+      const actor = { actorUserId: scope.userId, actorTokenId: attribution.actorTokenId ?? null };
+      const to = assigneeAfter && assigneeAfter !== scope.userId ? assigneeAfter : null;
+      if (to && fields.assignee !== undefined && to !== prior[0].assigneeUserId) {
+        notice = { workspaceId: scope.workspaceId, recipientUserId: to, type: "assigned", entityId, ...actor };
+      } else if (to && normalizedFields.status !== undefined && normalizedFields.status !== prior[0].status) {
+        notice = {
+          workspaceId: scope.workspaceId,
+          recipientUserId: to,
+          type: "status_changed",
+          entityId,
+          payload: { from: prior[0].status, to: normalizedFields.status },
+          ...actor
+        };
+      }
+    }
     // History: snapshot the content a human might want to audit, but only when
     // something in it actually changes. Due-date, pin and parent edits are not
     // content and leave no revision.
@@ -492,6 +586,11 @@ export async function update(
       .set(set)
       .where(and(eq(entities.id, entityId), inScope(scope)))
       .returning();
+    if (notice && updated[0]) await emitNotification(tx, notice);
+    // A closed task has nothing left to decide.
+    if (updated[0]?.kind === "task" && (updated[0].status === "done" || updated[0].status === "rejected")) {
+      await closeDecisions(tx, entityId);
+    }
     if (movesProject && updated[0]) {
       // Worklog entries follow their parent so project-scoped search and
       // recent still find them. Shifting updated_at by a microsecond makes the

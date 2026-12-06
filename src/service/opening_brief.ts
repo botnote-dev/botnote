@@ -9,6 +9,7 @@ import { entityInScope, type Scope } from "./scope.js";
 import { readSessionSnapshot } from "./session_snapshot.js";
 import { tokenLabels } from "./tokens.js";
 import { userNames } from "./members.js";
+import { decisionsFor, type BriefDecisions } from "./notifications.js";
 import {
   contentLanguageRule,
   DEFAULT_WORKSPACE_TIMEZONE,
@@ -48,6 +49,8 @@ export interface OpeningBrief {
   contentLanguage: string | null;
   /** Who the session acts as. Null when the request has no person and no token. */
   identity: CallerIdentity | null;
+  /** Questions the caller's agents asked their person, and the answers. */
+  decisions?: BriefDecisions;
 }
 
 function formatSnapshot(snap: NonNullable<ReturnType<typeof readSessionSnapshot>>): string {
@@ -186,6 +189,7 @@ export async function openingBrief(
   }
 
   const okr = await briefOkr(scope, db, input.projectId ?? null);
+  const decisions = await decisionsFor(scope, db, input.projectId ?? null);
   const identity = await callerIdentity(scope, db, caller.tokenId);
   const projectIndex = input.projectId ? [] : await projectSummaries(scope, db);
 
@@ -216,7 +220,8 @@ export async function openingBrief(
     generatedAt: new Date(),
     timezone: settings.timezone,
     contentLanguage: settings.contentLanguage,
-    identity
+    identity,
+    ...(decisions.items.length || decisions.waitingElsewhere.length ? { decisions } : {})
   };
 }
 
@@ -307,6 +312,35 @@ export function pluginUpdateNotice(pluginVersion: string | undefined, serverVers
   return `botnote plugin ${pluginVersion!.trim()} is older than this server (${serverVersion}), so its skills and hooks may be out of date. Update the plugin and start a new session: see "Updating the plugin" in the botnote README, or run \`botnote setup\`.`;
 }
 
+function formatDecisions(decisions: BriefDecisions): string[] {
+  const stamp = (d: Date) => d.toISOString().slice(0, 16).replace("T", " ");
+  const lines: string[] = [];
+  if (decisions.items.length) {
+    lines.push(`## Decisions (${decisions.items.length})`);
+    for (const d of decisions.items) {
+      if (d.state === "waiting") {
+        lines.push(
+          `- [${d.ref}] WAITING since ${stamp(d.askedAt)}: "${d.question}" Do not decide this yourself; work on something else or ask the user.`
+        );
+      } else if (d.state === "answered") {
+        const by = d.answeredBy ? ` by ${d.answeredBy}` : "";
+        const at = d.answeredAt ? ` ${stamp(d.answeredAt)}` : "";
+        lines.push(`- [${d.ref}] ANSWERED${by}${at}: "${d.answer}" (asked: "${d.question}")`);
+      } else {
+        lines.push(
+          `- [${d.ref}] DISMISSED without an answer; ask the user if it still matters (asked: "${d.question}")`
+        );
+      }
+    }
+  }
+  if (decisions.waitingElsewhere.length) {
+    lines.push(
+      `Decisions waiting in: ${decisions.waitingElsewhere.map((p) => `${p.key} (${p.count})`).join(", ")}`
+    );
+  }
+  return lines;
+}
+
 export function formatOpeningBrief(brief: OpeningBrief): string {
   const lines: string[] = [];
   const projectKey = brief.project?.key ?? null;
@@ -327,6 +361,10 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     lines.push(`**Content language.** ${languageRule}`);
     lines.push("");
   }
+
+  // First, so a session-start hook that cuts the brief never drops an answer
+  // the person took the trouble to give.
+  if (brief.decisions) lines.push(...formatDecisions(brief.decisions), "");
 
   if (!brief.project) {
     lines.push(`## Projects (${brief.projects.length})`);

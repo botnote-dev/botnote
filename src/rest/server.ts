@@ -55,6 +55,8 @@ export interface BuildServerOpts
   webDist?: string;
   auth?: AuthConfig;
   defaultScope?: Scope;
+  /** Requests per minute per client address. Tests that make thousands raise it. */
+  rateLimitMax?: number;
 }
 
 declare module "fastify" {
@@ -138,7 +140,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     // 1000 req/min per IP — generous enough that a Claude Code session burst
     // and the Web UI's 30s polling combined don't trip it; tight enough that a
     // leaked token can't quietly exfil thousands of entities per second.
-    max: 1000,
+    max: opts.rateLimitMax ?? 1000,
     timeWindow: "1 minute",
     keyGenerator: (req: FastifyRequest) => clientIp(req, auth),
     // /health is a probe; /assets/* are dozens of static files per page load.

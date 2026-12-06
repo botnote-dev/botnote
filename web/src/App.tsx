@@ -8,6 +8,7 @@ import { FirstRunGuide } from "./components/onboarding/FirstRunGuide";
 import { BacklogPage } from "./pages/BacklogPage";
 import { DevicePage } from "./pages/DevicePage";
 import { EntityDetailPage } from "./pages/EntityDetailPage";
+import { InboxPage } from "./pages/InboxPage";
 import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
 import { OkrPage } from "./pages/OkrPage";
@@ -37,7 +38,7 @@ export default function App() {
               <Route path="/setup" element={<FirstRunGuide firstRun={false} />} />
               <Route path="/today" element={<TodayPage />} />
               <Route path="/backlog" element={<BacklogPage />} />
-              <Route path="/inbox" element={<Navigate to="/backlog" replace />} />
+              <Route path="/inbox" element={<InboxPage />} />
               <Route path="/overview" element={<OverviewPage />} />
               <Route path="/dashboard" element={<Navigate to="/overview" replace />} />
               <Route path="/okr" element={<OkrPage />} />

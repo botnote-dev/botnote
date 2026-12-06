@@ -1286,7 +1286,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Add Worklog Entry",
       description:
-        "Append a worklog entry to a task: what was done, what's next, what's blocking. Write one when pausing or finishing work — the opening brief shows the latest entry per in_progress task, so this is how the next session resumes. A conclusion drawn from the work (a rule, decision, or gotcha to apply next time) goes to `remember` instead.",
+        "Append a worklog entry to a task: what was done, what's next, what's blocking. Write one when pausing or finishing work — the opening brief shows the latest entry per in_progress task, so this is how the next session resumes. A conclusion drawn from the work (a rule, decision, or gotcha to apply next time) goes to `remember` instead. Set `needsDecision` when you cannot continue without the user's choice: they are notified, and their answer appears in the next opening brief.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -1298,17 +1298,30 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         entityId: TargetEntityAlias,
         parentId: TargetEntityAlias,
         body: z.string().min(1).describe("The worklog entry text. Markdown allowed."),
+        needsDecision: z
+          .boolean()
+          .optional()
+          .describe("True when blocked on the user's decision. Put the question and the options in body."),
         actorKind: z.enum(ACTOR_KINDS).default("agent"),
         idempotencyKey: z.string().min(1).max(200).optional()
       }
     },
-    async ({ body, actorKind, idempotencyKey, ...target }) => {
+    async ({ body, actorKind, idempotencyKey, needsDecision, ...target }) => {
       try {
         const ref = pickEntityRef(target);
         const resolvedId = await resolveEntityRef(c, ref);
-        const entry = await c.addWorklogEntry(resolvedId, { body, actorKind, idempotencyKey });
+        const entry = await c.addWorklogEntry(resolvedId, {
+          body,
+          actorKind,
+          idempotencyKey,
+          ...(needsDecision ? { needsDecision } : {})
+        });
         let text = `added worklog entry ${entry.id.slice(0, 8)} on ${ref}`;
-        if (mentionsRemainingWork(body, ref)) text += `\n\n${taskNudgeAfterWorklog(ref)}`;
+        if (needsDecision) {
+          text += entry.authorUserId
+            ? `; decision requested from ${entry.actor?.user ?? "the user"}. Do not continue this part until it is answered.`
+            : "; this instance has no accounts, so there is no member to notify. Ask the user in this session.";
+        } else if (mentionsRemainingWork(body, ref)) text += `\n\n${taskNudgeAfterWorklog(ref)}`;
         return { content: [{ type: "text", text }] };
       } catch (err: unknown) {
         return formatToolError(err);
