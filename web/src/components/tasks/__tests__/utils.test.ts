@@ -4,6 +4,7 @@ import type { Entity } from "../../../api/types";
 import {
   compareByStatus,
   dayKey,
+  dayProgress,
   daysBetween,
   displayDate,
   groupTasksByDay,
@@ -475,5 +476,49 @@ describe("visibleChipCount", () => {
   it("never goes negative before the cell is measured", () => {
     expect(visibleChipCount(4, 0)).toBe(0);
     expect(visibleChipCount(0, 0)).toBe(0);
+  });
+});
+
+describe("dayProgress", () => {
+  const now = new Date(2026, 5, 10, 9, 0, 0);
+  const yesterday = new Date(2026, 5, 9, 12, 0, 0).toISOString();
+
+  it("labels the counter so it reads without a legend", () => {
+    const tasks = [
+      makeTask({ id: "a", status: "done" }),
+      makeTask({ id: "b", status: "done" }),
+      makeTask({ id: "c", status: "open" })
+    ];
+    const progress = dayProgress(tasks, now);
+    expect(progress.label).toBe("2/3 done");
+    expect(progress.detail).toBe("2 of 3 tasks done");
+    expect(progress.complete).toBe(false);
+  });
+
+  it("leaves cancelled tasks out of the fraction and names them in the detail", () => {
+    const tasks = [
+      makeTask({ id: "a", status: "done" }),
+      makeTask({ id: "b", status: "rejected" })
+    ];
+    const progress = dayProgress(tasks, now);
+    expect(progress.label).toBe("1/1 done");
+    expect(progress.complete).toBe(true);
+    expect(progress.detail).toBe("1 of 1 tasks done · 1 cancelled");
+  });
+
+  it("counts open tasks past their due day as overdue", () => {
+    const tasks = [
+      makeTask({ id: "a", status: "open", dueAt: yesterday }),
+      makeTask({ id: "b", status: "done", dueAt: yesterday })
+    ];
+    const progress = dayProgress(tasks, now);
+    expect(progress.overdue).toBe(1);
+    expect(progress.detail).toBe("1 of 2 tasks done · 1 overdue");
+  });
+
+  it("is not complete when every task was cancelled", () => {
+    const progress = dayProgress([makeTask({ status: "rejected" })], now);
+    expect(progress.planned).toBe(0);
+    expect(progress.complete).toBe(false);
   });
 });

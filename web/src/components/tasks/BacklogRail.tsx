@@ -1,8 +1,8 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Button } from "@cloudflare/kumo/components/button";
 import { ArrowLineRightIcon, TrayIcon } from "@phosphor-icons/react";
-import { useMemo } from "react";
-import { useProjects, useTasksRange } from "../../api/hooks";
+import { useMemo, useState } from "react";
+import { useProjects, useTasksRange, useUpdateEntity } from "../../api/hooks";
 import type { Entity, Project } from "../../api/types";
 import { TaskRow } from "./TaskRow";
 import { sortTasks, type TaskSort } from "./sorting";
@@ -49,13 +49,36 @@ export function BacklogRail({
     return entries;
   }, [backlogTasks, projectMap, sort]);
 
+  // Dropping a task here takes its due date away, which is what puts it in the Backlog.
+  const update = useUpdateEntity();
+  const [dropTarget, setDropTarget] = useState(false);
+  const dropProps = {
+    onDragOver: (e: React.DragEvent) => {
+      e.preventDefault();
+      if (!dropTarget) setDropTarget(true);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setDropTarget(false);
+      const id = e.dataTransfer.getData("text/task-id");
+      if (!id || backlogTasks.some((t) => t.id === id)) return;
+      update.mutate({ id, fields: { dueAt: null } });
+    }
+  };
+
   if (collapsed) {
     return (
       <button
         type="button"
-        className="group flex w-9 shrink-0 flex-col items-center gap-2 border-l border-kumo-line bg-kumo-tint pt-2.5 transition-colors hover:bg-kumo-fill"
+        className={`group flex w-9 shrink-0 flex-col items-center gap-2 border-l border-kumo-line pt-2.5 transition-colors hover:bg-kumo-fill ${
+          dropTarget ? "bg-kumo-brand-tint ring-2 ring-inset ring-kumo-brand" : "bg-kumo-tint"
+        }`}
         onClick={onToggle}
-        title="Expand Backlog"
+        {...dropProps}
+        title="Expand Backlog (tasks without a due date)"
         aria-label={`Expand Backlog (${backlogTasks.length})`}
       >
         <TrayIcon size={16} className="text-kumo-subtle group-hover:text-kumo-default" />
@@ -69,12 +92,23 @@ export function BacklogRail({
   }
 
   return (
-    <aside className="shrink-0 w-72 border-l border-kumo-line bg-kumo-base flex flex-col">
+    <aside
+      aria-label="Backlog"
+      className={`shrink-0 w-72 border-l border-kumo-line flex flex-col transition-colors ${
+        dropTarget ? "bg-kumo-brand-tint ring-2 ring-inset ring-kumo-brand" : "bg-kumo-base"
+      }`}
+      {...dropProps}
+    >
       <div className="px-3 h-9 flex items-center justify-between border-b border-kumo-hairline">
         <div className="flex items-center gap-2 text-kumo-subtle">
           <TrayIcon size={14} />
           <h2 className="text-xs font-semibold text-kumo-default">Backlog</h2>
-          <span className="text-xxs text-kumo-subtle tabular-nums">{backlogTasks.length}</span>
+          <span
+            className="text-xxs text-kumo-subtle tabular-nums"
+            title={`${backlogTasks.length} tasks without a due date`}
+          >
+            {backlogTasks.length}
+          </span>
         </div>
         <Button
           variant="ghost"
@@ -105,10 +139,10 @@ export function BacklogRail({
                 <span className="text-xxs text-kumo-subtle truncate">
                   {project?.name ?? "No project"}
                 </span>
-                <span className="ml-auto text-xxs text-kumo-placeholder tabular-nums">{tasks.length}</span>
+                <span className="ml-auto text-xxs text-kumo-placeholder tabular-nums" title={`${tasks.length} tasks`}>{tasks.length}</span>
               </div>
               {tasks.map((t) => (
-                <TaskRow key={t.id} task={t} project={project} showProject={false} compact />
+                <TaskRow key={t.id} task={t} project={project} showProject={false} compact draggable />
               ))}
             </div>
           ))

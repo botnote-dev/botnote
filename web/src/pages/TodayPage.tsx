@@ -49,7 +49,7 @@ export function TodayPage() {
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="max-w-3xl mx-auto px-6 py-6 space-y-6">
+      <div className="max-w-3xl mx-auto px-3 py-4 space-y-6 sm:px-6 sm:py-6">
         <header className="space-y-3">
           <div className="flex items-center gap-3">
             <SunHorizonIcon size={18} className="text-kumo-brand" />
@@ -129,7 +129,7 @@ function Progress({
         </span>
       )}
       <div
-        className="flex h-1.5 min-w-24 flex-1 overflow-hidden rounded-full bg-kumo-fill"
+        className="order-last flex h-1.5 min-w-24 basis-full overflow-hidden rounded-full bg-kumo-fill sm:order-none sm:flex-1 sm:basis-0"
         role="progressbar"
         aria-valuenow={done}
         aria-valuemin={0}

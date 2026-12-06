@@ -46,10 +46,13 @@ export function StatusCircle({
   );
 }
 
+/** Priority glyph. It carries its own name, so it never needs a label next to it. */
 export function PriorityIcon({ priority, size = 14 }: { priority: Priority; size?: number }) {
+  const label = priority === "none" ? PRIORITY_LABEL.none : `${PRIORITY_LABEL[priority]} priority`;
   if (priority === "urgent") {
     return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-danger) shrink-0">
+      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-danger) shrink-0" role="img" aria-label={label}>
+        <title>{label}</title>
         <rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor" />
         <path d="M7 4v3.5M7 9.5h.01" strokeWidth="1.6" strokeLinecap="round" className="stroke-kumo-base" />
       </svg>
@@ -57,7 +60,8 @@ export function PriorityIcon({ priority, size = 14 }: { priority: Priority; size
   }
   if (priority === "high") {
     return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-warning) shrink-0">
+      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-warning) shrink-0" role="img" aria-label={label}>
+        <title>{label}</title>
         <rect x="2" y="8" width="2.5" height="4" rx="0.5" fill="currentColor" />
         <rect x="5.75" y="5" width="2.5" height="7" rx="0.5" fill="currentColor" />
         <rect x="9.5" y="2" width="2.5" height="10" rx="0.5" fill="currentColor" />
@@ -66,7 +70,8 @@ export function PriorityIcon({ priority, size = 14 }: { priority: Priority; size
   }
   if (priority === "medium") {
     return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-info) shrink-0">
+      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-info) shrink-0" role="img" aria-label={label}>
+        <title>{label}</title>
         <rect x="2" y="8" width="2.5" height="4" rx="0.5" fill="currentColor" />
         <rect x="5.75" y="5" width="2.5" height="7" rx="0.5" fill="currentColor" />
         <rect x="9.5" y="2" width="2.5" height="10" rx="0.5" opacity="0.3" fill="currentColor" />
@@ -75,7 +80,8 @@ export function PriorityIcon({ priority, size = 14 }: { priority: Priority; size
   }
   if (priority === "low") {
     return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-kumo-placeholder shrink-0">
+      <svg width={size} height={size} viewBox="0 0 14 14" className="text-kumo-placeholder shrink-0" role="img" aria-label={label}>
+        <title>{label}</title>
         <rect x="2" y="8" width="2.5" height="4" rx="0.5" fill="currentColor" />
         <rect x="5.75" y="5" width="2.5" height="7" rx="0.5" opacity="0.3" fill="currentColor" />
         <rect x="9.5" y="2" width="2.5" height="10" rx="0.5" opacity="0.3" fill="currentColor" />
@@ -83,7 +89,8 @@ export function PriorityIcon({ priority, size = 14 }: { priority: Priority; size
     );
   }
   return (
-    <svg width={size} height={size} viewBox="0 0 14 14" className="text-kumo-placeholder shrink-0">
+    <svg width={size} height={size} viewBox="0 0 14 14" className="text-kumo-placeholder shrink-0" role="img" aria-label={label}>
+        <title>{label}</title>
       <line x1="3" y1="7" x2="11" y2="7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeDasharray="1.5 1.5" />
     </svg>
   );

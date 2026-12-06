@@ -190,4 +190,41 @@ export function visibleChipCount(count: number, slots: number): number {
   return Math.max(slots - 1, 0);
 }
 
+export interface DayProgress {
+  done: number;
+  cancelled: number;
+  /** Tasks that can still be done or already are: everything but the cancelled ones. */
+  planned: number;
+  overdue: number;
+  complete: boolean;
+  /** Reads on its own, e.g. "36/40 done". */
+  label: string;
+  /** Tooltip with the parts the label leaves out. */
+  detail: string;
+}
+
+/** A day's counter. Cancelled tasks leave both sides of the fraction so a day can reach n/n. */
+export function dayProgress(tasks: Entity[], now = new Date()): DayProgress {
+  const done = tasks.filter((t) => t.status === "done").length;
+  const cancelled = tasks.filter((t) => t.status === "rejected").length;
+  const planned = tasks.length - cancelled;
+  const overdue = tasks.filter((t) => isTaskOverdue(t, now)).length;
+  const detail = [
+    `${done} of ${planned} tasks done`,
+    cancelled > 0 && `${cancelled} cancelled`,
+    overdue > 0 && `${overdue} overdue`
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return {
+    done,
+    cancelled,
+    planned,
+    overdue,
+    complete: planned > 0 && done === planned,
+    label: `${done}/${planned} done`,
+    detail
+  };
+}
+
 export { format, isSameDay, isToday };
