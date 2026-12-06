@@ -63,7 +63,7 @@ describe("tasks page URL", () => {
 
   it("writes view and date changes to the URL and follows history back", async () => {
     renderApp("/?date=2026-03-15");
-    await userEvent.click(screen.getByRole("tab", { name: "Day" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Day" }));
     await waitFor(() => expect(location()).toBe("/?date=2026-03-15&view=day"));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(location()).toBe("/?date=2026-03-16&view=day"));

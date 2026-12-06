@@ -35,6 +35,7 @@ import {
 } from "./auth.js";
 import { isMcpPath, registerMcpRoute } from "./mcp.js";
 import { registerRoutes } from "./routes.js";
+import { registerSetupRoutes } from "./setup.js";
 
 export interface ServerContext {
   db: Database["db"];
@@ -342,6 +343,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
   });
   app.log.info(describeAuthConfig(auth));
 
+  registerSetupRoutes(app, { db: opts.db });
   await registerRoutes(app, { db: opts.db, embedding: opts.embedding, auth, defaultScope, accounts });
   registerMcpRoute(app);
 

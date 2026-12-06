@@ -24,8 +24,18 @@ curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-co
 docker compose up -d
 ```
 
-Open <http://127.0.0.1:4280>. Agents on this machine use the same address and
-need no token:
+Open <http://127.0.0.1:4280>. An empty instance shows a guide with one sentence
+to copy to your coding agent:
+
+```text
+Read http://127.0.0.1:4280/setup.md and set up botnote
+```
+
+The agent reads the instructions served at `/setup.md` and runs
+`npx botnote setup --url http://127.0.0.1:4280`; you can run that command
+yourself instead. Then say "Use botnote to manage work in this repository" and
+the first project and task appear in the page. Agents on this machine use the
+same address and need no token. To connect by hand instead:
 
 ```bash
 npm i -g botnote && botnote login          # accept the default URL

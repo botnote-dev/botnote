@@ -33,6 +33,7 @@ import type {
   UpdateKeyResultInput,
   UpdateObjectiveInput,
   UpdateProjectInput,
+  SetupStatus,
   WorkspaceSettings,
   UpdateWorkspaceSettingsInput,
   WriteEntityInput
@@ -305,6 +306,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input)
     }),
+
+  setupStatus: () => request<SetupStatus>("/v1/setup/status"),
 
   listTokens: () => request<Token[]>("/v1/tokens"),
   createToken: (name: string) =>

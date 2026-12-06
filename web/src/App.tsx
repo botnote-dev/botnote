@@ -3,6 +3,8 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AppLink } from "./components/AppLink";
 import { AppShell } from "./components/AppShell";
 import { ModalRoot } from "./components/ModalRoot";
+import { FirstRunGate } from "./components/onboarding/FirstRunGate";
+import { FirstRunGuide } from "./components/onboarding/FirstRunGuide";
 import { BacklogPage } from "./pages/BacklogPage";
 import { DevicePage } from "./pages/DevicePage";
 import { EntityDetailPage } from "./pages/EntityDetailPage";
@@ -31,7 +33,8 @@ export default function App() {
             <Route path="/invite/:token" element={<InvitePage />} />
             <Route path="/device" element={<DevicePage />} />
             <Route element={<AppShell />}>
-              <Route path="/" element={<TasksPage />} />
+              <Route path="/" element={<FirstRunGate><TasksPage /></FirstRunGate>} />
+              <Route path="/setup" element={<FirstRunGuide firstRun={false} />} />
               <Route path="/today" element={<TodayPage />} />
               <Route path="/backlog" element={<BacklogPage />} />
               <Route path="/inbox" element={<Navigate to="/backlog" replace />} />
