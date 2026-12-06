@@ -1,7 +1,9 @@
 /**
- * TaskChip hierarchy rendering: the default chip shows the parent line and the
- * sub-task count; the compact (month) chip keeps only a ring and moves the
- * parent into its tooltip. ClosedTasksToggle folds closed tasks into one row.
+ * TaskChip rendering: the default chip gives its width to the title, keeps the
+ * parent line for hover/focus and shows sub-tasks as a labelled ring; the
+ * compact (month) chip keeps only the ring and moves the parent into its
+ * tooltip. Overdue is an edge, not a fill. ClosedTasksToggle folds closed
+ * tasks into one row.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -59,15 +61,64 @@ const parent = { id: "p-129", ref: "BOT-129", title: "Calendar polish", status: 
 const subtasks = { total: 4, closed: 1, inProgress: 1 };
 
 describe("TaskChip", () => {
-  it("shows the parent line above a sub-task", () => {
+  it("keeps the parent line out of the way until the chip is hovered or focused", () => {
     wrap(<TaskChip task={makeTask({ parent })} project={project} />);
-    expect(screen.getByText("BOT-129")).toBeInTheDocument();
-    expect(screen.getByText("Calendar polish")).toBeInTheDocument();
+    const line = screen.getByTitle("Sub-task of BOT-129 · Calendar polish");
+    expect(line).toHaveTextContent("BOT-129Calendar polish");
+    expect(line.className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(line.className).toContain("group-hover:flex");
+    expect(line.className).toContain("group-focus-within:flex");
   });
 
-  it("shows closed/total for a parent", () => {
+  it("keeps the parent in the tooltip of the default chip", () => {
+    wrap(<TaskChip task={makeTask({ parent })} project={project} />);
+    const chip = screen.getByTitle(/^BOT-137 · Wire the chips/);
+    expect(chip.getAttribute("title")).toBe(
+      "BOT-137 · Wire the chips\nSub-task of BOT-129 · Calendar polish"
+    );
+  });
+
+  it("lets the title wrap to two lines instead of cutting it after one", () => {
+    wrap(<TaskChip task={makeTask()} project={project} />);
+    const title = screen.getByText("Wire the chips");
+    expect(title.className).toContain("line-clamp-2");
+    expect(title.className).not.toContain("truncate");
+  });
+
+  it("shows sub-task progress as a labelled ring, not a bare fraction", () => {
     wrap(<TaskChip task={makeTask({ subtasks })} project={project} />);
-    expect(screen.getByText("1/4")).toBeInTheDocument();
+    expect(screen.queryByText("1/4")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("1 of 4 sub-tasks closed · 1 in progress")).toBeInTheDocument();
+  });
+
+  it("names the priority and recurrence icons", () => {
+    wrap(
+      <TaskChip
+        task={makeTask({ priority: "high", metadata: { recurrence: { role: "occurrence" } } })}
+        project={project}
+      />
+    );
+    expect(screen.getByRole("img", { name: "High priority" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Repeats" })).toBeInTheDocument();
+  });
+
+  it("marks an overdue task with a red edge and no red fill", () => {
+    const dueAt = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
+    for (const compact of [false, true]) {
+      const { unmount } = wrap(<TaskChip task={makeTask({ dueAt })} project={project} compact={compact} />);
+      const chip = screen.getByTitle(/Overdue · was due/);
+      expect(chip).toHaveAttribute("data-overdue", "true");
+      expect(chip.className).toContain("border-kumo-danger");
+      expect(chip.className).not.toContain("bg-kumo-danger");
+      unmount();
+    }
+  });
+
+  it("leaves a task that is not overdue unmarked", () => {
+    wrap(<TaskChip task={makeTask()} project={project} />);
+    const chip = screen.getByTitle("BOT-137 · Wire the chips");
+    expect(chip).not.toHaveAttribute("data-overdue");
+    expect(chip.className).not.toContain("border-kumo-danger");
   });
 
   it("compact keeps the ring but drops the numbers and the parent line", () => {

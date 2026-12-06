@@ -411,9 +411,17 @@ export interface SearchInput {
 
 export interface WorkspaceSettings {
   timezone: string;
+  /** False while the instance still runs on the default nobody chose. */
+  timezoneSet?: boolean;
   /** Language code agents write content in; null leaves it to the agent. */
   contentLanguage: string | null;
   updatedAt: string;
+}
+
+export interface SetupStatus {
+  agentSeenAt: string | null;
+  /** How the daemon knows: an MCP call, a used API token, or something stored by an agent. */
+  via: "mcp" | "token" | "write" | null;
 }
 
 export interface UpdateWorkspaceSettingsInput {

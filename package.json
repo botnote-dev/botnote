@@ -47,7 +47,7 @@
     "check:plugin-versions": "node scripts/check-plugin-versions.mjs",
     "sync:plugin-versions": "node scripts/sync-plugin-versions.mjs",
     "prepack": "pnpm check:plugin-versions && pnpm build",
-    "version": "pnpm sync:plugin-versions && pnpm check:plugin-versions && git add package.json packages/cli/package.json .claude-plugin/marketplace.json .cursor-plugin/marketplace.json plugins/botnote/.claude-plugin/plugin.json plugins/botnote/.codex-plugin/plugin.json plugins/botnote/.cursor-plugin/plugin.json",
+    "version": "pnpm sync:plugin-versions && pnpm check:plugin-versions && git add package.json packages/cli/package.json .claude-plugin/marketplace.json .cursor-plugin/marketplace.json plugins/botnote/.claude-plugin/plugin.json plugins/botnote/.codex-plugin/plugin.json plugins/botnote/.cursor-plugin/plugin.json plugins/botnote/.mcp.json",
     "bump:patch": "pnpm version patch",
     "bump:minor": "pnpm version minor",
     "bump:major": "pnpm version major",

@@ -20,7 +20,7 @@ When the user signals something is finished:
 
 3. Mark an existing task done. Call `mcp__botnote__update_entity` with the task's `id` and `status: "done"`.
    - If the user indicates the work was finished earlier (e.g. "actually finished it last Friday"), also pass `completedAt` with that datetime to backdate the completion. `completedAt` can likewise fix the timestamp on an already-done task.
-   - If the task is recurring, completing it may generate the next occurrence. When recurrence matters to the user's next step, call `mcp__botnote__get_entity` on the task after completion: its `recurrence.currentOccurrence` is the next occurrence. Mention the next due date if one exists.
+   - If the task is recurring, completing it may generate the next occurrence. When recurrence matters to the user's next step, call `mcp__botnote__get_entity` on the task after completion: the `current:` reference on its `repeats:` line is the next occurrence. Mention the next due date if one exists.
 
 4. Write a closing worklog entry with `mcp__botnote__add_worklog` on the task:
    - `body`: 1-3 sentences — what was done and how it was verified.

@@ -51,6 +51,7 @@ import { eq, and } from "drizzle-orm";
 import { entities, recurrenceExceptions, recurrenceRules } from "../src/db/schema.js";
 import { listFeedback, submitFeedback } from "../src/service/feedback.js";
 import { findSimilar, parseKeyRefs, search, timeDecayFor } from "../src/service/search.js";
+import { stats } from "../src/service/stats.js";
 import { tasksRange } from "../src/service/tasks.js";
 import { consumeToken, createToken, listTokens, revokeToken } from "../src/service/tokens.js";
 import {
@@ -59,6 +60,7 @@ import {
 } from "../src/service/workspace_settings.js";
 import { allDayDueAtInZone } from "../src/service/dates.js";
 import { DEFAULT_SCOPE as S } from "../src/service/scope.js";
+import { StatsInput } from "../src/service/types.js";
 import { createTestDb } from "./test_db.js";
 
 const { db, pool } = createTestDb();
@@ -1853,6 +1855,75 @@ describe("botnote service", () => {
     const moved = await update(S, db, c.id, { parentId: b.id });
     expect(moved.parentId).toBe(b.id);
     expect((await get(S, db, a.id))?.parentId).toBeNull();
+  });
+
+  it("update and link reject parent cycles of any length, through either linkage style", async () => {
+    const p = await createProject(S, db, { key: "CYC", name: "Cycles" });
+    const base = { body: "", tags: [], status: "open", actorKind: "human", metadata: {} } as const;
+    const a = await write(S, db, { kind: "task", projectId: p.id, title: "A", ...base });
+    const b = await write(S, db, { kind: "task", projectId: p.id, title: "B", parentId: a.id, ...base });
+    const c = await write(S, db, { kind: "task", projectId: p.id, title: "C", parentId: b.id, ...base });
+    const cycle = { statusCode: 400, message: expect.stringContaining("parent cycle") };
+
+    await expect(update(S, db, a.id, { parentId: c.id })).rejects.toMatchObject(cycle);
+    await expect(link(S, db, { fromId: b.id, toId: a.id, kind: "parent_of" })).rejects.toMatchObject(cycle);
+    await expect(link(S, db, { fromId: c.id, toId: a.id, kind: "parent_of" })).rejects.toMatchObject(cycle);
+    expect((await link(S, db, { fromId: c.id, toId: a.id, kind: "references" })).created).toBe(true);
+    expect((await link(S, db, { fromId: a.id, toId: c.id, kind: "parent_of" })).created).toBe(true);
+
+    const x = await write(S, db, { kind: "note", projectId: p.id, title: "X", ...base });
+    const y = await write(S, db, { kind: "note", projectId: p.id, title: "Y", ...base });
+    const z = await write(S, db, { kind: "note", projectId: p.id, title: "Z", ...base });
+    await link(S, db, { fromId: x.id, toId: y.id, kind: "parent_of" });
+    await link(S, db, { fromId: y.id, toId: z.id, kind: "parent_of" });
+    await expect(update(S, db, x.id, { parentId: y.id })).rejects.toMatchObject(cycle);
+    await expect(update(S, db, x.id, { parentId: z.id })).rejects.toMatchObject(cycle);
+    await expect(link(S, db, { fromId: z.id, toId: x.id, kind: "parent_of" })).rejects.toMatchObject(cycle);
+
+    const loops = await db.execute<{ n: number }>(sql`
+      SELECT (
+        (SELECT count(*) FROM entities e JOIN entities o ON o.id = e.parent_id AND o.parent_id = e.id) +
+        (SELECT count(*) FROM edges e JOIN edges o ON o.from_id = e.to_id AND o.to_id = e.from_id AND o.kind = e.kind
+         WHERE e.kind = 'parent_of')
+      )::int AS n
+    `);
+    expect(loops.rows[0]!.n).toBe(0);
+  });
+
+  it("clearing parentId keeps a second parent that was added with link()", async () => {
+    const p = await createProject(S, db, { key: "PKE", name: "Parent edges kept" });
+    const base = { body: "", tags: [], status: "open" as const, actorKind: "agent" as const, metadata: {} };
+    const first = await write(S, db, { kind: "task", projectId: p.id, title: "First parent", ...base });
+    const second = await write(S, db, { kind: "task", projectId: p.id, title: "Second parent", ...base });
+    const note = await write(S, db, { kind: "note", projectId: p.id, title: "Shared", parentId: first.id, ...base });
+    await link(S, db, { fromId: second.id, toId: note.id, kind: "parent_of" });
+
+    await update(S, db, note.id, { parentId: null });
+
+    expect((await listChildren(S, db, first.id)).map((e) => e.id)).not.toContain(note.id);
+    expect((await listChildren(S, db, second.id)).map((e) => e.id)).toContain(note.id);
+  });
+
+  it("changing or clearing parentId takes the old parent_of edge with it, so the relation can be turned around", async () => {
+    const p = await createProject(S, db, { key: "TRN", name: "Turn" });
+    const base = { body: "", tags: [], status: "open", actorKind: "human", metadata: {} } as const;
+    const a = await write(S, db, { kind: "task", projectId: p.id, title: "A", ...base });
+    const b = await write(S, db, { kind: "task", projectId: p.id, title: "B", parentId: a.id, ...base });
+    const c = await write(S, db, { kind: "task", projectId: p.id, title: "C", parentId: a.id, ...base });
+    const childrenOf = async (id: string) => (await listChildren(S, db, id)).map((e) => e.title).sort();
+    expect(await childrenOf(a.id)).toEqual(["B", "C"]);
+
+    await update(S, db, c.id, { parentId: b.id });
+    expect(await childrenOf(a.id)).toEqual(["B"]);
+    expect(await childrenOf(b.id)).toEqual(["C"]);
+
+    await update(S, db, b.id, { parentId: null });
+    expect(await childrenOf(a.id)).toEqual([]);
+    expect((await hierarchyFor(S, db, [b.id])).get(b.id)?.parent).toBeNull();
+
+    const turned = await update(S, db, a.id, { parentId: b.id });
+    expect(turned.parentId).toBe(b.id);
+    expect(await childrenOf(b.id)).toEqual(["A", "C"]);
   });
 
   it("migration 0027 clears self-parent rows and self edges and is idempotent", async () => {
@@ -4545,5 +4616,123 @@ describe("all-day rule whose dtstart is later in the day than noon UTC", () => {
     expect(after.currentOccurrence?.dueAt?.toISOString()).toBe(noon("2026-10-18").toISOString());
     const project = await getProjectByKey(S, db, p.key);
     expect(project?.nextSeq).toBe(4);
+  });
+});
+
+describe("stats", () => {
+  const base = { body: "", status: "open", actorKind: "human", metadata: {} } as const;
+  const count = (input: Record<string, unknown> = {}) => stats(S, db, StatsInput.parse(input));
+
+  async function seedStats() {
+    const ops = await createProject(S, db, { key: "OPS", name: "Ops" });
+    const lab = await createProject(S, db, { key: "LAB", name: "Lab" });
+    const old = await createProject(S, db, { key: "OLD", name: "Old", status: "archived" });
+    const made: Record<string, string> = {};
+    const add = async (name: string, at: string, input: Parameters<typeof write>[2]) => {
+      const row = await write(S, db, input);
+      await db.execute(sql`UPDATE entities SET created_at = ${at}::timestamptz WHERE id = ${row.id}::uuid`);
+      made[name] = row.id;
+      return row;
+    };
+    const t1 = await add("t1", "2031-01-10T12:00:00Z", { ...base, kind: "task", projectId: ops.id, title: "t1", tags: ["infra", "certs"] });
+    await add("t2", "2031-01-20T12:00:00Z", { ...base, kind: "task", projectId: ops.id, title: "t2", tags: ["infra"], status: "done" });
+    await add("t3", "2031-02-01T12:00:00Z", { ...base, kind: "task", projectId: ops.id, title: "t3", tags: [], status: "in_progress", parentId: t1.id });
+    await add("t4", "2031-02-02T12:00:00Z", { ...base, kind: "task", projectId: lab.id, title: "t4", tags: ["nightly"] });
+    await add("n1", "2031-02-03T12:00:00Z", { ...base, kind: "note", projectId: lab.id, title: "n1", tags: ["nightly", "infra"] });
+    await add("n2", "2031-03-01T12:00:00Z", { ...base, kind: "note", projectId: lab.id, title: "n2", tags: ["nightly"] });
+    await add("n3", "2031-03-02T12:00:00Z", { ...base, kind: "note", projectId: null, title: "n3", tags: [] });
+    await add("n4", "2031-03-31T20:00:00Z", { ...base, kind: "note", projectId: null, title: "n4", tags: ["infra"] });
+    const gone = await add("gone", "2031-03-05T12:00:00Z", { ...base, kind: "note", projectId: lab.id, title: "gone", tags: ["nightly"] });
+    await remove(S, db, gone.id);
+    await add("archived", "2031-03-06T12:00:00Z", { ...base, kind: "task", projectId: old.id, title: "archived", tags: ["infra"] });
+    await addWorklogEntry(S, db, t1.id, { body: "progress", actorKind: "agent", metadata: {} });
+    return { ops, lab, old, made };
+  }
+
+  it("counts everything outside the trash and archived projects, or one project, or none", async () => {
+    const { ops, lab, old } = await seedStats();
+    expect(await count()).toEqual({ total: 9, groupBy: null, groups: [], groupsTotal: 0 });
+    expect((await count({ projectId: ops.id })).total).toBe(4);
+    expect((await count({ projectId: lab.id })).total).toBe(3);
+    expect((await count({ projectId: null })).total).toBe(2);
+    expect((await count({ projectId: old.id })).total).toBe(1);
+    expect((await count({ projectId: null, kinds: ["note"] })).total).toBe(2);
+    expect((await count({ projectId: lab.id, kinds: ["note"], tags: ["nightly"] })).total).toBe(2);
+  });
+
+  it("groups by project, kind, status, tag and month, largest first", async () => {
+    const { ops, lab } = await seedStats();
+    expect(await count({ groupBy: "project", kinds: ["task"], status: "open" })).toEqual({
+      total: 2,
+      groupBy: "project",
+      groups: [
+        { key: "LAB", count: 1, projectId: lab.id },
+        { key: "OPS", count: 1, projectId: ops.id }
+      ],
+      groupsTotal: 2
+    });
+    expect((await count({ groupBy: "project" })).groups).toEqual([
+      { key: "OPS", count: 4, projectId: ops.id },
+      { key: "LAB", count: 3, projectId: lab.id },
+      { key: null, count: 2, projectId: null }
+    ]);
+    expect((await count({ groupBy: "kind" })).groups).toEqual([
+      { key: "note", count: 4 },
+      { key: "task", count: 4 },
+      { key: "worklog", count: 1 }
+    ]);
+    expect((await count({ groupBy: "status", kinds: ["task"] })).groups).toEqual([
+      { key: "open", count: 2 },
+      { key: "done", count: 1 },
+      { key: "in_progress", count: 1 }
+    ]);
+    const byTag = await count({ groupBy: "tag", kinds: ["task", "note"] });
+    expect(byTag.total).toBe(8);
+    expect(byTag.groups).toEqual([
+      { key: "infra", count: 4 },
+      { key: "nightly", count: 3 },
+      { key: null, count: 2 },
+      { key: "certs", count: 1 }
+    ]);
+    expect((await count({ groupBy: "month", kinds: ["task", "note"] })).groups).toEqual([
+      { key: "2031-02", count: 3 },
+      { key: "2031-03", count: 3 },
+      { key: "2031-01", count: 2 }
+    ]);
+    const capped = await count({ groupBy: "tag", kinds: ["task", "note"], limit: 2 });
+    expect(capped.groups.map((g) => g.key)).toEqual(["infra", "nightly"]);
+    expect(capped.groupsTotal).toBe(4);
+  });
+
+  it("filters by tags, parent, status and creation time, and puts months in the workspace timezone", async () => {
+    await seedStats();
+    expect((await count({ tags: ["infra"] })).total).toBe(4);
+    expect((await count({ tags: ["infra", "nightly"] })).total).toBe(1);
+    expect((await count({ hasParent: true })).total).toBe(2);
+    expect((await count({ hasParent: true, kinds: ["task"] })).total).toBe(1);
+    expect((await count({ hasParent: false })).total).toBe(7);
+    expect((await count({ status: "done" })).total).toBe(1);
+    expect((await count({ status: "archived" })).total).toBe(1);
+    expect((await count({ since: "2031-02-01T12:00:00Z", kinds: ["task", "note"] })).total).toBe(6);
+    expect((await count({ until: "2031-02-01T12:00:00Z", kinds: ["task", "note"] })).total).toBe(2);
+    expect(
+      (await count({ since: "2031-02-01T00:00:00Z", until: "2031-03-01T00:00:00Z", kinds: ["task", "note"] })).total
+    ).toBe(3);
+    expect((await count({ tags: ["no-such-tag"], groupBy: "kind" }))).toEqual({
+      total: 0,
+      groupBy: "kind",
+      groups: [],
+      groupsTotal: 0
+    });
+
+    await updateWorkspaceSettings(S, db, { timezone: "Asia/Shanghai" });
+    try {
+      expect((await count({ groupBy: "month", projectId: null })).groups).toEqual([
+        { key: "2031-03", count: 1 },
+        { key: "2031-04", count: 1 }
+      ]);
+    } finally {
+      await db.execute(sql`TRUNCATE workspace_settings`);
+    }
   });
 });

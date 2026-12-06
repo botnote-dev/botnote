@@ -1,6 +1,7 @@
+import { exactTime } from "../../lib/time";
 import { AssigneeButton } from "../tasks/Assignee";
 import { Button } from "@cloudflare/kumo/components/button";
-import { PlusIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, PlusIcon } from "@phosphor-icons/react";
 import { format } from "date-fns";
 import { useState } from "react";
 import { useUpdateEntity } from "../../api/hooks";
@@ -13,50 +14,42 @@ import { PriorityIcon, RecurrenceIcon, StatusCircle } from "../tasks/icons";
 import { isRecurring, isTaskOverdue } from "../tasks/utils";
 import { StatusPickerButton } from "../tasks/StatusPickerButton";
 import { useModals } from "../../state/modals";
-
-const COLUMNS: Array<{ status: string; label: string }> = [
-  { status: "open", label: "Todo" },
-  { status: "in_progress", label: "In Progress" },
-  { status: "done", label: "Done" },
-  { status: "rejected", label: "Cancelled" }
-];
+import {
+  groupByColumn,
+  isCollapsed,
+  TASK_COLUMNS,
+  type CollapsedColumns,
+  type ColumnStatus
+} from "./taskColumns";
 
 export function KanbanBoard({
   tasks,
-  project
+  project,
+  collapsed,
+  onToggleColumn
 }: {
   tasks: Entity[];
   project: Project;
+  collapsed: CollapsedColumns;
+  onToggleColumn: (status: ColumnStatus) => void;
 }) {
   const update = useUpdateEntity();
   const { open } = useModals();
-  const byStatus: Record<string, Entity[]> = {};
-  for (const c of COLUMNS) byStatus[c.status] = [];
-  for (const t of tasks) {
-    const key = COLUMNS.find((c) => c.status === t.status)?.status ?? "open";
-    byStatus[key]!.push(t);
-  }
-  // Done reads as a recency log, newest completion first.
-  byStatus.done!.sort(
-    (a, b) =>
-      +new Date(b.completedAt ?? b.updatedAt) - +new Date(a.completedAt ?? a.updatedAt)
-  );
-
-  function handleDrop(toStatus: string, taskId: string) {
-    update.mutate({ id: taskId, fields: { status: toStatus } });
-  }
+  const byStatus = groupByColumn(tasks);
 
   return (
-    <div className="h-full overflow-x-auto overflow-y-hidden">
-      <div className="h-full flex gap-3 p-3 min-w-max">
-        {COLUMNS.map((col) => (
+    <div className="h-full overflow-x-auto overflow-y-hidden scrollbar-thin">
+      <div className="h-full flex gap-3 p-3 min-w-max md:min-w-0">
+        {TASK_COLUMNS.map((col) => (
           <KanbanColumn
             key={col.status}
             status={col.status}
             label={col.label}
-            tasks={byStatus[col.status] ?? []}
+            tasks={byStatus[col.status]}
             project={project}
-            onDropTask={(id) => handleDrop(col.status, id)}
+            collapsed={isCollapsed(collapsed, col.status)}
+            onToggle={col.finished ? () => onToggleColumn(col.status) : undefined}
+            onDropTask={(id) => update.mutate({ id, fields: { status: col.status } })}
             onAdd={() => open({ kind: "quick-create", projectId: project.id })}
             initialLimit={col.status === "done" ? 8 : undefined}
           />
@@ -71,6 +64,8 @@ function KanbanColumn({
   label,
   tasks,
   project,
+  collapsed,
+  onToggle,
   onDropTask,
   onAdd,
   initialLimit
@@ -79,6 +74,9 @@ function KanbanColumn({
   label: string;
   tasks: Entity[];
   project: Project;
+  collapsed: boolean;
+  /** Absent on columns that cannot fold. */
+  onToggle?: () => void;
   onDropTask: (id: string) => void;
   onAdd: () => void;
   initialLimit?: number;
@@ -87,38 +85,87 @@ function KanbanColumn({
   const [showAll, setShowAll] = useState(false);
   const limited = initialLimit != null && !showAll ? tasks.slice(0, initialLimit) : tasks;
   const hiddenCount = tasks.length - limited.length;
+  const dropProps = {
+    onDragOver: (e: React.DragEvent) => {
+      e.preventDefault();
+      if (!over) setOver(true);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setOver(false);
+      const id = e.dataTransfer.getData("text/task-id");
+      if (id && !tasks.some((t) => t.id === id)) onDropTask(id);
+    }
+  };
+  const surface = over ? "border-kumo-brand bg-kumo-brand-tint/40" : "border-kumo-line bg-kumo-recessed";
+
+  if (collapsed && onToggle) {
+    return (
+      <button
+        type="button"
+        data-column={status}
+        aria-expanded={false}
+        aria-label={`Expand ${label} (${tasks.length})`}
+        title={`${tasks.length} ${label.toLowerCase()} · click to expand, or drop a task here`}
+        onClick={onToggle}
+        className={`group w-11 shrink-0 flex flex-col items-center gap-2 rounded-lg border py-2.5 transition-colors hover:border-kumo-brand ${surface}`}
+        {...dropProps}
+      >
+        <StatusCircle status={status} size={12} />
+        <span className="text-xxs tabular-nums text-kumo-subtle">{tasks.length}</span>
+        <span className="text-xs font-semibold text-kumo-subtle [writing-mode:vertical-rl] group-hover:text-kumo-default">
+          {label}
+        </span>
+        <CaretRightIcon size={12} className="mt-auto text-kumo-placeholder group-hover:text-kumo-default" />
+      </button>
+    );
+  }
+
   return (
     <div
-      className={`w-72 shrink-0 flex flex-col rounded-lg border ${
-        over ? "border-kumo-brand bg-kumo-brand-tint/40" : "border-kumo-line bg-kumo-recessed"
-      } transition-colors`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        if (!over) setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        const id = e.dataTransfer.getData("text/task-id");
-        if (id) onDropTask(id);
-      }}
+      data-column={status}
+      className={`w-72 shrink-0 md:w-auto md:min-w-64 md:max-w-[30rem] md:flex-1 md:shrink flex flex-col rounded-lg border ${surface} transition-colors`}
+      {...dropProps}
     >
       <div className="px-3 h-9 flex items-center justify-between border-b border-kumo-line">
         <div className="flex items-center gap-2">
           <StatusCircle status={status} size={12} />
           <span className="text-xs font-semibold text-kumo-default">{label}</span>
-          <span className="text-xxs text-kumo-subtle tabular-nums">{tasks.length}</span>
+          <span
+            className="text-xxs text-kumo-subtle tabular-nums"
+            title={`${tasks.length} ${label.toLowerCase()}`}
+          >
+            {tasks.length}
+          </span>
         </div>
-        <Button
-          variant="ghost"
-          size="xs"
-          shape="square"
-          icon={<PlusIcon size={12} />}
-          aria-label={`Add ${label} task`}
-          className="size-5 text-kumo-subtle hover:text-kumo-brand"
-          onClick={onAdd}
-        />
+        <div className="flex items-center gap-0.5">
+          <Button
+            variant="ghost"
+            size="xs"
+            shape="square"
+            icon={<PlusIcon size={12} />}
+            aria-label={`Add ${label} task`}
+            title="Add task"
+            className="size-5 text-kumo-subtle hover:text-kumo-brand"
+            onClick={onAdd}
+          />
+          {onToggle && (
+            <Button
+              variant="ghost"
+              size="xs"
+              shape="square"
+              icon={<CaretLeftIcon size={12} />}
+              aria-label={`Collapse ${label}`}
+              aria-expanded
+              title={`Collapse ${label}`}
+              className="size-5 text-kumo-subtle hover:text-kumo-default"
+              onClick={onToggle}
+            />
+          )}
+        </div>
       </div>
       <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1.5">
         {tasks.length === 0 ? (
@@ -203,7 +250,7 @@ function KanbanCard({ task, project }: { task: Entity; project: Project }) {
             className={`tabular-nums shrink-0 whitespace-nowrap ${
               overdue ? "text-kumo-danger font-medium" : ""
             }`}
-            title={`${visibleDateLabel} ${new Date(visibleDate).toLocaleString()}`}
+            title={`${visibleDateLabel} ${exactTime(visibleDate)}`}
           >
             {format(new Date(visibleDate), "MMM d")}
           </span>

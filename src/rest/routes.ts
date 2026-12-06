@@ -27,7 +27,12 @@ import {
 } from "../service/entities.js";
 import { attachHierarchy } from "../service/hierarchy.js";
 import { callerIdentity, formatIdentity } from "../service/identity.js";
-import { formatOpeningBrief, openingBrief } from "../service/opening_brief.js";
+import {
+  formatOpeningBrief,
+  openingBrief,
+  pluginUpdateNotice,
+  type OpeningBrief
+} from "../service/opening_brief.js";
 import {
   createProject,
   getProject,
@@ -48,6 +53,13 @@ import {
   setMemberRole,
   userNames
 } from "../service/members.js";
+import {
+  decideDeviceAuthorization,
+  describeDeviceAuthorization,
+  DeviceAuthError,
+  pollDeviceAuthorization,
+  startDeviceAuthorization
+} from "../service/device_auth.js";
 import { listFeedback, submitFeedback } from "../service/feedback.js";
 import {
   createKeyResult,
@@ -69,7 +81,9 @@ import {
 } from "../service/embedding_settings.js";
 import {
   contentLanguageRule,
+  DEFAULT_WORKSPACE_TIMEZONE,
   getWorkspaceSettings,
+  workspaceSettingsTouched,
   updateWorkspaceSettings
 } from "../service/workspace_settings.js";
 import {
@@ -100,6 +114,7 @@ import {
 } from "../service/recurrence.js";
 import { listRevisions } from "../service/revisions.js";
 import { setSessionSnapshot } from "../service/session_snapshot.js";
+import { stats } from "../service/stats.js";
 import { tasksRange } from "../service/tasks.js";
 import { exportWorkspace, importWorkspace } from "../service/transfer.js";
 import { createToken, listTokens, revokeToken, tokenLabels } from "../service/tokens.js";
@@ -112,6 +127,7 @@ import {
   CreateTaskInput,
   CreateWorklogEntryInput,
   SessionSnapshotInput,
+  StatsInput,
   CreateTokenInput,
   EmbeddingBackfillInput,
   GetLinksInput,
@@ -143,9 +159,11 @@ import {
   UpdateWorkspaceSettingsInput,
   Uuid
 } from "../service/types.js";
+import { envValue } from "../config.js";
 import { VERSION } from "../version.js";
+import { PLUGIN_VERSION_HEADER } from "./mcp.js";
 import { attachActorLabels } from "./attribution.js";
-import { requestOrigin, sessionCookieSecure } from "./auth.js";
+import { clientIp, requestOrigin, sessionCookieSecure } from "./auth.js";
 import type { ServerContext } from "./server.js";
 
 const IdParams = z.object({ id: Uuid });
@@ -190,6 +208,23 @@ const LinkBody = LinkInput.omit({ fromId: true });
  * hybrid search, and `bodyTsv` is the tsvector used by BM25 — neither is
  * useful to REST consumers (web or agent) and both add significant token noise.
  */
+function serializeOpeningBrief(brief: OpeningBrief, req: FastifyRequest) {
+  const pluginVersion = req.headers[PLUGIN_VERSION_HEADER];
+  const pluginNotice = pluginUpdateNotice(typeof pluginVersion === "string" ? pluginVersion : undefined, VERSION);
+  const markdown = formatOpeningBrief(brief);
+  return {
+    ...brief,
+    pinnedNotes: serializeEntities(brief.pinnedNotes),
+    openTasks: serializeEntities(brief.openTasks),
+    latestWorklog: serializeEntities(brief.latestWorklog),
+    // Pre-0.2.16 plugins read the old field name.
+    latestComments: serializeEntities(brief.latestWorklog),
+    recent: serializeEntities(brief.recent),
+    markdown: pluginNotice ? `${pluginNotice}\n\n${markdown}` : markdown,
+    ...(pluginNotice ? { pluginNotice } : {})
+  };
+}
+
 function serializeEntity(e: Entity) {
   const { bodyVec: _bv, bodyTsv: _bt, ...rest } = e;
   return rest;
@@ -225,6 +260,10 @@ async function workspaceSettingsResponse(scope: Scope, db: ServerContext["db"]) 
   const settings = await getWorkspaceSettings(scope, db);
   return {
     timezone: settings.timezone,
+    // The row is created with the default zone and touched by every save, so
+    // an untouched row still carrying the default was never chosen by anyone.
+    timezoneSet:
+      settings.timezone !== DEFAULT_WORKSPACE_TIMEZONE || (await workspaceSettingsTouched(scope, db)),
     contentLanguage: settings.contentLanguage,
     updatedAt: settings.updatedAt
   };
@@ -499,16 +538,7 @@ export async function registerRoutes(
       const bodyOpts = OpeningBriefBody.parse(req.body);
       const input = OpeningBriefInput.parse({ projectId: id, recentLimit: bodyOpts?.recentLimit });
       const brief = await openingBrief(req.scope, ctx.db, input, { tokenId: req.actorTokenId });
-      return {
-        ...brief,
-        pinnedNotes: serializeEntities(brief.pinnedNotes),
-        openTasks: serializeEntities(brief.openTasks),
-        latestWorklog: serializeEntities(brief.latestWorklog),
-        // Pre-0.2.16 plugins read the old field name.
-        latestComments: serializeEntities(brief.latestWorklog),
-        recent: serializeEntities(brief.recent),
-        markdown: formatOpeningBrief(brief)
-      };
+      return serializeOpeningBrief(brief, req);
     }
   );
 
@@ -528,16 +558,7 @@ export async function registerRoutes(
     async (req) => {
       const input = OpeningBriefInput.parse(req.body ?? {});
       const brief = await openingBrief(req.scope, ctx.db, input, { tokenId: req.actorTokenId });
-      return {
-        ...brief,
-        pinnedNotes: serializeEntities(brief.pinnedNotes),
-        openTasks: serializeEntities(brief.openTasks),
-        latestWorklog: serializeEntities(brief.latestWorklog),
-        // Pre-0.2.16 plugins read the old field name.
-        latestComments: serializeEntities(brief.latestWorklog),
-        recent: serializeEntities(brief.recent),
-        markdown: formatOpeningBrief(brief)
-      };
+      return serializeOpeningBrief(brief, req);
     }
   );
 
@@ -635,6 +656,18 @@ export async function registerRoutes(
       const rows = await recent(req.scope, ctx.db, RecentInput.parse(req.body ?? {}));
       return serializeEntities(await attachHierarchy(req.scope, ctx.db, rows));
     }
+  );
+
+  app.post(
+    "/v1/stats",
+    {
+      schema: {
+        tags: ["entities"],
+        summary: "Count entities, optionally grouped by project, kind, status, tag or month",
+        body: StatsInput.optional()
+      }
+    },
+    async (req) => stats(req.scope, ctx.db, StatsInput.parse(req.body ?? {}))
   );
 
   app.post(
@@ -1629,6 +1662,152 @@ export async function registerRoutes(
       const { workspaceId, ...account } = await acceptInvite(ctx.db, body);
       const expiresAt = await startSession(req, reply, account.id, scopeFor(workspaceId));
       return { ok: true, expiresAt, user: account };
+    }
+  );
+
+  // ----- device authorization -----
+  // A CLI without a token asks for one (start), a signed-in person approves
+  // it in the browser, and the CLI collects the token (poll). Start and poll
+  // carry no credential by design; the three user-code routes act only for a
+  // browser session, never for a bearer token or a trusted loopback caller.
+
+  // Printable, single-line text: these two values are shown on the approval
+  // page so the person can judge the request. They never name the token.
+  const DeviceLabel = (max: number) =>
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(max)
+      .regex(/^[^\p{Cc}\p{Cf}]+$/u, "must not contain control characters");
+  const DeviceStartBody = z.object({ clientName: DeviceLabel(60), hostname: DeviceLabel(120) });
+  const DeviceTokenBody = z.object({ deviceCode: z.string().min(1).max(200) });
+  const DeviceCodeParams = z.object({ userCode: z.string().min(1).max(32) });
+  // The approver names the token, under the rules of POST /v1/tokens. The
+  // web UI trims there before sending; here a blank name must not pass.
+  const DeviceApproveBody = z.object({ name: z.string().trim().pipe(CreateTokenInput.shape.name) });
+
+  function publicBaseUrl(req: FastifyRequest): string {
+    const configured = envValue(process.env.BOTNOTE_PUBLIC_URL);
+    return (configured ?? `${req.protocol}://${req.host}`).replace(/\/+$/, "");
+  }
+
+  function sessionScope(req: FastifyRequest): Scope {
+    if (!req.userId || !req.sessionId) {
+      throw new DeviceAuthError(
+        "session_required",
+        403,
+        "Sign in to the web UI to review this request. An API token cannot approve a new one."
+      );
+    }
+    return req.scope;
+  }
+
+  app.post(
+    "/v1/auth/device",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+      schema: {
+        tags: ["auth"],
+        summary:
+          "Start a device authorization: returns a device code for the CLI and a user code to approve in the browser.",
+        body: DeviceStartBody
+      }
+    },
+    async (req, reply) => {
+      const body = DeviceStartBody.parse(req.body);
+      ctx.accounts.hasUsers = await hasUsers(ctx.db);
+      if (!ctx.accounts.hasUsers) {
+        return reply.code(400).send({
+          error: "device_auth_unavailable",
+          message:
+            "This instance has no accounts, so there is nobody to approve a request. Use it without a token from its own machine, or paste a token from Settings -> API tokens."
+        });
+      }
+      const started = await startDeviceAuthorization(ctx.db, {
+        ...body,
+        requesterIp: clientIp(req, ctx.auth)
+      });
+      const verificationUri = `${publicBaseUrl(req)}/device`;
+      reply.header("cache-control", "no-store");
+      return {
+        ...started,
+        verificationUri,
+        verificationUriComplete: `${verificationUri}?code=${started.userCode}`
+      };
+    }
+  );
+
+  app.post(
+    "/v1/auth/device/token",
+    {
+      config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
+      schema: {
+        tags: ["auth"],
+        summary:
+          "Poll a device authorization. Answers the new API token once after approval; otherwise 400 with authorization_pending, slow_down, access_denied, expired_token or already_used.",
+        body: DeviceTokenBody
+      }
+    },
+    async (req, reply) => {
+      const { deviceCode } = DeviceTokenBody.parse(req.body);
+      const delivered = await pollDeviceAuthorization(ctx.db, deviceCode);
+      reply.header("cache-control", "no-store");
+      return delivered;
+    }
+  );
+
+  app.get(
+    "/v1/auth/device/:userCode",
+    {
+      config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+      schema: {
+        tags: ["auth"],
+        summary: "Who is asking for a token: client, machine and address. Browser session only.",
+        params: DeviceCodeParams
+      }
+    },
+    async (req) => {
+      const { userCode } = DeviceCodeParams.parse(req.params);
+      return describeDeviceAuthorization(sessionScope(req), ctx.db, userCode);
+    }
+  );
+
+  app.post(
+    "/v1/auth/device/:userCode/approve",
+    {
+      config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+      schema: {
+        tags: ["auth"],
+        summary:
+          "Approve a device authorization and name the token it creates. Browser session only.",
+        params: DeviceCodeParams,
+        body: DeviceApproveBody
+      }
+    },
+    async (req) => {
+      const { userCode } = DeviceCodeParams.parse(req.params);
+      const { name } = DeviceApproveBody.parse(req.body);
+      return decideDeviceAuthorization(sessionScope(req), ctx.db, userCode, {
+        status: "approved",
+        tokenName: name
+      });
+    }
+  );
+
+  app.post(
+    "/v1/auth/device/:userCode/deny",
+    {
+      config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+      schema: {
+        tags: ["auth"],
+        summary: "Deny a device authorization. Browser session only.",
+        params: DeviceCodeParams
+      }
+    },
+    async (req) => {
+      const { userCode } = DeviceCodeParams.parse(req.params);
+      return decideDeviceAuthorization(sessionScope(req), ctx.db, userCode, { status: "denied" });
     }
   );
 

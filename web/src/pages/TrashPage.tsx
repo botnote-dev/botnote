@@ -2,10 +2,13 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { ArrowCounterClockwiseIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
 import { useProjects, usePurgeEntity, useRestoreEntity, useTrash } from "../api/hooks";
 import { KindBadge } from "../components/KindBadge";
+import { Timestamp } from "../components/Timestamp";
 import { displayTitle, isUntitled } from "../lib/entityTitle";
 import { actorText } from "../lib/actor";
+import { usePageTitle } from "../lib/pageTitle";
 
 export function TrashPage() {
+  usePageTitle("Trash");
   const { data: trash } = useTrash(200);
   const { data: projects } = useProjects({ includeArchived: true });
   const restore = useRestoreEntity();
@@ -69,7 +72,7 @@ export function TrashPage() {
                     </div>
                     <div className="text-xxs text-kumo-subtle mt-0.5">
                       {project ? project.key : "—"} · deleted{" "}
-                      {e.deletedAt ? timeAgo(e.deletedAt) : "—"} ·{" "}
+                      {e.deletedAt ? <Timestamp value={e.deletedAt} /> : "—"} ·{" "}
                       <span className="opacity-70">{actorText(e)}</span>
                     </div>
                   </div>
@@ -109,13 +112,4 @@ export function TrashPage() {
       </div>
     </div>
   );
-}
-
-function timeAgo(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  if (diff < 60_000) return "just now";
-  if (diff < 3600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86400_000) return `${Math.floor(diff / 3600_000)}h ago`;
-  if (diff < 7 * 86400_000) return `${Math.floor(diff / 86400_000)}d ago`;
-  return new Date(iso).toLocaleDateString();
 }

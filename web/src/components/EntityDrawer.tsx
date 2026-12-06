@@ -3,7 +3,6 @@ import { markdown } from "@codemirror/lang-markdown";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Input, InputArea } from "@cloudflare/kumo/components/input";
 import { Loader } from "@cloudflare/kumo/components/loader";
-import { Select } from "@cloudflare/kumo/components/select";
 import { TagInput } from "@cloudflare/kumo/components/tag-input";
 import { cn } from "@cloudflare/kumo/utils";
 import {
@@ -23,11 +22,11 @@ import {
   TrashIcon,
   TreeStructureIcon,
   UserIcon,
+  WarningCircleIcon,
   XIcon,
   type Icon
 } from "@phosphor-icons/react";
 import CodeMirror from "@uiw/react-codemirror";
-import { format, formatDistanceToNowStrict } from "date-fns";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
@@ -49,6 +48,7 @@ import {
   useUpdateEntity,
   useWorklog
 } from "../api/hooks";
+import { isMissing } from "../api/client";
 import {
   PRIORITY_LEVELS,
   type Entity,
@@ -64,13 +64,24 @@ import {
 import { useEditorTheme } from "../hooks/useEditorTheme";
 import { useDrawer } from "../hooks/useDrawer";
 import { useUndoableDelete } from "../hooks/useUndoableDelete";
-import { displayTitle, isUntitled } from "../lib/entityTitle";
+import { bodyPreview, displayTitle, isUntitled } from "../lib/entityTitle";
 import { actorText } from "../lib/actor";
+import { MOD_KEY } from "../lib/modKey";
+import { detailDate, shortDate } from "../lib/time";
+import { useOverlayTitle } from "../lib/pageTitle";
 import { useModals } from "../state/modals";
-import { parseRRule, RECURRENCE_PRESETS, RECURRENCE_WEEKDAYS } from "../lib/rrule";
+import {
+  parseRRule,
+  RECURRENCE_LABEL,
+  RECURRENCE_PRESETS,
+  RECURRENCE_UNIT,
+  RECURRENCE_WEEKDAYS
+} from "../lib/rrule";
 import { applyRecurrenceScope } from "../lib/recurrenceScope";
+import { DateField } from "./DateField";
 import { KindBadge } from "./KindBadge";
 import { ProjectIcon } from "./ProjectIcon";
+import { SelectField, type SelectOption } from "./SelectField";
 import {
   PriorityIcon,
   PRIORITY_LABEL,
@@ -80,23 +91,9 @@ import {
 } from "./tasks/icons";
 import { StatusPickerButton } from "./tasks/StatusPickerButton";
 import { TagChip } from "./TagChip";
+import { Timestamp } from "./Timestamp";
 
 const AUTOSAVE_DELAY_MS = 600;
-const RECURRENCE_LABEL: Record<RecurrencePreset, string> = {
-  hourly: "Hourly",
-  daily: "Daily",
-  weekly: "Weekly",
-  monthly: "Monthly",
-  yearly: "Yearly"
-};
-const RECURRENCE_UNIT: Record<RecurrencePreset, string> = {
-  hourly: "hour",
-  daily: "day",
-  weekly: "week",
-  monthly: "month",
-  yearly: "year"
-};
-
 export function EntityDrawer() {
   const { openId, close } = useDrawer();
   const { active: activeModal } = useModals();
@@ -134,7 +131,7 @@ export function EntityDrawer() {
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
-// ISO timestamp → value for an <input type="datetime-local"> in the user's timezone.
+// ISO timestamp → "yyyy-MM-ddTHH:mm" in the user's timezone, the form the Completed fields edit.
 function toDatetimeLocalValue(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -143,7 +140,7 @@ function toDatetimeLocalValue(iso: string | null): string {
 }
 
 function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
-  const { data: entity, isLoading } = useEntity(id);
+  const { data: entity, isLoading, error: loadError, refetch } = useEntity(id);
   const { data: projects } = useProjects();
   const { data: children } = useChildEntities(entity?.kind === "task" ? id : undefined);
   const { data: parentEntity } = useEntity(entity?.parentId ?? undefined);
@@ -263,22 +260,63 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEditing, diff]);
 
-  if (isLoading || !entity) {
+  useOverlayTitle(
+    entity
+      ? [entityKey(entity, projects ?? []), displayTitle(entity)].filter(Boolean).join(" · ")
+      : null
+  );
+
+  if (!entity) {
+    const closeButton = (
+      <Button
+        variant="ghost"
+        size="sm"
+        shape="square"
+        icon={<XIcon size={14} />}
+        title="Close (Esc)"
+        aria-label="Close"
+        className="text-kumo-subtle"
+        onClick={onClose}
+      />
+    );
+    if (!loadError || isLoading) {
+      return (
+        <div className="flex items-center justify-between p-6 text-sm text-kumo-subtle">
+          <span className="flex items-center gap-2">
+            <Loader size={14} />
+            Loading…
+          </span>
+          {closeButton}
+        </div>
+      );
+    }
+    const missing = isMissing(loadError);
     return (
-      <div className="flex items-center justify-between p-6 text-sm text-kumo-subtle">
-        <span className="flex items-center gap-2">
-          <Loader size={14} />
-          Loading…
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          shape="square"
-          icon={<XIcon size={14} />}
-          title="Close (Esc)"
-          className="text-kumo-subtle"
-          onClick={onClose}
-        />
+      <div className="flex h-full flex-col">
+        <div className="flex h-12 shrink-0 items-center justify-end border-b border-kumo-hairline px-3">
+          {closeButton}
+        </div>
+        <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <WarningCircleIcon size={28} className="text-kumo-placeholder" />
+          <div className="text-base font-semibold text-kumo-default">
+            {missing ? "Not found" : "Could not load this item"}
+          </div>
+          <p className="max-w-xs text-sm leading-relaxed text-kumo-subtle">
+            {missing
+              ? "This link points to something that does not exist, was moved to the Trash, or belongs to a project you cannot see."
+              : "The server did not answer as expected. Check your connection and try again."}
+          </p>
+          <div className="flex items-center gap-2">
+            {!missing && (
+              <Button size="sm" onClick={() => refetch()}>
+                Try again
+              </Button>
+            )}
+            <Button size="sm" variant={missing ? "primary" : "secondary"} onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -668,7 +706,7 @@ function RevisionRow({
     <div className="px-3 py-2 text-xs">
       <div className="flex items-baseline gap-2 text-xxs text-kumo-subtle">
         <span className="font-mono tabular-nums text-kumo-placeholder">#{before.revision}</span>
-        <span>{new Date(before.createdAt).toLocaleString()}</span>
+        <Timestamp value={before.createdAt} variant="detail" />
         <span>
           · by <span className="text-kumo-default">{who}</span>
         </span>
@@ -732,7 +770,7 @@ function recurrenceSummary(details: RecurrenceDetails): string {
   const anchor = rule.anchor === "completion" ? "after completion" : "scheduled";
   const stopped = rule.enabled ? "" : " · stopped";
   const next = rule.nextOccurrenceAt
-    ? ` · next ${new Date(rule.nextOccurrenceAt).toLocaleDateString()}`
+    ? ` · next ${shortDate(rule.nextOccurrenceAt)}`
     : "";
   return `${cadence}${weekdays} · ${anchor}${next}${stopped}`;
 }
@@ -930,7 +968,7 @@ function RepeatMetaValue({
               value={form.anchor}
               onChange={(anchor) => updateForm({ anchor })}
               options={[
-                { value: "scheduled", label: "Schedule" },
+                { value: "scheduled", label: "Due date" },
                 { value: "completion", label: "Completion" }
               ]}
             />
@@ -976,18 +1014,13 @@ function RepeatMetaValue({
             }
           />
           <span className="text-kumo-subtle">times, or on</span>
-          <Input
-            type="date"
+          <DateField
             size="sm"
             aria-label="Until"
+            placeholder="No end date"
             className="w-36"
             value={form.until}
-            onChange={(e) =>
-              updateForm({
-                until: e.target.value,
-                count: e.target.value ? "" : form.count
-              })
-            }
+            onChange={(until) => updateForm({ until, count: until ? "" : form.count })}
           />
         </span>
       )}
@@ -1039,36 +1072,18 @@ function MetaSelect<T extends string>({
   label: string;
   value: T;
   onChange: (value: T) => void;
-  options: Array<{ value: T; label: string; icon?: ReactNode }>;
+  options: Array<SelectOption<T>>;
   className?: string;
 }) {
-  const byValue = new Map(options.map((o) => [o.value, o]));
   return (
-    <Select<T>
+    <SelectField
       size="sm"
       aria-label={label}
       value={value}
-      onValueChange={(v) => {
-        if (v !== null) onChange(v);
-      }}
-      renderValue={(v) => <OptionLabel icon={byValue.get(v)?.icon} label={byValue.get(v)?.label ?? v} />}
+      onChange={onChange}
+      options={options}
       className={cn("min-w-28", className)}
-    >
-      {options.map((o) => (
-        <Select.Option key={o.value} value={o.value} className="py-1 text-sm">
-          <OptionLabel icon={o.icon} label={o.label} />
-        </Select.Option>
-      ))}
-    </Select>
-  );
-}
-
-function OptionLabel({ icon, label }: { icon?: ReactNode; label: string }) {
-  return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      {icon}
-      <span className="truncate">{label}</span>
-    </span>
+    />
   );
 }
 
@@ -1161,23 +1176,18 @@ function MetaRow({
           <span className="flex min-w-0 items-center gap-1.5">
             {isEditing ? (
               <>
-                <Input
-                  type="date"
+                <DateField
                   size="sm"
                   aria-label="Due date"
                   className="w-36"
                   value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
+                  onChange={setDueDate}
                 />
-                {dueDate ? (
-                  <ClearButton label="Clear due date" onClick={() => setDueDate("")} />
-                ) : (
-                  <MetaHint>inbox</MetaHint>
-                )}
+                {dueDate && <ClearButton label="Clear due date" onClick={() => setDueDate("")} />}
               </>
             ) : (
               <span className={dueDate ? "tabular-nums text-kumo-default" : "text-kumo-placeholder"}>
-                {dueDate || "inbox"}
+                {dueDate ? detailDate(dueDate) : "No date"}
               </span>
             )}
           </span>
@@ -1252,23 +1262,29 @@ function MetaRow({
               <MetaLabel>Completed</MetaLabel>
               {isEditing ? (
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <Input
-                    type="datetime-local"
+                  <DateField
                     size="sm"
-                    aria-label="Completed at"
-                    className="w-48"
-                    value={completedAtStr}
-                    onChange={(e) => setCompletedAtStr(e.target.value)}
+                    aria-label="Completed on"
+                    placeholder="Automatic"
+                    className="w-36"
+                    value={completedAtStr.slice(0, 10)}
+                    onChange={(day) =>
+                      setCompletedAtStr(day ? `${day}T${completedAtStr.slice(11) || "12:00"}` : "")
+                    }
                   />
-                  {completedAtStr ? (
+                  {completedAtStr && (
+                    <TimeOfDayInput
+                      value={completedAtStr.slice(11)}
+                      onChange={(time) => setCompletedAtStr(`${completedAtStr.slice(0, 10)}T${time}`)}
+                    />
+                  )}
+                  {completedAtStr && (
                     <ClearButton label="Clear completed time" onClick={() => setCompletedAtStr("")} />
-                  ) : (
-                    <MetaHint>auto</MetaHint>
                   )}
                 </span>
               ) : (
                 <span className="text-kumo-subtle">
-                  {completedAt ? new Date(completedAt).toLocaleString() : "Not recorded"}
+                  {completedAt ? <Timestamp value={completedAt} variant="detail" /> : "Not recorded"}
                 </span>
               )}
             </>
@@ -1297,7 +1313,7 @@ function MetaRow({
 
       <MetaLabel>Created</MetaLabel>
       <span className="text-kumo-subtle">
-        {new Date(createdAt).toLocaleString()} · by{" "}
+        <Timestamp value={createdAt} variant="detail" /> · by{" "}
         <span className="text-kumo-default">{actorKind}</span>
       </span>
     </div>
@@ -1310,8 +1326,28 @@ function MetaLabel({ children, top = false }: { children: ReactNode; top?: boole
   );
 }
 
-function MetaHint({ children }: { children: ReactNode }) {
-  return <span className="text-[11px] text-kumo-placeholder">{children}</span>;
+const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** A 24-hour "HH:mm" field. It only reports complete times, so a half-typed one is never saved. */
+function TimeOfDayInput({ value, onChange }: { value: string; onChange: (time: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <Input
+      size="sm"
+      inputMode="numeric"
+      aria-label="Completed at (24-hour time)"
+      placeholder="HH:mm"
+      maxLength={5}
+      className="w-16 tabular-nums"
+      value={draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        if (TIME_OF_DAY.test(e.target.value)) onChange(e.target.value);
+      }}
+      onBlur={() => setDraft(value)}
+    />
+  );
 }
 
 function ClearButton({ label, onClick }: { label: string; onClick: () => void }) {
@@ -1602,7 +1638,7 @@ function SubtaskRow({
         <span
           className={`shrink-0 text-xxs tabular-nums ${overdue ? "text-kumo-danger" : "text-kumo-subtle"}`}
         >
-          {format(due, "MMM d")}
+          {shortDate(due)}
         </span>
       )}
       {task.priority !== "none" && !closed && (
@@ -1654,17 +1690,10 @@ function MemorySection({
               onClick={() => onOpen(n.id)}
             >
               <div className="min-w-0 flex-1">
-                <div
-                  className={cn(
-                    "truncate text-sm",
-                    isUntitled(n) ? "italic text-kumo-subtle" : "text-kumo-default"
-                  )}
-                >
-                  {displayTitle(n)}
-                </div>
-                {!isUntitled(n) && n.body && (
+                <div className="truncate text-sm text-kumo-default">{displayTitle(n)}</div>
+                {bodyPreview(n, 140) && (
                   <div className="mt-0.5 truncate text-xxs text-kumo-subtle">
-                    {n.body.replace(/\n/g, " ").slice(0, 140)}
+                    {bodyPreview(n, 140)}
                   </div>
                 )}
               </div>
@@ -1700,7 +1729,7 @@ function WorklogSection({ entity, canWrite }: { entity: Entity; canWrite: boolea
         action={
           latest && (
             <span className="text-xxs text-kumo-placeholder">
-              Last entry {relativeTime(latest.createdAt)}
+              Last entry <Timestamp value={latest.createdAt} />
             </span>
           )
         }
@@ -1791,14 +1820,6 @@ function actorHint(entity: Entity): string | undefined {
   return actor.token ? `${actor.user}'s agent, token "${actor.token}"` : `${actor.user}'s agent`;
 }
 
-function relativeTime(iso: string): string {
-  const date = new Date(iso);
-  const age = Date.now() - date.getTime();
-  if (age < 60_000) return "just now";
-  if (age < 7 * 86_400_000) return formatDistanceToNowStrict(date, { addSuffix: true });
-  return format(date, date.getFullYear() === new Date().getFullYear() ? "MMM d" : "MMM d, yyyy");
-}
-
 function WorklogEntry({ entry, isLast }: { entry: Entity; isLast: boolean }) {
   return (
     <li className="relative flex gap-3 pb-5">
@@ -1816,13 +1837,10 @@ function WorklogEntry({ entry, isLast }: { entry: Entity; isLast: boolean }) {
           <span className="truncate font-medium text-kumo-default" title={actorHint(entry)}>
             {actorName(entry)}
           </span>
-          <time
-            dateTime={entry.createdAt}
-            title={new Date(entry.createdAt).toLocaleString()}
+          <Timestamp
+            value={entry.createdAt}
             className="ml-auto shrink-0 tabular-nums text-kumo-placeholder"
-          >
-            {relativeTime(entry.createdAt)}
-          </time>
+          />
         </div>
         <WorklogBody body={entry.body} />
       </div>
@@ -1904,7 +1922,7 @@ function WorklogComposer({ entityId, isFirst }: { entityId: string; isFirst: boo
         {draft.trim() && (
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <span className="text-xxs text-kumo-placeholder">
-              Markdown · <kbd>⌘</kbd>+<kbd>Enter</kbd> to log
+              Markdown · <kbd>{MOD_KEY}</kbd>+<kbd>Enter</kbd> to log
             </span>
             <Button size="sm" variant="primary" disabled={!canSubmit} onClick={submit}>
               {add.isPending ? "Logging…" : "Log entry"}

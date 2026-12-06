@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { Database } from "../db/client.js";
+import type { Database, Executor } from "../db/client.js";
 import { toEntityRef, type EntityRef, type RefRow } from "./blockers.js";
 import { entityInScope, type Scope } from "./scope.js";
 
@@ -112,4 +112,54 @@ export async function attachHierarchy<T extends { id: string; kind: string }>(
     const h = hierarchy.get(r.id);
     return h ? { ...r, ...h } : r;
   });
+}
+
+export interface ParentLink {
+  parentId: string;
+  childId: string;
+}
+
+/**
+ * The links among `links` that would close a parent cycle: the child is
+ * already an ancestor of the parent. Ancestry follows both linkage styles
+ * (the parentId column and parent_of edges) and the other links of the same
+ * call, so two links that only form a cycle together are both returned.
+ *
+ * Deliberately not narrowed by visibility: a cycle through an entity the
+ * caller cannot see is still a cycle. Only the caller's own links come back.
+ */
+export async function findParentCycles(
+  db: Executor,
+  workspaceId: string,
+  links: ParentLink[]
+): Promise<ParentLink[]> {
+  if (links.length === 0) return [];
+  const rows = await db.execute<{ parent_id: string; child_id: string }>(sql`
+    WITH RECURSIVE cand(parent_id, child_id) AS (
+      VALUES ${sql.join(
+        links.map((l) => sql`(${l.parentId}::uuid, ${l.childId}::uuid)`),
+        sql`, `
+      )}
+    ),
+    up(parent_id, child_id, id) AS (
+      SELECT parent_id, child_id, parent_id FROM cand
+      UNION
+      SELECT up.parent_id, up.child_id, above.id
+      FROM up
+      CROSS JOIN LATERAL (
+        SELECT e.parent_id AS id
+        FROM entities e
+        WHERE e.id = up.id AND e.parent_id IS NOT NULL AND e.workspace_id = ${workspaceId}::uuid
+        UNION ALL
+        SELECT ed.from_id FROM edges ed WHERE ed.to_id = up.id AND ed.kind = 'parent_of'
+        UNION ALL
+        SELECT c.parent_id FROM cand c WHERE c.child_id = up.id
+      ) above
+      WHERE up.id <> up.child_id
+    )
+    SELECT DISTINCT parent_id::text AS parent_id, child_id::text AS child_id
+    FROM up
+    WHERE id = child_id
+  `);
+  return rows.rows.map((r) => ({ parentId: r.parent_id, childId: r.child_id }));
 }

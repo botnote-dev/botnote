@@ -281,6 +281,26 @@ export const RecentInput = z.object({
 });
 export type RecentInput = z.infer<typeof RecentInput>;
 
+export const STATS_GROUPS = ["project", "kind", "status", "tag", "month"] as const;
+
+export const StatsInput = z.object({
+  /** A project, explicit null for entities outside any project, or absent for every non-archived project. */
+  projectId: Uuid.nullish(),
+  kinds: z.array(EntityKindEnum).nullish(),
+  /** Entities carrying every one of these tags. */
+  tags: z.array(z.string().min(1)).nullish(),
+  hasParent: z.boolean().nullish(),
+  /** createdAt at or after this instant. */
+  since: z.coerce.date().nullish(),
+  /** createdAt before this instant. */
+  until: z.coerce.date().nullish(),
+  status: TaskStatusEnum.nullish(),
+  groupBy: z.enum(STATS_GROUPS).nullish(),
+  /** Most groups to return, largest first. */
+  limit: z.number().int().min(1).max(500).default(100)
+});
+export type StatsInput = z.infer<typeof StatsInput>;
+
 export const TasksRangeInput = z.object({
   from: z.coerce.date().nullish(),
   to: z.coerce.date().nullish(),

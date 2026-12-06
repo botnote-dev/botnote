@@ -1,4 +1,5 @@
 import { CaretDownIcon, CheckCircleIcon } from "@phosphor-icons/react";
+import { format } from "date-fns";
 import type { Entity, Project, VirtualOccurrence } from "../../api/types";
 import { useDrawer } from "../../hooks/useDrawer";
 import { displayTitle, isUntitled } from "../../lib/entityTitle";
@@ -64,19 +65,22 @@ export function GhostChips({
   );
 }
 
-/** Tooltip lines for a chip: its ref and title, then where it sits in the hierarchy. */
+/** Tooltip lines for a chip: its ref and title, then everything the chip itself leaves out. */
 function chipTooltip(task: Entity, project?: Project): string {
   const ref = project && task.sequenceId ? `${project.key}-${task.sequenceId}` : project?.key;
   const lines = [ref ? `${ref} · ${displayTitle(task)}` : displayTitle(task)];
+  if (isTaskOverdue(task) && task.dueAt) lines.push(`Overdue · was due ${format(new Date(task.dueAt), "MMM d")}`);
   if (task.parent) lines.push(`Sub-task of ${task.parent.ref} · ${task.parent.title}`);
   if (task.subtasks) lines.push(`${task.subtasks.closed} of ${task.subtasks.total} sub-tasks closed`);
   return lines.join("\n");
 }
 
 /**
- * A calendar task chip. The default chip carries status, priority and the
- * parent line for sub-tasks; `compact` keeps only the project bar, the title
- * and a sub-task ring, for month cells.
+ * A calendar task chip. The title comes first and may wrap to two lines;
+ * status, sub-task ring, recurrence and priority sit beside it, and the parent
+ * of a sub-task shows on hover or focus. `compact` keeps only the project bar,
+ * a one-line title and the ring, for month cells. An overdue chip carries a
+ * thin red left edge instead of a tinted background.
  */
 export function TaskChip({
   task,
@@ -90,27 +94,21 @@ export function TaskChip({
   const drawer = useDrawer();
   const overdue = isTaskOverdue(task);
 
-  const title = (
-    <span
-      className={`truncate flex-1 min-w-0 ${
-        task.status === "done"
-          ? "line-through text-kumo-subtle"
-          : task.status === "rejected"
-            ? "text-kumo-subtle"
-            : isUntitled(task)
-              ? "italic text-kumo-subtle"
-              : "text-kumo-default"
-      }`}
-    >
-      {displayTitle(task)}
-    </span>
-  );
+  const titleTone =
+    task.status === "done"
+      ? "line-through text-kumo-subtle"
+      : task.status === "rejected"
+        ? "text-kumo-subtle"
+        : isUntitled(task)
+          ? "italic text-kumo-subtle"
+          : "text-kumo-default";
 
   return (
     <div
       role="button"
       tabIndex={0}
       draggable
+      data-overdue={overdue || undefined}
       onDragStart={(e) => {
         e.dataTransfer.setData("text/task-id", task.id);
         e.dataTransfer.effectAllowed = "move";
@@ -123,9 +121,9 @@ export function TaskChip({
         e.preventDefault();
         drawer.open(task.id);
       }}
-      className={`group w-full text-left flex gap-1.5 pl-1 pr-1.5 rounded text-xs hover:bg-kumo-fill transition-colors cursor-grab active:cursor-grabbing ${
+      className={`group w-full text-left flex gap-1 pl-0.5 pr-1 rounded-sm border-l-2 text-xs hover:bg-kumo-fill focus-visible:bg-kumo-fill transition-colors cursor-grab active:cursor-grabbing ${
         compact ? "h-5 items-center" : "py-1"
-      } ${overdue ? "bg-kumo-danger-tint" : ""}`}
+      } ${overdue ? "border-kumo-danger" : "border-transparent"}`}
       title={chipTooltip(task, project)}
     >
       <span
@@ -134,19 +132,35 @@ export function TaskChip({
       />
       {compact ? (
         <>
-          {title}
+          <span className={`truncate flex-1 min-w-0 ${titleTone}`}>{displayTitle(task)}</span>
           {task.subtasks && <SubtaskProgress counts={task.subtasks} ringOnly />}
         </>
       ) : (
         <div className="flex-1 min-w-0">
-          {task.parent && <ParentChip parent={task.parent} variant="line" className="mb-0.5" />}
-          <div className="flex items-center gap-1.5">
-            <StatusPickerButton task={task} size={11} />
-            {title}
-            {task.subtasks && <SubtaskProgress counts={task.subtasks} />}
-            {isRecurring(task) && <RecurrenceIcon size={11} className="text-kumo-subtle" />}
-            {task.priority !== "none" && <PriorityIcon priority={task.priority} size={11} />}
+          <div className="flex items-start gap-1">
+            <StatusPickerButton task={task} size={11} className="mt-[2.5px]" />
+            <span className={`flex-1 min-w-0 line-clamp-2 break-words leading-4 ${titleTone}`}>
+              {displayTitle(task)}
+            </span>
+            {(task.subtasks || isRecurring(task) || task.priority !== "none") && (
+              <span className="mt-[2.5px] flex shrink-0 items-center gap-1">
+                {task.subtasks && <SubtaskProgress counts={task.subtasks} ringOnly />}
+                {isRecurring(task) && (
+                  <span className="text-kumo-subtle" title="Repeats" role="img" aria-label="Repeats">
+                    <RecurrenceIcon size={11} />
+                  </span>
+                )}
+                {task.priority !== "none" && <PriorityIcon priority={task.priority} size={11} />}
+              </span>
+            )}
           </div>
+          {task.parent && (
+            <ParentChip
+              parent={task.parent}
+              variant="line"
+              className="mt-0.5 hidden pl-[15px] group-hover:flex group-focus-within:flex"
+            />
+          )}
         </div>
       )}
     </div>

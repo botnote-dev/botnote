@@ -13,7 +13,19 @@ import path from "node:path";
 import readline from "node:readline/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { parseArgs, UsageError, type Args, type FlagSpec } from "./args.js";
 import { DEFAULT_BASE_URL, envValue, unreachableHint } from "./config.js";
+import {
+  colorEnabled,
+  displayTitle,
+  formatRows,
+  isFinished,
+  makePaint,
+  parseStatus,
+  statusWord,
+  type Row
+} from "./format.js";
+import { runSetup } from "./setup/index.js";
 import { VERSION } from "./version.js";
 
 interface BotnoteConfig {
@@ -55,6 +67,64 @@ function writeConfig(cfg: BotnoteConfig): void {
   writeFileSync(configPath(), JSON.stringify(cfg, null, 2), { mode: 0o600 });
 }
 
+const VERBOSE =
+  process.argv.includes("--verbose") || ["1", "true"].includes(process.env.BOTNOTE_DEBUG ?? "");
+
+const paint = makePaint(colorEnabled(process.stdout, process.env));
+
+function plainApiMessage(status: number, responseText: string): string {
+  let body: { error?: unknown; message?: unknown; details?: unknown } = {};
+  try {
+    const parsed: unknown = JSON.parse(responseText);
+    if (parsed && typeof parsed === "object") body = parsed;
+  } catch {
+    // Not JSON (a proxy's error page, say): the status code is all there is.
+  }
+  if (body.error === "validation_error" && Array.isArray(body.details) && body.details.length) {
+    const details = (body.details as Array<{ path?: string; message?: string }>)
+      .map((d) => [d.path?.replace(/^\//, ""), d.message].filter(Boolean).join(": "))
+      .join("; ");
+    return `the server did not accept the request: ${details}`;
+  }
+  if (typeof body.message === "string" && body.message.trim()) return body.message;
+  // Routes answer either with a code (`not_found`) or with a sentence.
+  if (typeof body.error === "string" && /\s/.test(body.error.trim())) return body.error;
+  if (status === 404) return "not found";
+  if (status === 403) return "you are not allowed to do that";
+  if (status === 409) return "that conflicts with what the server already has";
+  if (status === 429) return "too many requests; try again in a moment";
+  if (status >= 500) return `the server failed (HTTP ${status}); run again with --verbose for details`;
+  const code = typeof body.error === "string" ? `: ${body.error.replace(/_/g, " ")}` : "";
+  return `the server refused the request (HTTP ${status}${code})`;
+}
+
+/** Carries the raw request for `--verbose`; the message itself is plain words. */
+class ApiError extends Error {
+  constructor(
+    readonly method: string,
+    readonly path: string,
+    readonly status: number,
+    readonly responseText: string,
+    message = plainApiMessage(status, responseText)
+  ) {
+    super(message);
+  }
+
+  get raw(): string {
+    return `${this.method} ${this.path} -> ${this.status}: ${this.responseText}`;
+  }
+
+  /** The same failure, said in terms of what the user typed. */
+  as(message: string): ApiError {
+    return new ApiError(this.method, this.path, this.status, this.responseText, message);
+  }
+}
+
+function errorText(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  return VERBOSE && err instanceof ApiError ? `${message}\n  ${err.raw}` : message;
+}
+
 async function apiFetch(
   method: string,
   path: string,
@@ -85,7 +155,7 @@ async function apiFetch(
   }
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`${method} ${path} -> ${res.status}: ${text}`);
+    throw new ApiError(method, path, res.status, text);
   }
   return res;
 }
@@ -113,68 +183,65 @@ Usage:
   botnote login                            Save a token to ~/.config/botnote/config.json
   botnote logout                           Wipe the saved token
   botnote whoami                           Show the server, token, and member in use
+  botnote setup [--url URL] [--agent claude-code|codex|cursor]... [--yes]
+                                           Connect the coding agents on this machine to botnote
+                                           (MCP, skills, hooks); --check reports, --remove undoes
+                                           A remote daemon is approved in the browser, or takes
+                                           a token on stdin with --token-stdin
 
   botnote serve                            Run the daemon (botnote-server on PATH, else npx botnote-server)
 
-  botnote projects [--all]                 List projects
+  botnote projects [--all] [--json]        List projects (--all includes archived ones)
   botnote project archive KEY|UUID         Archive a project
   botnote project restore KEY|UUID         Restore an archived project
-  botnote today                            Show today + overdue tasks
-  botnote tasks [--status open]            List tasks
-  botnote task "<title>" [--project KEY] [--due YYYY-MM-DD] [--priority P]
+  botnote today [--project KEY] [--json]   Show today + overdue tasks
+  botnote tasks [--project KEY] [--status S] [--all] [--limit N] [--json]
+                                           List unfinished tasks, newest first (default limit 50);
+                                           --all includes done and cancelled ones
+  botnote show ID [--worklog N] [--json]   Show a task or memory: fields, body, sub-tasks and
+                                           the latest N worklog entries (default 5)
+  botnote search "<query>" [--project KEY] [--limit 10] [--json]
+                                           Search tasks, memories and worklog entries
+
+  botnote task "<title>" --project KEY [--due YYYY-MM-DD] [--priority P]
                        [--repeat hourly|daily|weekly|monthly|yearly] [--interval N]
                        [--on MO,WE] [--anchor scheduled|completion]
                        [--count N] [--until YYYY-MM-DD]
                                            Create a task
-  botnote note "<body>" [--project KEY] [--pin]
-                                           Create a note (no title)
-  botnote done TASK [--worklog "..."]      Mark a task done, optionally with a worklog entry
-  botnote update TASK [--status S] [--priority P] [--due YYYY-MM-DD|none]
-                      [--title "..."] [--project KEY] [--tags a,b]
-                                           Update a task or note
-  botnote worklog TASK "<body>"            Append a worklog entry
-  botnote delete TASK...                   Move tasks or notes to the trash
-  botnote restore TASK...                  Bring them back from the trash
-  botnote recurrence TASK                  Show recurrence for a task
-  botnote skip TASK [--reason "..."]       Skip current recurring occurrence
-  botnote stop-recurrence TASK             Stop a task's recurrence series
-  botnote search "<query>" [--limit 10]    Hybrid search
+  botnote remember "<body>" --project KEY [--pin]
+                                           Create a memory (\`botnote note\` is an alias)
+  botnote done ID [--worklog "..."]        Mark a task done, optionally with a worklog entry
+  botnote update ID [--status S] [--priority P] [--due YYYY-MM-DD|none]
+                    [--title "..."] [--project KEY] [--tags a,b]
+                                           Update a task or memory
+  botnote worklog ID "<body>"              Append a worklog entry
+  botnote delete ID...                     Move tasks or memories to the trash
+  botnote restore ID...                    Bring them back from the trash
+  botnote recurrence ID                    Show recurrence for a task
+  botnote skip ID [--reason "..."]         Skip current recurring occurrence
+  botnote stop-recurrence ID               Stop a task's recurrence series
 
   botnote export [--out FILE] [--vectors]  Dump the workspace as JSON Lines (stdout by default)
   botnote import FILE                      Load a dump; existing ids are skipped, conflicts reported
 
+ID is KEY-SEQ (OPS-12, case-insensitive), a UUID, or the first 8+ characters of one.
+A task or memory belongs to a project: pass --project KEY (or set BOTNOTE_PROJECT),
+or --no-project to file it outside any project.
+Status S is open, in_progress, done or cancelled. Priority P is urgent, high, medium, low or none.
+
+Flags for every command:
+  --verbose     when a request fails, also print the raw request and response
+  --help        show this text
+
 Env:
-  BOTNOTE_URL   override the server base URL (default ${DEFAULT_BASE_URL}, the daemon on this machine)
-  BOTNOTE_TOKEN override the saved bearer token (not needed for a trusted local daemon)
+  BOTNOTE_URL     override the server base URL (default ${DEFAULT_BASE_URL}, the daemon on this machine)
+  BOTNOTE_TOKEN   override the saved bearer token (not needed for a trusted local daemon)
+  BOTNOTE_PROJECT default project key for \`task\` and \`remember\`
+  BOTNOTE_DEBUG   1 behaves like --verbose
+  NO_COLOR        turn colour off (it is only used when the output is a terminal)
 
 Config: ${configPath()}
 `;
-}
-
-interface Args {
-  positional: string[];
-  flags: Record<string, string | true>;
-}
-
-function parseArgs(argv: string[]): Args {
-  const positional: string[] = [];
-  const flags: Record<string, string | true> = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (a.startsWith("--")) {
-      const key = a.slice(2);
-      const next = argv[i + 1];
-      if (next && !next.startsWith("--")) {
-        flags[key] = next;
-        i++;
-      } else {
-        flags[key] = true;
-      }
-    } else {
-      positional.push(a);
-    }
-  }
-  return { positional, flags };
 }
 
 // ----- subcommands -----
@@ -274,6 +341,11 @@ interface Entity {
   sequenceId: number | null;
   tags: string[];
   deletedAt?: string | null;
+  parentId?: string | null;
+  pinned?: boolean;
+  actorKind?: string;
+  createdAt?: string;
+  completedAt?: string | null;
 }
 
 interface RecurrenceRule {
@@ -301,18 +373,48 @@ interface TasksRangeResult {
   backlog: Entity[];
 }
 
-function displayTitle(e: { title: string | null; body: string }): string {
-  if (e.title && e.title.trim()) return e.title;
-  const first = e.body.split("\n").find((l) => l.trim())?.trim() ?? "";
-  return first ? (first.length > 60 ? `${first.slice(0, 60)}…` : first) : "(untitled)";
+const projectLists = new Map<boolean, Promise<Project[]>>();
+
+/** One command reads the project list several times (keys, labels, error
+ *  hints); ask the server once. */
+function listProjects(includeArchived = false): Promise<Project[]> {
+  let list = projectLists.get(includeArchived);
+  if (!list) {
+    list = callApi<Project[]>(
+      "GET",
+      includeArchived ? "/v1/projects?includeArchived=true" : "/v1/projects"
+    );
+    projectLists.set(includeArchived, list);
+  }
+  return list;
+}
+
+function printJson(value: unknown): void {
+  console.log(JSON.stringify(value, null, 2));
+}
+
+function shortRef(e: Entity, projectsById: Map<string, Project>): string {
+  const p = e.projectId ? projectsById.get(e.projectId) : undefined;
+  return p && e.sequenceId != null ? `${p.key}-${e.sequenceId}` : e.id.slice(0, 8);
+}
+
+function rowsFor(entities: Entity[], projectsById: Map<string, Project>): Row[] {
+  return entities.map((entity) => ({ entity, ref: shortRef(entity, projectsById) }));
+}
+
+function positiveInt(flag: string, value: string | true | undefined, fallback: number, min = 1): number {
+  if (value === undefined) return fallback;
+  const n = Number(value);
+  if (typeof value !== "string" || !Number.isInteger(n) || n < min) {
+    throw new UsageError(`--${flag} expects a whole number of at least ${min}; got ${String(value)}`);
+  }
+  return n;
 }
 
 async function cmdProjects(args: Args): Promise<void> {
-  const includeArchived = Boolean(args.flags.all);
-  const projects = await callApi<Project[]>(
-    "GET",
-    includeArchived ? "/v1/projects?includeArchived=true" : "/v1/projects"
-  );
+  const projects = await listProjects(Boolean(args.flags.all));
+  if (args.flags.json) return printJson(projects);
+  if (projects.length === 0) console.log("no projects yet");
   for (const p of projects) {
     const archived = p.archivedAt ? ` (archived ${p.archivedAt.slice(0, 10)})` : "";
     console.log(`${p.key.padEnd(10)} [${p.status.padEnd(8)}] ${p.name}${archived}`);
@@ -334,53 +436,167 @@ async function cmdProject(args: Args): Promise<void> {
   console.log(`✓ ${action === "archive" ? "archived" : "restored"} project ${project.key}`);
 }
 
-async function cmdToday(): Promise<void> {
-  const projects = await callApi<Project[]>("GET", "/v1/projects");
-  const projectByKey = new Map(projects.map((p) => [p.id, p]));
+async function cmdToday(args: Args): Promise<void> {
+  const projectId = await resolveProjectFlag(args, { includeArchived: true });
   const today = new Date();
   const from = new Date(today);
   from.setHours(0, 0, 0, 0);
   const to = new Date(today);
   to.setHours(23, 59, 59, 999);
-  const data = await callApi<TasksRangeResult>("POST", "/v1/tasks/range", {
-    from: from.toISOString(),
-    to: to.toISOString(),
-    includeBacklog: false,
-    includeDone: false
-  });
-  printSection("Overdue", data.overdue, projectByKey);
-  printSection("Today", data.scheduled, projectByKey);
+  const [projects, data] = await Promise.all([
+    listProjects(true),
+    callApi<TasksRangeResult>("POST", "/v1/tasks/range", {
+      from: from.toISOString(),
+      to: to.toISOString(),
+      projectIds: projectId ? [projectId] : null,
+      includeBacklog: false,
+      includeDone: false
+    })
+  ]);
+  if (args.flags.json) return printJson({ overdue: data.overdue, scheduled: data.scheduled });
+  const projectsById = new Map(projects.map((p) => [p.id, p]));
+  printSection("Overdue", data.overdue, projectsById);
+  printSection("Today", data.scheduled, projectsById);
 }
 
-function printSection(title: string, tasks: Entity[], pm: Map<string, Project>): void {
-  console.log(`\n## ${title} (${tasks.length})`);
+function printSection(title: string, tasks: Entity[], projectsById: Map<string, Project>): void {
+  console.log(`\n${paint.bold(`## ${title} (${tasks.length})`)}`);
   if (tasks.length === 0) {
     console.log("  —");
     return;
   }
-  for (const t of tasks) {
-    const p = t.projectId ? pm.get(t.projectId) : undefined;
-    const id = p && t.sequenceId ? `${p.key}-${t.sequenceId}` : t.id.slice(0, 8);
-    const due = t.dueAt ? `(due ${t.dueAt.slice(0, 10)}) ` : "";
-    const prio = t.priority !== "none" ? `[${t.priority}] ` : "";
-    console.log(`  [${t.status}] ${id.padEnd(10)} ${prio}${due}${displayTitle(t)}`);
+  for (const line of formatRows(rowsFor(tasks, projectsById), paint)) console.log(`  ${line}`);
+}
+
+const RECENT_PAGE = 100;
+/** Same ceiling as the server's per-project task list. */
+const TASK_SCAN_CAP = 5000;
+
+/** Newest first. `more` says whether tasks beyond `limit` matched; `total` is
+ *  the full count when the server handed over the whole list. */
+async function fetchTasks(
+  projectId: string | undefined,
+  keep: (t: Entity) => boolean,
+  limit: number
+): Promise<{ tasks: Entity[]; more: boolean; total: number | null }> {
+  if (projectId) {
+    const all = (await callApi<Entity[]>("GET", `/v1/projects/${projectId}/tasks`)).filter(keep);
+    return { tasks: all.slice(0, limit), more: all.length > limit, total: all.length };
   }
+  const tasks: Entity[] = [];
+  for (let offset = 0; offset < TASK_SCAN_CAP; offset += RECENT_PAGE) {
+    const page = await callApi<Entity[]>("POST", "/v1/recent", {
+      kinds: ["task"],
+      limit: RECENT_PAGE,
+      offset
+    });
+    for (const t of page) if (keep(t)) tasks.push(t);
+    if (tasks.length > limit) return { tasks: tasks.slice(0, limit), more: true, total: null };
+    if (page.length < RECENT_PAGE) break;
+  }
+  return { tasks, more: false, total: tasks.length };
 }
 
 async function cmdTasks(args: Args): Promise<void> {
-  const projects = await callApi<Project[]>("GET", "/v1/projects");
-  const pm = new Map(projects.map((p) => [p.id, p]));
-  const status = (args.flags.status as string | undefined) ?? null;
-  const rows = await callApi<Entity[]>("POST", "/v1/recent", {
-    kinds: ["task"],
-    limit: 100
-  });
-  const filtered = status ? rows.filter((r) => r.status === status) : rows;
-  for (const t of filtered) {
-    const p = t.projectId ? pm.get(t.projectId) : undefined;
-    const id = p && t.sequenceId ? `${p.key}-${t.sequenceId}` : t.id.slice(0, 8);
-    const due = t.dueAt ? ` (due ${t.dueAt.slice(0, 10)})` : "";
-    console.log(`[${t.status.padEnd(11)}] ${id.padEnd(10)} ${displayTitle(t)}${due}`);
+  const status = typeof args.flags.status === "string" ? parseStatus(args.flags.status) : null;
+  const all = Boolean(args.flags.all);
+  const limit = positiveInt("limit", args.flags.limit, 50);
+  const projectId = await resolveProjectFlag(args, { includeArchived: true });
+  const keep = (t: Entity): boolean => (status ? t.status === status : all || !isFinished(t.status));
+  const [projects, found] = await Promise.all([
+    listProjects(true),
+    fetchTasks(projectId, keep, limit)
+  ]);
+  const hidden = found.total == null ? "more" : `${found.total - found.tasks.length} more`;
+  const moreHint = `${hidden} not shown — raise --limit${projectId ? "" : " or narrow with --project KEY"}`;
+  if (args.flags.json) {
+    printJson(found.tasks);
+    if (found.more) console.error(moreHint);
+    return;
+  }
+  if (found.tasks.length === 0) {
+    const what = status ? `${statusWord(status)} tasks` : all ? "tasks" : "unfinished tasks";
+    console.log(`no ${what}${status || all ? "" : " (--all includes done and cancelled ones)"}`);
+    return;
+  }
+  const projectsById = new Map(projects.map((p) => [p.id, p]));
+  for (const line of formatRows(rowsFor(found.tasks, projectsById), paint)) console.log(line);
+  if (found.more) console.log(paint.dim(`… ${moreHint}`));
+}
+
+function localStamp(iso: string): string {
+  const d = new Date(iso);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** The server lists worklog entries oldest first and caps the list here. */
+const WORKLOG_FETCH_LIMIT = 500;
+
+async function cmdShow(args: Args): Promise<void> {
+  const identifier = args.positional[0];
+  if (!identifier) {
+    console.error("usage: botnote show ID [--worklog N] [--json]");
+    process.exit(1);
+  }
+  const worklogCount = positiveInt("worklog", args.flags.worklog, 5, 0);
+  const entity = await resolveEntity(identifier);
+  const [projects, children, worklog, parent] = await Promise.all([
+    listProjects(true),
+    callApi<Entity[]>("GET", `/v1/entities/${entity.id}/children`),
+    callApi<Entity[]>("GET", `/v1/entities/${entity.id}/worklog?limit=${WORKLOG_FETCH_LIMIT}`),
+    entity.parentId
+      ? callApi<Entity>("GET", `/v1/entities/${entity.parentId}`).catch(() => null)
+      : Promise.resolve(null)
+  ]);
+  const latest = worklogCount === 0 ? [] : worklog.slice(-worklogCount);
+  const projectsById = new Map(projects.map((p) => [p.id, p]));
+  const project = entity.projectId ? projectsById.get(entity.projectId) ?? null : null;
+  if (args.flags.json) {
+    return printJson({ entity, project, parent, children, worklog: latest });
+  }
+
+  const isTask = entity.kind === "task";
+  const kindWord = entity.kind === "note" ? "memory" : entity.kind.replace(/_/g, " ");
+  console.log(`${paint.cyan(shortRef(entity, projectsById))}  ${paint.bold(displayTitle(entity))}`);
+  const field = (name: string, value: string) => console.log(`  ${paint.dim(name.padEnd(9))} ${value}`);
+  if (!isTask) field("kind", kindWord);
+  if (isTask) {
+    field("status", statusWord(entity.status));
+    field("due", entity.dueAt ? entity.dueAt.slice(0, 10) : "no date");
+    field("priority", entity.priority);
+  }
+  if (entity.pinned) field("pinned", "yes");
+  if (entity.tags.length) field("tags", entity.tags.join(", "));
+  field("project", project ? `${project.key} — ${project.name}` : "none");
+  if (parent) field("parent", `${shortRef(parent, projectsById)} ${displayTitle(parent)}`);
+  if (entity.createdAt) field("created", localStamp(entity.createdAt));
+  if (entity.completedAt) field("completed", localStamp(entity.completedAt));
+  if (entity.deletedAt) field("trash", `deleted ${localStamp(entity.deletedAt)}`);
+
+  if (entity.body.trim()) console.log(`\n${entity.body.trimEnd()}`);
+
+  const subtasks = children.filter((c) => c.kind === "task");
+  const related = children.filter((c) => c.kind !== "task");
+  for (const [title, list] of [
+    ["Sub-tasks", subtasks],
+    ["Related", related]
+  ] as const) {
+    if (list.length === 0) continue;
+    console.log(`\n${paint.bold(`${title} (${list.length})`)}`);
+    for (const line of formatRows(rowsFor(list, projectsById), paint)) console.log(`  ${line}`);
+  }
+
+  if (latest.length) {
+    const total = worklog.length >= WORKLOG_FETCH_LIMIT ? `${WORKLOG_FETCH_LIMIT}+` : String(worklog.length);
+    const heading =
+      latest.length < worklog.length ? `Worklog (latest ${latest.length} of ${total})` : `Worklog (${total})`;
+    console.log(`\n${paint.bold(heading)}`);
+    for (const entry of latest) {
+      const who = entry.actorKind ? ` · ${entry.actorKind}` : "";
+      console.log(`  ${paint.dim(`${entry.createdAt ? localStamp(entry.createdAt) : "-"}${who}`)}`);
+      for (const line of entry.body.trimEnd().split("\n")) console.log(`    ${line}`);
+    }
   }
 }
 
@@ -394,33 +610,84 @@ async function resolveProjectId(
     return undefined;
   }
   if (/^[0-9a-f-]{36}$/i.test(keyOrId)) return keyOrId;
-  const projects = await callApi<Project[]>(
-    "GET",
-    opts.includeArchived ? "/v1/projects?includeArchived=true" : "/v1/projects"
-  );
+  const projects = await listProjects(opts.includeArchived);
   const hit = projects.find((p) => p.key.toUpperCase() === keyOrId.toUpperCase());
-  if (!hit) throw new Error(`project not found: ${keyOrId}`);
+  if (!hit) throw new Error(`project ${keyOrId} not found — ${existingProjects(projects)}`);
   return hit.id;
+}
+
+function existingProjects(projects: Project[]): string {
+  return projects.length
+    ? `projects: ${projects.map((p) => p.key).join(", ")}`
+    : "there are no projects yet";
+}
+
+/** `--project` as a filter: unlike on create, BOTNOTE_PROJECT does not apply. */
+async function resolveProjectFlag(
+  args: Args,
+  opts: { includeArchived?: boolean } = {}
+): Promise<string | undefined> {
+  return typeof args.flags.project === "string"
+    ? resolveProjectId(args.flags.project, opts)
+    : undefined;
+}
+
+/** Work is filed under a project, the same rule the MCP tools follow; leaving
+ *  one out has to be said, not forgotten. */
+async function projectForNewEntity(args: Args, what: string): Promise<string | null> {
+  const flag = typeof args.flags.project === "string" ? args.flags.project : undefined;
+  if (args.flags["no-project"]) {
+    if (flag) throw new UsageError("pass either --project KEY or --no-project, not both");
+    return null;
+  }
+  const projectId = await resolveProjectId(flag);
+  if (projectId) return projectId;
+  const projects = await listProjects();
+  throw new Error(
+    projects.length
+      ? `which project? Pass --project KEY (${existingProjects(projects)}), or --no-project to file this ${what} outside any project`
+      : `there are no projects yet — create one in the web UI, or pass --no-project to file this ${what} outside any project`
+  );
 }
 
 /** KEY-SEQ when the entity has one. Otherwise the full id, the only other
  *  form `resolveEntity` accepts. */
 async function entityLabel(e: Entity): Promise<string> {
   if (!e.projectId || e.sequenceId == null) return e.id;
-  const projects = await callApi<Project[]>("GET", "/v1/projects?includeArchived=true");
-  const project = projects.find((p) => p.id === e.projectId);
+  const project = (await listProjects(true)).find((p) => p.id === e.projectId);
   return project ? `${project.key}-${e.sequenceId}` : e.id;
 }
 
 async function resolveEntity(identifier: string): Promise<Entity> {
-  if (/^[0-9a-f-]{36}$/i.test(identifier)) {
-    return callApi<Entity>("GET", `/v1/entities/${identifier}`);
-  }
+  const notFound = (err: unknown, message: string): never => {
+    throw err instanceof ApiError && err.status === 404 ? err.as(message) : err;
+  };
   const match = /^([A-Z][A-Z0-9_]*)-(\d+)$/i.exec(identifier);
-  if (!match) throw new Error(`task identifier must be a UUID or KEY-123; got ${identifier}`);
-  const key = match[1]!.toUpperCase();
-  const seq = Number(match[2]);
-  return callApi<Entity>("GET", `/v1/projects/by-key/${key}/entities/by-seq/${seq}`);
+  if (match) {
+    const key = match[1]!.toUpperCase();
+    const seq = Number(match[2]);
+    try {
+      return await callApi<Entity>("GET", `/v1/projects/by-key/${key}/entities/by-seq/${seq}`);
+    } catch (err) {
+      const projects = await listProjects(true);
+      return notFound(
+        err,
+        projects.some((p) => p.key.toUpperCase() === key)
+          ? `${key}-${seq} not found`
+          : `project ${key} not found — ${existingProjects(projects)}`
+      );
+    }
+  }
+  if (/^[0-9a-f-]{36}$/i.test(identifier) || /^[0-9a-f]{8,32}$/i.test(identifier)) {
+    try {
+      return await callApi<Entity>("GET", `/v1/entities/${identifier}`);
+    } catch (err) {
+      return notFound(err, `${identifier} not found`);
+    }
+  }
+  throw new Error(
+    `${identifier} is not an identifier — use KEY-SEQ such as OPS-12, a UUID, or the first 8+ characters of one`
+  );
 }
 
 function splitList(value: unknown): string[] | undefined {
@@ -459,16 +726,17 @@ function recurrenceBody(args: Args, dueAt: string | null): Record<string, unknow
 async function cmdTask(args: Args): Promise<void> {
   const title = args.positional.join(" ").trim();
   if (!title) {
-    console.error('usage: botnote task "<title>" [--project KEY] [--due YYYY-MM-DD] [--priority P]');
+    console.error('usage: botnote task "<title>" --project KEY [--due YYYY-MM-DD] [--priority P]');
     process.exit(1);
   }
-  const projectId = await resolveProjectId(args.flags.project as string | undefined);
-  const dueAt = args.flags.due
-    ? new Date(`${args.flags.due as string}T12:00:00Z`).toISOString()
-    : null;
-  const priority = (args.flags.priority as string | undefined) ?? "none";
+  const dueAt = typeof args.flags.due === "string" ? parseDueFlag(args.flags.due) : null;
+  const priority =
+    typeof args.flags.priority === "string"
+      ? requireEnum("priority", args.flags.priority, PRIORITIES)
+      : "none";
+  const projectId = await projectForNewEntity(args, "task");
   const entity = await callApi<Entity>("POST", "/v1/tasks", {
-    projectId: projectId ?? null,
+    projectId,
     title,
     actorKind: "human",
     dueAt,
@@ -477,14 +745,13 @@ async function cmdTask(args: Args): Promise<void> {
   const recurrence = recurrenceBody(args, dueAt);
   if (recurrence) {
     const rule = await callApi<RecurrenceRule>("POST", `/v1/tasks/${entity.id}/recurrence`, recurrence);
-    console.log(`✓ wrote recurring task ${await entityLabel(entity)}`);
+    console.log(`✓ created recurring task ${await entityLabel(entity)} ${displayTitle(entity)}`);
     console.log(`  recurrence ${rule.rrule} (${rule.anchor})`);
     return;
   }
-  console.log(`✓ wrote task ${await entityLabel(entity)}`);
+  console.log(`✓ created task ${await entityLabel(entity)} ${displayTitle(entity)}`);
 }
 
-const TASK_STATUSES = ["open", "in_progress", "done", "rejected"] as const;
 const PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const;
 
 /** Date-only CLI input becomes noon UTC, so a due date reads the same in every
@@ -495,7 +762,9 @@ function parseDueFlag(value: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
     throw new Error(`--due expects YYYY-MM-DD or none; got ${value}`);
   }
-  return new Date(`${value.trim()}T12:00:00Z`).toISOString();
+  const date = new Date(`${value.trim()}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) throw new Error(`--due is not a real date: ${value}`);
+  return date.toISOString();
 }
 
 function requireEnum<T extends string>(
@@ -512,13 +781,13 @@ function requireEnum<T extends string>(
 /** Echo an entity back the way the user addressed it, so the confirmation line
  *  is greppable against what they typed. */
 function describeEntity(identifier: string, e: Entity): string {
-  return `${identifier} [${e.status}] ${displayTitle(e)}`;
+  return `${identifier} [${statusWord(e.status)}] ${displayTitle(e)}`;
 }
 
 async function updatePatchFromFlags(args: Args): Promise<Record<string, unknown>> {
   const patch: Record<string, unknown> = {};
   if (typeof args.flags.status === "string") {
-    patch.status = requireEnum("status", args.flags.status, TASK_STATUSES);
+    patch.status = parseStatus(args.flags.status);
   }
   if (typeof args.flags.priority === "string") {
     patch.priority = requireEnum("priority", args.flags.priority, PRIORITIES);
@@ -541,7 +810,7 @@ async function cmdUpdate(args: Args): Promise<void> {
   const identifier = args.positional[0];
   if (!identifier) {
     console.error(
-      'usage: botnote update TASK [--status S] [--priority P] [--due YYYY-MM-DD|none] [--title "..."] [--project KEY] [--tags a,b]'
+      'usage: botnote update ID [--status S] [--priority P] [--due YYYY-MM-DD|none] [--title "..."] [--project KEY] [--tags a,b]'
     );
     process.exit(1);
   }
@@ -554,14 +823,15 @@ async function cmdUpdate(args: Args): Promise<void> {
   const updated = await callApi<Entity>("PATCH", `/v1/entities/${target.id}`, patch);
   console.log(`✓ updated ${describeEntity(identifier, updated)}`);
   for (const [field, value] of Object.entries(patch)) {
-    console.log(`  ${field}: ${value === null ? "(cleared)" : String(value)}`);
+    const shown = field === "status" ? statusWord(String(value)) : String(value);
+    console.log(`  ${field}: ${value === null ? "(cleared)" : shown}`);
   }
 }
 
 async function cmdDone(args: Args): Promise<void> {
   const identifier = args.positional[0];
   if (!identifier) {
-    console.error('usage: botnote done TASK [--worklog "..."]');
+    console.error('usage: botnote done ID [--worklog "..."]');
     process.exit(1);
   }
   const target = await resolveEntity(identifier);
@@ -586,7 +856,7 @@ async function forEachEntity(
   act: (identifier: string, target: Entity) => Promise<string>
 ): Promise<void> {
   if (args.positional.length === 0) {
-    console.error(`usage: botnote ${command} TASK...`);
+    console.error(`usage: botnote ${command} ID...`);
     process.exit(1);
   }
   let failed = 0;
@@ -595,7 +865,8 @@ async function forEachEntity(
       console.log(`✓ ${await act(identifier, await resolveEntity(identifier))}`);
     } catch (err) {
       failed++;
-      console.error(`✗ ${identifier}: ${err instanceof Error ? err.message : String(err)}`);
+      const text = errorText(err);
+      console.error(text.toUpperCase().startsWith(identifier.toUpperCase()) ? `✗ ${text}` : `✗ ${identifier}: ${text}`);
     }
   }
   if (failed) process.exit(1);
@@ -621,7 +892,7 @@ async function cmdWorklog(args: Args): Promise<void> {
   const [identifier, ...bodyParts] = args.positional;
   const body = bodyParts.join(" ").trim();
   if (!identifier || !body) {
-    console.error('usage: botnote worklog TASK "<body>"');
+    console.error('usage: botnote worklog ID "<body>"');
     process.exit(1);
   }
   const target = await resolveEntity(identifier);
@@ -632,14 +903,22 @@ async function cmdWorklog(args: Args): Promise<void> {
   console.log(`✓ logged on ${identifier} (${entry.id.slice(0, 8)})`);
 }
 
+async function recurrenceOf(identifier: string, task: Entity): Promise<RecurrenceDetails> {
+  try {
+    return await callApi<RecurrenceDetails>("GET", `/v1/tasks/${task.id}/recurrence`);
+  } catch (err) {
+    throw err instanceof ApiError && err.status === 404 ? err.as(`${identifier} does not repeat`) : err;
+  }
+}
+
 async function cmdRecurrence(args: Args): Promise<void> {
   const identifier = args.positional[0];
   if (!identifier) {
-    console.error("usage: botnote recurrence TASK");
+    console.error("usage: botnote recurrence ID");
     process.exit(1);
   }
   const task = await resolveEntity(identifier);
-  const details = await callApi<RecurrenceDetails>("GET", `/v1/tasks/${task.id}/recurrence`);
+  const details = await recurrenceOf(identifier, task);
   console.log(`enabled: ${details.rule.enabled}`);
   console.log(`rrule:   ${details.rule.rrule}`);
   console.log(`anchor:  ${details.rule.anchor}`);
@@ -649,7 +928,7 @@ async function cmdRecurrence(args: Args): Promise<void> {
 async function cmdSkip(args: Args): Promise<void> {
   const identifier = args.positional[0];
   if (!identifier) {
-    console.error('usage: botnote skip TASK [--reason "..."]');
+    console.error('usage: botnote skip ID [--reason "..."]');
     process.exit(1);
   }
   const task = await resolveEntity(identifier);
@@ -665,31 +944,33 @@ async function cmdSkip(args: Args): Promise<void> {
 async function cmdStopRecurrence(args: Args): Promise<void> {
   const identifier = args.positional[0];
   if (!identifier) {
-    console.error("usage: botnote stop-recurrence TASK");
+    console.error("usage: botnote stop-recurrence ID");
     process.exit(1);
   }
   const task = await resolveEntity(identifier);
-  const details = await callApi<RecurrenceDetails>("GET", `/v1/tasks/${task.id}/recurrence`);
+  const details = await recurrenceOf(identifier, task);
   await callApi<RecurrenceRule>("POST", `/v1/recurrences/${details.rule.id}/stop`, {
     reason: args.flags.reason as string | undefined
   });
   console.log(`✓ stopped recurrence on ${identifier}`);
 }
 
-async function cmdNote(args: Args): Promise<void> {
+async function cmdRemember(args: Args): Promise<void> {
   const body = args.positional.join(" ").trim();
   if (!body) {
-    console.error('usage: botnote note "<body>" [--project KEY] [--pin]');
+    console.error('usage: botnote remember "<body>" --project KEY [--pin]');
     process.exit(1);
   }
-  const projectId = await resolveProjectId(args.flags.project as string | undefined);
+  const projectId = await projectForNewEntity(args, "memory");
   const entity = await callApi<Entity>("POST", "/v1/notes", {
-    projectId: projectId ?? null,
+    projectId,
     body,
     actorKind: "human",
     pinned: Boolean(args.flags.pin)
   });
-  console.log(`✓ wrote note ${await entityLabel(entity)}`);
+  console.log(
+    `✓ created ${entity.pinned ? "pinned " : ""}memory ${await entityLabel(entity)} ${displayTitle(entity)}`
+  );
 }
 
 interface SearchHit {
@@ -704,25 +985,30 @@ interface SearchResponse {
 async function cmdSearch(args: Args): Promise<void> {
   const query = args.positional.join(" ").trim();
   if (!query) {
-    console.error('usage: botnote search "<query>" [--limit N]');
+    console.error('usage: botnote search "<query>" [--project KEY] [--limit N] [--json]');
     process.exit(1);
   }
-  const limit = Number(args.flags.limit ?? 10);
+  const limit = positiveInt("limit", args.flags.limit, 10);
+  if (limit > 100) throw new UsageError("--limit for search is at most 100");
+  const projectId = await resolveProjectFlag(args, { includeArchived: true });
   const [data, projects] = await Promise.all([
-    callApi<SearchResponse>("POST", "/v1/search", { query, limit }),
-    callApi<Project[]>("GET", "/v1/projects?includeArchived=true")
+    callApi<SearchResponse>("POST", "/v1/search", { query, limit, projectId: projectId ?? null }),
+    listProjects(true)
   ]);
-  const pm = new Map(projects.map((p) => [p.id, p]));
-  console.log(`${data.hits.length} hit(s) · embedding=${data.embeddingUsed ? "on" : "off"}\n`);
-  for (const h of data.hits) {
-    const p = h.entity.projectId ? pm.get(h.entity.projectId) : undefined;
-    const id = p && h.entity.sequenceId ? `${p.key}-${h.entity.sequenceId}` : h.entity.id.slice(0, 8);
-    console.log(
-      `[${h.score.toFixed(3)}] ${h.entity.kind.padEnd(7)} ${id.padEnd(10)} ${displayTitle(h.entity)}`
-    );
-    if (h.entity.body) {
-      console.log(`        ${h.entity.body.slice(0, 100).replace(/\n/g, " ")}`);
-    }
+  if (args.flags.json) return printJson(data);
+  if (data.hits.length === 0) {
+    console.log(`nothing matches "${query}"`);
+    return;
+  }
+  const projectsById = new Map(projects.map((p) => [p.id, p]));
+  const lines = formatRows(rowsFor(data.hits.map((h) => h.entity), projectsById), paint);
+  data.hits.forEach((h, i) => {
+    console.log(lines[i]);
+    const snippet = h.entity.body.replace(/\s+/g, " ").trim().slice(0, 100);
+    if (snippet && snippet !== displayTitle(h.entity)) console.log(paint.dim(`    ${snippet}`));
+  });
+  if (!data.embeddingUsed && VERBOSE) {
+    console.log(paint.dim("\nkeyword match only: the server has no embedding provider configured"));
   }
 }
 
@@ -801,12 +1087,60 @@ function cmdServe(): void {
   process.exitCode = result.status ?? 1;
 }
 
+const ENTITY_CREATE_FLAGS: FlagSpec = { project: "value", "no-project": "boolean" };
+
+/** Every flag a command understands. A command missing here (one added
+ *  elsewhere) is parsed permissively. */
+const COMMAND_FLAGS: Record<string, FlagSpec> = {
+  login: {},
+  logout: {},
+  whoami: {},
+  serve: {},
+  projects: { all: "boolean", json: "boolean" },
+  project: {},
+  today: { project: "value", json: "boolean" },
+  tasks: { project: "value", status: "value", all: "boolean", limit: "value", json: "boolean" },
+  show: { worklog: "value", json: "boolean" },
+  search: { project: "value", limit: "value", json: "boolean" },
+  task: {
+    ...ENTITY_CREATE_FLAGS,
+    due: "value",
+    priority: "value",
+    repeat: "value",
+    rrule: "value",
+    interval: "value",
+    on: "value",
+    "month-day": "value",
+    month: "value",
+    until: "value",
+    count: "value",
+    dtstart: "value",
+    timezone: "value",
+    anchor: "value"
+  },
+  remember: { ...ENTITY_CREATE_FLAGS, pin: "boolean" },
+  note: { ...ENTITY_CREATE_FLAGS, pin: "boolean" },
+  done: { worklog: "value" },
+  update: {
+    status: "value",
+    priority: "value",
+    due: "value",
+    title: "value",
+    project: "value",
+    tags: "value"
+  },
+  worklog: {},
+  delete: {},
+  restore: {},
+  recurrence: {},
+  skip: { reason: "value" },
+  "stop-recurrence": { reason: "value" },
+  export: { out: "value", vectors: "boolean" },
+  import: {}
+};
+
 async function main(): Promise<void> {
   const [, , subcommand, ...rest] = process.argv;
-  const args = parseArgs(rest);
-  // `botnote search foo --help` asks for help, not for a search of "foo".
-  const wantsHelp = "help" in args.flags || rest.includes("-h");
-
   switch (subcommand) {
     case undefined:
     case "help":
@@ -815,10 +1149,12 @@ async function main(): Promise<void> {
       process.stdout.write(usage());
       return;
   }
-  if (wantsHelp) {
+  // `botnote search foo --help` asks for help, not for a search of "foo".
+  if (rest.includes("--help") || rest.includes("-h")) {
     process.stdout.write(usage());
     return;
   }
+  const args = parseArgs(rest, COMMAND_FLAGS[subcommand] ?? null, subcommand);
   switch (subcommand) {
     case "version":
     case "-v":
@@ -831,6 +1167,9 @@ async function main(): Promise<void> {
       return cmdLogout();
     case "whoami":
       return cmdWhoami();
+    case "setup":
+      process.exitCode = await runSetup(rest);
+      return;
     case "serve":
       return cmdServe();
     case "projects":
@@ -838,9 +1177,11 @@ async function main(): Promise<void> {
     case "project":
       return cmdProject(args);
     case "today":
-      return cmdToday();
+      return cmdToday(args);
     case "tasks":
       return cmdTasks(args);
+    case "show":
+      return cmdShow(args);
     case "task":
       return cmdTask(args);
     case "recurrence":
@@ -849,8 +1190,9 @@ async function main(): Promise<void> {
       return cmdSkip(args);
     case "stop-recurrence":
       return cmdStopRecurrence(args);
+    case "remember":
     case "note":
-      return cmdNote(args);
+      return cmdRemember(args);
     case "done":
       return cmdDone(args);
     case "update":
@@ -875,6 +1217,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
+  console.error(errorText(err));
+  process.exit(err instanceof UsageError ? 2 : 1);
 });

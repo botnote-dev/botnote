@@ -10,6 +10,7 @@ import {
   upsertModifiedExceptionBaseline,
   type ContentFieldKey
 } from "./recurrence.js";
+import { findParentCycles } from "./hierarchy.js";
 import { canSeeLocation, resolveAssignee } from "./members.js";
 import { recordRevision, type RevisionSnapshot } from "./revisions.js";
 import { entityInScope, entityVisible, projectVisible, type Scope } from "./scope.js";
@@ -28,6 +29,10 @@ function clientError(message: string, statusCode: number): Error {
   const err = new Error(message) as Error & { statusCode: number };
   err.statusCode = statusCode;
   return err;
+}
+
+function notFound(id: string): Error {
+  return clientError(`entity ${id} not found`, 404);
 }
 
 /** Writes against a trashed entity are refused until it is restored. */
@@ -79,7 +84,7 @@ export async function resolveEntityId(
   ).rows;
 
   if (rows.length === 1) return rows[0]!.id;
-  if (rows.length > 1) throw new Error(`entity id prefix ${idOrPrefix} is ambiguous`);
+  if (rows.length > 1) throw clientError(`entity id prefix ${idOrPrefix} is ambiguous`, 400);
   return null;
 }
 
@@ -118,9 +123,10 @@ async function assertProjectInScope(
 const PROJECT_PINNED_KINDS = new Set(["objective", "key_result", "okr_review"]);
 
 /**
- * A parent link must never point back at the entity itself, directly or via
- * the parent's own parent. listChildren would otherwise list an entity as its
- * own child (the Letheia import did exactly this; see migration 0027).
+ * A parent link must never lead back to the entity itself, however long the
+ * way round and whichever linkage style (parentId or parent_of edge) each
+ * step uses. listChildren would otherwise list an entity among its own
+ * descendants (the Letheia import did exactly this; see migration 0027).
  */
 async function assertParentAllowed(
   scope: Scope,
@@ -131,14 +137,12 @@ async function assertParentAllowed(
   if (parentId === entityId) {
     throw clientError("an entity cannot be its own parent", 400);
   }
-  const [parent] = await db
-    .select({ parentId: entities.parentId })
-    .from(entities)
-    .where(and(eq(entities.id, parentId), inScope(scope)))
-    .limit(1);
-  if (!parent) throw clientError(`parent entity ${parentId} not found`, 404);
-  if (parent.parentId === entityId) {
-    throw clientError("parentId would create a parent cycle (the parent is already a child of this entity)", 400);
+  if (!(await existsInScope(scope, db, parentId))) {
+    throw clientError(`parent entity ${parentId} not found`, 404);
+  }
+  const cycles = await findParentCycles(db, scope.workspaceId, [{ parentId, childId: entityId }]);
+  if (cycles.length > 0) {
+    throw clientError("parentId would create a parent cycle (the parent is already a descendant of this entity)", 400);
   }
 }
 
@@ -308,7 +312,7 @@ export async function update(
   attribution: WriteAttribution = {}
 ): Promise<Entity> {
   const entityId = await resolveEntityId(scope, db, id);
-  if (!entityId) throw new Error(`entity ${id} not found`);
+  if (!entityId) throw notFound(id);
   if (fields.parentId) await assertParentAllowed(scope, db, entityId, fields.parentId);
 
   const normalizedFields: UpdateInput = { ...fields };
@@ -355,12 +359,14 @@ export async function update(
   let preEditSnapshot: Partial<Record<ContentFieldKey, unknown>> | null = null;
   let revision: RevisionSnapshot | null = null;
   let movesProject = false;
+  let priorParentId: string | null = null;
 
   {
     const prior = await db
       .select({
         kind: entities.kind,
         projectId: entities.projectId,
+        parentId: entities.parentId,
         authorUserId: entities.authorUserId,
         assigneeUserId: entities.assigneeUserId,
         status: entities.status,
@@ -373,11 +379,12 @@ export async function update(
       .from(entities)
       .where(and(eq(entities.id, entityId), inScope(scope)))
       .limit(1);
-    if (!prior[0]) throw new Error(`entity ${id} not found`);
+    if (!prior[0]) throw notFound(id);
     if (prior[0].deletedAt) throw inTrash();
     if (prior[0].kind === "worklog") {
       throw clientError("worklog entries are append-only; add a new entry instead of editing", 400);
     }
+    priorParentId = prior[0].parentId;
     if (fields.projectId !== undefined && fields.projectId !== prior[0].projectId) {
       if (PROJECT_PINNED_KINDS.has(prior[0].kind)) {
         throw clientError(
@@ -509,12 +516,24 @@ export async function update(
     }
     return updated;
   });
-  if (!row) throw new Error(`entity ${id} not found`);
-  if (fields.parentId !== undefined && fields.parentId !== null) {
-    await db
-      .insert(edges)
-      .values({ fromId: fields.parentId, toId: row.id, kind: "parent_of" })
-      .onConflictDoNothing();
+  if (!row) throw notFound(id);
+  if (fields.parentId !== undefined) {
+    // The parent_of edge mirrors parentId. Left behind, the old edge keeps the
+    // entity listed under a parent it no longer has, and blocks turning the
+    // relation around later as a cycle. Only the mirrored edge goes: a
+    // parent_of edge added with link() from another entity is someone's
+    // deliberate second parent.
+    if (priorParentId && priorParentId !== fields.parentId) {
+      await db
+        .delete(edges)
+        .where(and(eq(edges.fromId, priorParentId), eq(edges.toId, row.id), eq(edges.kind, "parent_of")));
+    }
+    if (fields.parentId !== null) {
+      await db
+        .insert(edges)
+        .values({ fromId: fields.parentId, toId: row.id, kind: "parent_of" })
+        .onConflictDoNothing();
+    }
   }
 
   // Record occurrence-only edits (baseline snapshot) or clear them for
@@ -773,6 +792,14 @@ export async function link(
   const found = new Set(endpoints.map((e) => e.id));
   for (const id of [input.fromId, input.toId]) {
     if (!found.has(id)) throw clientError(`entity ${id} not found`, 404);
+  }
+  if (input.kind === "parent_of") {
+    const cycles = await findParentCycles(db, scope.workspaceId, [
+      { parentId: input.fromId, childId: input.toId }
+    ]);
+    if (cycles.length > 0) {
+      throw clientError("this link would create a parent cycle (the child is already an ancestor of the parent)", 400);
+    }
   }
   const result = await db
     .insert(edges)

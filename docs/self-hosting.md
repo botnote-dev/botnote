@@ -24,8 +24,18 @@ curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-co
 docker compose up -d
 ```
 
-Open <http://127.0.0.1:4280>. Agents on this machine use the same address and
-need no token:
+Open <http://127.0.0.1:4280>. An empty instance shows a guide with one sentence
+to copy to your coding agent:
+
+```text
+Read http://127.0.0.1:4280/setup.md and set up botnote
+```
+
+The agent reads the instructions served at `/setup.md` and runs
+`npx botnote setup --url http://127.0.0.1:4280`; you can run that command
+yourself instead. Then say "Use botnote to manage work in this repository" and
+the first project and task appear in the page. Agents on this machine use the
+same address and need no token. To connect by hand instead:
 
 ```bash
 npm i -g botnote && botnote login          # accept the default URL
@@ -98,14 +108,14 @@ sets their own password and creates their own API tokens.
 - Every project is **private** to the person who created it until they set it
   to **Shared** in the project's settings. A shared project is open to every
   member, to read and to write.
-- Tasks and notes outside any project belong to whoever wrote them.
+- Tasks and memories outside any project belong to whoever wrote them.
 - A task belongs to whoever created it, shown as their initials on the board.
   Click the avatar to give it to someone else or leave it unassigned. An
   agent starts each session with its own person's tasks.
 - What an agent writes is signed with its person's name, not the name of the
   API token it used.
 - Settings → Account → Content language sets the language agents write tasks
-  and notes in, for everyone. It applies to new content only.
+  and memories in, for everyone. It applies to new content only.
 - No role sees another person's private project in the app, the owner
   included. The owner can still export the whole instance as a backup, and
   whoever runs the server can read the database.

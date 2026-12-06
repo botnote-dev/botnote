@@ -7,7 +7,7 @@ When the user asks for today's todo/context:
 
 1. Call `mcp__botnote__opening_brief` with no `projectId`.
 
-2. Render the returned markdown verbatim. It includes workspace pinned notes, open tasks, and recent activity.
+2. Render the returned markdown verbatim. It includes workspace pinned memories, open tasks, and recent activity.
 
 3. Add one concise line at the end if a specific project looks worth opening, for example:
 

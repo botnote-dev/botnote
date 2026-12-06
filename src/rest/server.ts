@@ -35,6 +35,7 @@ import {
 } from "./auth.js";
 import { isMcpPath, registerMcpRoute } from "./mcp.js";
 import { registerRoutes } from "./routes.js";
+import { registerSetupRoutes } from "./setup.js";
 
 export interface ServerContext {
   db: Database["db"];
@@ -77,6 +78,10 @@ const OPEN_AUTH_PATHS = [
   "/v1/auth/setup",
   "/v1/auth/invite"
 ];
+
+// Matched exactly and for POST only: the user-code routes under the same
+// prefix (/v1/auth/device/:userCode...) stay behind the gate.
+const OPEN_DEVICE_AUTH_PATHS = ["/v1/auth/device", "/v1/auth/device/token"];
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -271,6 +276,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     // chicken-and-egg loop. Logout is fine to leave open too (it's a noop
     // when no cookie is present).
     if (OPEN_AUTH_PATHS.some((p) => req.url.startsWith(p))) return;
+    if (req.method === "POST" && OPEN_DEVICE_AUTH_PATHS.includes(req.url.split("?")[0]!)) return;
 
     // CLI / MCP path: bearer token.
     const authHeader = req.headers.authorization;
@@ -337,6 +343,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
   });
   app.log.info(describeAuthConfig(auth));
 
+  registerSetupRoutes(app, { db: opts.db });
   await registerRoutes(app, { db: opts.db, embedding: opts.embedding, auth, defaultScope, accounts });
   registerMcpRoute(app);
 

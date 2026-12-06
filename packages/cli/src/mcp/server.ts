@@ -19,17 +19,6 @@ export interface McpServerContext {
   version?: string;
 }
 
-// The opening brief shows the auto-captured session snapshot as one short
-// line. Printed in full with a task it costs up to 6000 characters of a
-// session's last reply, which often has nothing to do with the task.
-function withoutSessionSnapshot<T extends { metadata?: unknown }>(entity: T): T {
-  const metadata = entity.metadata;
-  if (!metadata || typeof metadata !== "object" || !("sessionSnapshot" in metadata)) return entity;
-  const rest: Record<string, unknown> = { ...metadata };
-  delete rest.sessionSnapshot;
-  return { ...entity, metadata: rest };
-}
-
 // Inline kind constants so the MCP package can be packaged without pulling
 // drizzle / the db schema module at runtime.
 const ENTITY_KINDS = [
@@ -142,7 +131,14 @@ function entityRefLabel(e: EntityDTO, projectKey: string | null): string {
   return `${e.kind}/${e.id.slice(0, 8)}`;
 }
 
-function summarizeEntity(e: EntityDTO, projectKey: string | null): string {
+/** Drops the seconds and milliseconds a stored timestamp rarely carries. */
+function shortStamp(iso: string): string {
+  return iso.replace(/(:00)?\.\d{3}Z$/, "Z");
+}
+
+/** `exactTimes` prints timestamps instead of dates, for the one-entity view. */
+function summarizeEntity(e: EntityDTO, projectKey: string | null, exactTimes = false): string {
+  const when = (iso: string) => (exactTimes ? shortStamp(iso) : iso.slice(0, 10));
   const tagPart = e.tags.length ? ` [${e.tags.join(", ")}]` : "";
   const base = `${entityRefLabel(e, projectKey)} · ${displayTitle(e)}${tagPart}`;
   if (e.kind === "objective" || e.kind === "key_result" || e.kind === "okr_review") {
@@ -153,9 +149,9 @@ function summarizeEntity(e: EntityDTO, projectKey: string | null): string {
   const parts: string[] = [e.status];
   if (e.priority && e.priority !== "none") parts.push(e.priority);
   if (e.status === "done" && e.completedAt) {
-    parts.push(`done ${e.completedAt.slice(0, 10)}`);
+    parts.push(`done ${when(e.completedAt)}`);
   } else if (e.dueAt) {
-    parts.push(`due ${e.dueAt.slice(0, 10)}`);
+    parts.push(`due ${when(e.dueAt)}`);
   }
   if (e.blockedBy?.length) {
     parts.push(`BLOCKED by ${e.blockedBy.map((b) => b.ref).join(", ")}`);
@@ -226,11 +222,68 @@ function taskNudgeAfterWorklog(ref: string): string {
   return `This entry mentions remaining work. Create a task for each follow-up that is not tracked yet, with parentId=${ref}.`;
 }
 
-const REMAINING_WORK_PATTERN =
-  /\b(next|todo|follow[- ]?ups?|later|remaining|blocked|blockers?|left to do)\b|下一步|待办|之后|后续|遗留|还需要|未完成/i;
+/**
+ * The worklog nudge fires on a statement of unfinished work that nobody is
+ * tracking, and on nothing else. Wrap-up entries nearly all say "next",
+ * "later" or "follow-up", so matching those words alone nudged on every entry
+ * and taught agents to skip the line. A missed nudge costs little.
+ */
+const UNFINISHED_EN = new RegExp(
+  [
+    String.raw`\b(todo|fixme)\b\s*[:：(-]`,
+    String.raw`^\s*(?:[-*]\s*)?(todo|fixme)\b`,
+    String.raw`\b(left|added) an? (todo|fixme)\b`,
+    String.raw`\bstill (needs?|has to|have to|missing|lacks?|fails?|failing|broken|unresolved)\b`,
+    String.raw`\bneeds? (more )?(tests?|testing|a fix|fixing|work|cleanup|a migration|docs|documentation)\b`,
+    String.raw`\bnot (yet )?(done|implemented|handled|covered|tested|fixed|wired|migrated|finished|addressed|started)\b`,
+    String.raw`\b(have|has)(n't| not) [^\n]{0,60}\byet\b`,
+    String.raw`\b(did not|didn't|could not|couldn't) get to\b`,
+    String.raw`\b(remaining|left to do|still to do|outstanding)\s*:`,
+    String.raw`\bleft to do\b`,
+    String.raw`\bremaining (work|items?|tasks?|issues?|bugs?|failures?|gaps?)\b`,
+    String.raw`\bremains to be\b`,
+    String.raw`\b(unfinished|incomplete)\b`,
+    String.raw`\bblocked (on|by)\b`,
+    String.raw`\bblockers?\s*:`,
+    String.raw`\bfollow[- ]?ups?\s*:`,
+    String.raw`\bfollow[- ]?ups? (is |are )?(needed|required)\b`,
+    String.raw`\bneeds? an? follow[- ]?up\b`,
+    String.raw`\b(deferred|postponed|punted|out of scope)\b`,
+    String.raw`\bknown (issues?|bugs?|gaps?|limitations?)\b`,
+    String.raw`\b(do|fix|handle|add|revisit|address|tackle|clean up|come back to|deal with)\b[^.\n]{0,60}\blater\b`
+  ].join("|"),
+  "im"
+);
+const UNFINISHED_ZH =
+  /还需要?|还要|还得|仍需|尚需|还没|尚未|暂未|未完成|没做完|还差|还剩|剩余(工作|问题)|遗留|待办|待处理|待修复|待补|后续(需要|需|要|再|补|跟进|处理)|(之后|以后|稍后|回头|下次)再|暂时(跳过|搁置|不处理|没有?处理)|卡在|阻塞|受阻/;
+const NOTHING_LEFT_EN =
+  /\b(no|nothing|none|zero|without)\b[^,;\n]{0,25}\b(todos?|follow[- ]?ups?|remaining|left|outstanding|blockers?|blocked|known (issues?|bugs?)|unfinished)\b|\b(no longer|not) blocked\b/i;
+const NOTHING_LEFT_ZH = /(没有|无|没|已无|不再有?)(任何)?(遗留|待办|阻塞|未完成|剩余|后续)|不需要|无需/;
+/** The step belongs to someone else: a status line, not work to capture. */
+const WAITING_ON_SOMEONE =
+  /\b(boss|user|owner|reviewer|maintainer|customer|client)\b(?!-)|\b(wait(ing|s)? (for|on)|await(ing|s)?|review|approval|sign[- ]off|merged?)\b|老板|用户|确认|审核|审批|评审|合并|验收|批准/i;
+const ALREADY_TRACKED =
+  /\b(filed|created|opened|logged|added|split)\b[^.\n]{0,40}\b(sub-?tasks?|tasks?|tickets?|issues?)\b|已(建|创建|新建|提|记录|拆)[^。\n]{0,10}任务|任务已(建|创建)/i;
+const KEY_SEQ_MENTION = /\b([A-Z][A-Z0-9_]+)-\d+\b/g;
+const NOT_PROJECT_KEYS = new Set(["UTF", "ISO", "SHA", "RFC", "HTTP", "CVE", "PR", "TLS", "AES", "MD", "ES", "GPT"]);
+const SENTENCE_END = /\n+|(?<=[.!?;])\s+|[。！？；]/;
 
-export function mentionsRemainingWork(body: string): boolean {
-  return REMAINING_WORK_PATTERN.test(body);
+/**
+ * True when a worklog body states unfinished work that is not tracked yet.
+ * `ownRef` is the task the entry is written on: naming any other task means
+ * the follow-ups were already filed.
+ */
+export function mentionsRemainingWork(body: string, ownRef?: string): boolean {
+  const own = ownRef?.trim().toUpperCase();
+  for (const mention of body.matchAll(KEY_SEQ_MENTION)) {
+    if (mention[0] !== own && !NOT_PROJECT_KEYS.has(mention[1]!)) return false;
+  }
+  if (ALREADY_TRACKED.test(body)) return false;
+  return body.split(SENTENCE_END).some((sentence) => {
+    if (WAITING_ON_SOMEONE.test(sentence)) return false;
+    if (NOTHING_LEFT_EN.test(sentence) || NOTHING_LEFT_ZH.test(sentence)) return false;
+    return UNFINISHED_EN.test(sentence) || UNFINISHED_ZH.test(sentence);
+  });
 }
 
 const QUARTER_RE = /^\d{4}Q[1-4]$/;
@@ -392,35 +445,52 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     );
   }
 
-  /** Entity JSON for the get tools: the stored fields plus the references an
-   *  agent should quote, so it never has to fall back on the UUIDs. */
-  async function describeEntity(e: EntityDTO): Promise<Record<string, unknown>> {
+  /**
+   * Text view of one entity for the get tools: a summary line, the fields that
+   * carry information, then the whole body. Everything is quoted by reference,
+   * so an agent never needs a UUID, and the storage-only fields stay out.
+   */
+  async function describeEntity(e: EntityDTO): Promise<string> {
     const keys = await projectKeysFor([e]);
-    const parentRef = e.parentId ? ((await refLabelsFor([e.parentId])).get(e.parentId) ?? null) : null;
     const projectKey = e.projectId ? (keys.get(e.projectId) ?? null) : null;
-    const described: Record<string, unknown> = {
-      ref: entityRefLabel(e, projectKey),
-      projectKey,
-      parentRef,
-      ...withoutSessionSnapshot(serializeEntity(e))
-    };
-    const marker = (e.metadata as Record<string, unknown> | null)?.recurrence;
-    const details = e.kind === "task" && marker ? await recurrenceOf(e.id) : null;
-    if (details) {
-      const { rule } = details;
-      described.recurrence = {
-        rrule: rule.rrule,
-        anchor: rule.anchor,
-        timezone: rule.timezone,
-        allDay: rule.allDay,
-        active: rule.enabled,
-        nextOccurrenceAt: rule.nextOccurrenceAt,
-        currentOccurrence: rule.currentOccurrenceId
-          ? ((await refLabelsFor([rule.currentOccurrenceId])).get(rule.currentOccurrenceId) ?? null)
-          : null
-      };
+    const lines = [summarizeEntity(e, projectKey, true)];
+    if (e.parentId) {
+      lines.push(`parent: ${(await refLabelsFor([e.parentId])).get(e.parentId) ?? e.parentId.slice(0, 8)}`);
     }
-    return described;
+    if (projectKey && e.sequenceId == null) lines.push(`project: ${projectKey}`);
+    const done = e.kind === "task" && e.status === "done" && e.completedAt;
+    if (e.dueAt && (e.kind !== "task" || done)) lines.push(`due: ${shortStamp(e.dueAt)}`);
+    if (e.completedAt && !done) lines.push(`completed: ${shortStamp(e.completedAt)}`);
+    if (e.pinned) lines.push("pinned");
+    if (e.deletedAt) lines.push(`in trash since ${e.deletedAt.slice(0, 10)}`);
+
+    const metadata: Record<string, unknown> = { ...e.metadata };
+    // The opening brief already shows the auto-captured session snapshot as
+    // one line. In full it is up to 6000 characters of a session's last
+    // reply, which often has nothing to do with the task.
+    delete metadata.sessionSnapshot;
+    const details = e.kind === "task" && metadata.recurrence ? await recurrenceOf(e.id) : null;
+    if (details) {
+      delete metadata.recurrence;
+      const { rule } = details;
+      const current = rule.currentOccurrenceId
+        ? ((await refLabelsFor([rule.currentOccurrenceId])).get(rule.currentOccurrenceId) ?? null)
+        : null;
+      const schedule = [rule.anchor, rule.timezone, ...(rule.allDay ? ["all day"] : [])].join(", ");
+      lines.push(
+        `repeats: ${rule.rrule} (${schedule}), ${rule.enabled ? "active" : "stopped"}` +
+          `, next: ${rule.nextOccurrenceAt ? shortStamp(rule.nextOccurrenceAt) : "-"}` +
+          (current ? `, current: ${current}` : "")
+      );
+    }
+    if (Object.keys(metadata).length) lines.push(`metadata: ${JSON.stringify(metadata)}`);
+
+    const created = e.createdAt.slice(0, 10);
+    const updated = e.updatedAt.slice(0, 10);
+    lines.push(
+      `by ${e.actor?.label ?? e.actorKind} · created ${created}` + (updated === created ? "" : ` · updated ${updated}`)
+    );
+    return e.body.trim() ? `${lines.join("\n")}\n\n${e.body}` : lines.join("\n");
   }
 
   async function recurrenceOf(taskId: string): Promise<RecurrenceDetailsDTO | null> {
@@ -597,6 +667,44 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       const summaries = await summarizeAll(rows);
       const lines = rows.map((r, i) => `${r.createdAt.slice(0, 16).replace("T", " ")} · ${summaries[i]}`);
       if (rows.length === limit) lines.push(`\nThere may be more: call again with offset=${offset + limit}.`);
+      return { content: [{ type: "text", text: lines.join("\n") }] };
+    }
+  );
+
+  // ----- stats -----
+
+  server.registerTool(
+    "stats",
+    {
+      title: "Count Entities",
+      description:
+        "Count entities: the total, or one count per groupBy value. Filters as in `recent`; since/until (ISO dates) bound creation time.",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      },
+      inputSchema: {
+        groupBy: z.enum(["project", "kind", "status", "tag", "month"]).optional(),
+        projectId: z.string().nullable().optional().describe("Key or UUID; null: no project; omitted: all."),
+        kinds: z.array(z.string()).optional(),
+        tags: z.array(z.string()).optional(),
+        hasParent: z.boolean().optional(),
+        status: z.enum(TASK_STATUSES).optional(),
+        since: z.string().optional(),
+        until: z.string().optional()
+      }
+    },
+    async ({ projectId, ...filters }) => {
+      const res = await c.stats({
+        ...filters,
+        ...(projectId === undefined ? {} : { projectId: projectId === null ? null : await resolveProjectRef(projectId) })
+      });
+      if (!res.groupBy) return { content: [{ type: "text", text: `total: ${res.total}` }] };
+      const lines = res.groups.map((g) => `${g.key ?? "(none)"}: ${g.count}`);
+      if (res.groupsTotal > res.groups.length) lines.push(`… ${res.groupsTotal - res.groups.length} more groups`);
+      lines.push(`total: ${res.total}`);
       return { content: [{ type: "text", text: lines.join("\n") }] };
     }
   );
@@ -789,7 +897,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       try {
         const resolvedId = await resolveEntityRef(c, id);
         const entity = await c.getEntity(resolvedId);
-        const text = JSON.stringify(await describeEntity(entity), null, 2) + (await childrenSection(entity.id));
+        const text = (await describeEntity(entity)) + (await childrenSection(entity.id));
         return { content: [{ type: "text", text }] };
       } catch {
         return { isError: true, content: [{ type: "text", text: `entity ${id} not found` }] };
@@ -866,7 +974,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       }
       try {
         const entity = await c.getEntityByKey(parsed.projectKey, parsed.sequenceId);
-        const text = JSON.stringify(await describeEntity(entity), null, 2) + (await childrenSection(entity.id));
+        const text = (await describeEntity(entity)) + (await childrenSection(entity.id));
         return { content: [{ type: "text", text }] };
       } catch {
         return {
@@ -1200,7 +1308,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         const resolvedId = await resolveEntityRef(c, ref);
         const entry = await c.addWorklogEntry(resolvedId, { body, actorKind, idempotencyKey });
         let text = `added worklog entry ${entry.id.slice(0, 8)} on ${ref}`;
-        if (mentionsRemainingWork(body)) text += `\n\n${taskNudgeAfterWorklog(ref)}`;
+        if (mentionsRemainingWork(body, ref)) text += `\n\n${taskNudgeAfterWorklog(ref)}`;
         return { content: [{ type: "text", text }] };
       } catch (err: unknown) {
         return formatToolError(err);

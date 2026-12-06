@@ -4,6 +4,7 @@ import { UserPlusIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, type InviteInfo } from "../api/client";
+import { usePageTitle } from "../lib/pageTitle";
 
 const PASSWORD_MIN_LENGTH = 8;
 
@@ -20,6 +21,7 @@ function failureText(err: unknown): string {
 }
 
 export function InvitePage() {
+  usePageTitle("Invitation");
   const { token = "" } = useParams<{ token: string }>();
   const navigate = useNavigate();
   const [invite, setInvite] = useState<InviteInfo | null | "invalid">(null);

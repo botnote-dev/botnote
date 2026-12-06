@@ -13,19 +13,27 @@ import { ParentChip, SubtaskProgress } from "./hierarchy";
 import { PriorityIcon, PRIORITY_LABEL, RecurrenceIcon } from "./icons";
 import { StatusPickerButton } from "./StatusPickerButton";
 import { isRecurring, isTaskOverdue } from "./utils";
+import { exactTime } from "../../lib/time";
 
 const PRIORITY_OPTIONS: Priority[] = ["urgent", "high", "medium", "low", "none"];
 
+/**
+ * One task as a list row. From `sm` up it is a single line. Below that the
+ * title takes the first line at full width and key, date, priority and the
+ * rest move to a second line. `compact` (the Backlog rail) is always one line.
+ */
 export function TaskRow({
   task,
   project,
   showProject = true,
-  compact = false
+  compact = false,
+  draggable = false
 }: {
   task: Entity;
   project?: Project;
   showProject?: boolean;
   compact?: boolean;
+  draggable?: boolean;
 }) {
   const drawer = useDrawer();
   const update = useUpdateEntity();
@@ -36,108 +44,144 @@ export function TaskRow({
   const recurring = isRecurring(task);
   const visibleDate = task.status === "done" ? (task.completedAt ?? task.updatedAt) : task.dueAt;
   const visibleDateLabel = task.status === "done" ? "Completed" : "Due";
+  const blocked = task.blockedBy && task.blockedBy.length > 0 && task.status !== "done";
+
+  const titleTone =
+    task.status === "done"
+      ? "text-kumo-subtle line-through"
+      : task.status === "rejected"
+        ? "text-kumo-subtle"
+        : isUntitled(task)
+          ? "text-kumo-subtle italic"
+          : "text-kumo-default";
 
   return (
     <div
-      className={`group flex cursor-pointer items-center gap-2 border-b border-kumo-hairline px-3 transition-colors hover:bg-kumo-tint ${
-        compact ? "h-7 text-xs" : "h-9 text-sm"
-      }`}
+      draggable={draggable || undefined}
+      onDragStart={
+        draggable
+          ? (e) => {
+              e.dataTransfer.setData("text/task-id", task.id);
+              e.dataTransfer.effectAllowed = "move";
+            }
+          : undefined
+      }
+      className={`group flex cursor-pointer gap-2 border-b border-kumo-hairline px-3 transition-colors hover:bg-kumo-tint ${
+        compact
+          ? "h-7 items-center text-xs"
+          : "items-start py-2 text-sm sm:h-9 sm:items-center sm:py-0"
+      } ${draggable ? "active:cursor-grabbing" : ""}`}
       onClick={() => drawer.open(task.id)}
     >
-      <StatusPickerButton task={task} />
+      <StatusPickerButton task={task} className={compact ? "" : "mt-[3px] sm:mt-0"} />
 
-      {idLabel && !compact && (
-        <span className="font-mono text-xxs text-kumo-subtle tabular-nums shrink-0">{idLabel}</span>
-      )}
-
-      <span className="flex flex-1 min-w-0 items-center gap-2">
-        <span
-          className={`min-w-0 truncate ${
-            task.status === "done"
-              ? "text-kumo-subtle line-through"
-              : task.status === "rejected"
-                ? "text-kumo-subtle"
-                : isUntitled(task)
-                  ? "text-kumo-subtle italic"
-                  : "text-kumo-default"
-          }`}
-        >
-          {displayTitle(task)}
+      <div className={compact ? "contents" : "min-w-0 flex-1 sm:contents"}>
+        <span className={`flex min-w-0 items-center gap-2 sm:order-2 ${compact ? "flex-1" : "sm:flex-1"}`}>
+          <span className={`min-w-0 truncate ${titleTone}`}>{displayTitle(task)}</span>
+          {!compact && task.subtasks && (
+            <span className="hidden sm:contents">
+              <SubtaskProgress counts={task.subtasks} />
+            </span>
+          )}
         </span>
-        {!compact && task.subtasks && <SubtaskProgress counts={task.subtasks} />}
-      </span>
 
-      {/* Compact rows (inbox rail) give every pixel to the title. */}
-      {!compact && task.parent && <ParentChip parent={task.parent} className="hidden sm:inline-flex" />}
-
-      {!compact &&
-        task.tags.slice(0, 2).map((t) => (
-          <TagChip key={t} tag={t} className="hidden md:inline-flex" />
-        ))}
-
-      {showProject && project && compact && (
-        <span className="font-mono text-xxs text-kumo-subtle shrink-0">{project.key}</span>
-      )}
-
-      {task.blockedBy && task.blockedBy.length > 0 && task.status !== "done" && (
-        <Badge variant="warning" className="px-1.5 py-0 text-[10px] uppercase tracking-wide">
-          <span title={`Blocked by ${task.blockedBy.map((b) => `${b.ref} ${b.title}`).join(", ")}`}>
-            blocked
-          </span>
-        </Badge>
-      )}
-
-      {recurring && (
-        <span className="shrink-0 text-kumo-subtle" title="Recurring task">
-          <RecurrenceIcon size={12} />
-        </span>
-      )}
-
-      {!compact && <AssigneeButton task={task} size={16} />}
-
-      {visibleDate && (
-        <span
-          className={`text-xxs tabular-nums shrink-0 ${overdue ? "text-kumo-danger font-medium" : "text-kumo-subtle"}`}
-          title={`${visibleDateLabel} ${new Date(visibleDate).toLocaleString()}`}
-        >
-          {format(new Date(visibleDate), "MMM d")}
-        </span>
-      )}
-
-      <DropdownMenu>
-        <DropdownMenu.Trigger
-          render={
-            <button
-              className="shrink-0 p-0.5 -m-0.5 rounded hover:bg-kumo-fill"
-              onClick={(e) => e.stopPropagation()}
-              title={PRIORITY_LABEL[task.priority]}
-            >
-              <PriorityIcon priority={task.priority} />
-            </button>
+        <div
+          className={
+            compact
+              ? "contents"
+              : "mt-0.5 flex h-5 min-w-0 items-center gap-2 overflow-hidden sm:contents"
           }
-        />
-        <DropdownMenu.Content align="end" onClick={(e) => e.stopPropagation()}>
-          <DropdownMenu.RadioGroup
-            value={task.priority}
-            onValueChange={(p) => {
-              if (p === task.priority) return;
-              update.mutate({ id: task.id, fields: { priority: p as Priority } });
-            }}
-          >
-            {PRIORITY_OPTIONS.map((p) => (
-              <DropdownMenu.RadioItem key={p} value={p} closeOnClick className="gap-2">
-                <PriorityIcon priority={p} size={12} />
-                <span>{PRIORITY_LABEL[p]}</span>
-                <DropdownMenu.RadioItemIndicator />
-              </DropdownMenu.RadioItem>
+        >
+          {idLabel && !compact && (
+            <span className="font-mono text-xxs text-kumo-subtle tabular-nums shrink-0 sm:order-1">
+              {idLabel}
+            </span>
+          )}
+
+          {visibleDate && (
+            <span
+              className={`text-xxs tabular-nums shrink-0 sm:order-6 ${overdue ? "text-kumo-danger font-medium" : "text-kumo-subtle"}`}
+              title={`${visibleDateLabel} ${exactTime(visibleDate)}`}
+            >
+              {format(new Date(visibleDate), "MMM d")}
+            </span>
+          )}
+
+          <DropdownMenu>
+            <DropdownMenu.Trigger
+              render={
+                <button
+                  className="shrink-0 p-0.5 -m-0.5 rounded hover:bg-kumo-fill sm:order-7"
+                  onClick={(e) => e.stopPropagation()}
+                  title={`Priority: ${PRIORITY_LABEL[task.priority]}`}
+                  aria-label={`Priority: ${PRIORITY_LABEL[task.priority]}`}
+                >
+                  <PriorityIcon priority={task.priority} />
+                </button>
+              }
+            />
+            <DropdownMenu.Content align="end" onClick={(e) => e.stopPropagation()}>
+              <DropdownMenu.RadioGroup
+                value={task.priority}
+                onValueChange={(p) => {
+                  if (p === task.priority) return;
+                  update.mutate({ id: task.id, fields: { priority: p as Priority } });
+                }}
+              >
+                {PRIORITY_OPTIONS.map((p) => (
+                  <DropdownMenu.RadioItem key={p} value={p} closeOnClick className="gap-2">
+                    <PriorityIcon priority={p} size={12} />
+                    <span>{PRIORITY_LABEL[p]}</span>
+                    <DropdownMenu.RadioItemIndicator />
+                  </DropdownMenu.RadioItem>
+                ))}
+              </DropdownMenu.RadioGroup>
+            </DropdownMenu.Content>
+          </DropdownMenu>
+
+          {!compact && task.subtasks && (
+            <span className="contents sm:hidden">
+              <SubtaskProgress counts={task.subtasks} />
+            </span>
+          )}
+
+          {blocked && (
+            <Badge variant="warning" className="shrink-0 px-1.5 py-0 text-[10px] uppercase tracking-wide sm:order-4">
+              <span title={`Blocked by ${task.blockedBy!.map((b) => `${b.ref} ${b.title}`).join(", ")}`}>
+                blocked
+              </span>
+            </Badge>
+          )}
+
+          {recurring && (
+            <span className="shrink-0 text-kumo-subtle sm:order-4" title="Repeats" role="img" aria-label="Repeats">
+              <RecurrenceIcon size={12} />
+            </span>
+          )}
+
+          {/* Compact rows (backlog rail) give every pixel to the title. */}
+          {!compact && task.parent && <ParentChip parent={task.parent} className="sm:order-3" />}
+
+          {!compact &&
+            task.tags.slice(0, 2).map((t) => (
+              <TagChip key={t} tag={t} className="sm:order-3 sm:hidden md:inline-flex" />
             ))}
-          </DropdownMenu.RadioGroup>
-        </DropdownMenu.Content>
-      </DropdownMenu>
+
+          {showProject && project && compact && (
+            <span className="font-mono text-xxs text-kumo-subtle shrink-0 sm:order-3">{project.key}</span>
+          )}
+
+          {!compact && <AssigneeButton task={task} size={16} className="ml-auto sm:order-5 sm:ml-0" />}
+        </div>
+      </div>
 
       <button
         type="button"
-        className="shrink-0 p-1 -m-1 rounded text-kumo-subtle opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-kumo-danger-tint hover:text-kumo-danger"
+        className={`shrink-0 p-1 -m-1 rounded text-kumo-subtle opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-kumo-danger-tint hover:text-kumo-danger sm:order-8 ${
+          // Touch screens have no hover, so the button would be an invisible
+          // target eating title width; deleting stays available in the drawer.
+          compact ? "" : "hidden sm:block"
+        }`}
         onClick={(e) => {
           e.stopPropagation();
           deleteWithUndo(task);

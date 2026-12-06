@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { useMe, useMembers } from "../api/hooks";
 
 /**
- * Whose tasks the task views show: one choice shared by Today, Tasks, Inbox
+ * Whose tasks the task views show: one choice shared by Today, Tasks, Backlog
  * and every project board, remembered per browser. "mine" is the default, so
  * a shared instance opens on your own work.
  */

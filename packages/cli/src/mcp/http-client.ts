@@ -147,6 +147,9 @@ export class BotnoteHttpClient {
   recent(body: RecentBody) {
     return this.request<EntityDTO[]>("POST", "/v1/recent", body);
   }
+  stats(body: StatsBody) {
+    return this.request<StatsDTO>("POST", "/v1/stats", body);
+  }
   search(body: SearchBody) {
     return this.request<{ hits: SearchHitDTO[]; embeddingUsed: boolean }>(
       "POST",
@@ -541,6 +544,25 @@ export interface RecentBody {
   hasParent?: boolean;
   limit?: number;
   offset?: number;
+}
+
+export interface StatsBody {
+  projectId?: string | null;
+  kinds?: string[];
+  tags?: string[];
+  hasParent?: boolean;
+  since?: string;
+  until?: string;
+  status?: string;
+  groupBy?: string;
+  limit?: number;
+}
+
+export interface StatsDTO {
+  total: number;
+  groupBy: string | null;
+  groups: Array<{ key: string | null; count: number; projectId?: string | null }>;
+  groupsTotal: number;
 }
 
 export interface SearchBody {

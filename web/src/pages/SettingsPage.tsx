@@ -35,12 +35,12 @@ import {
   TerminalWindowIcon,
   TrashIcon,
   UserIcon,
+  UserPlusIcon,
   UsersIcon,
   WarningCircleIcon,
   WarningIcon,
   type Icon
 } from "@phosphor-icons/react";
-import { formatDistanceToNow } from "date-fns";
 import {
   useEffect,
   useId,
@@ -51,10 +51,14 @@ import {
   type FormEvent,
   type ReactNode
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MemberAvatar } from "../components/tasks/Assignee";
+import { Timestamp } from "../components/Timestamp";
 import { squareAvatar } from "../lib/avatarImage";
-import { useNavigate } from "react-router-dom";
+import { Link as RouterLink, Navigate, useNavigate, useParams } from "react-router-dom";
+import { browserTimezone } from "../components/onboarding/useFirstRun";
+import { DEFAULT_LOCAL_URL, localDaemonUrl } from "../lib/instanceUrl";
+import { usePageTitle } from "../lib/pageTitle";
 import { api, type AccountUser, type Invite, type Member } from "../api/client";
 import {
   useBackfillEmbeddings,
@@ -70,13 +74,14 @@ import {
 } from "../api/hooks";
 import type { CreatedToken, EmbeddingProvider, EmbeddingStatusReason } from "../api/types";
 
-const BOTNOTE_HOST =
-  typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:4280";
+const BOTNOTE_HOST = typeof window !== "undefined" ? window.location.origin : DEFAULT_LOCAL_URL;
+const LOCAL_URL = typeof window !== "undefined" ? localDaemonUrl(window.location) : DEFAULT_LOCAL_URL;
+const LOCAL_IS_DEFAULT = LOCAL_URL === DEFAULT_LOCAL_URL;
 const MAX_EMBEDDING_BACKFILL = 100000;
 
 const CARD = "rounded-lg border border-kumo-line bg-kumo-base";
 
-type TabId = "account" | "members" | "tokens" | "cli" | "plugin" | "embedding" | "mcp" | "about";
+type TabId = "account" | "members" | "tokens" | "cli" | "plugin" | "embeddings" | "mcp" | "about";
 
 interface TabDef {
   id: TabId;
@@ -84,19 +89,26 @@ interface TabDef {
   icon: Icon;
 }
 
+const DEFAULT_TAB: TabId = "account";
+
 const TABS: TabDef[] = [
   { id: "account", label: "Account", icon: UserIcon },
   { id: "members", label: "Members", icon: UsersIcon },
   { id: "tokens", label: "API tokens", icon: KeyIcon },
   { id: "cli", label: "CLI", icon: TerminalWindowIcon },
   { id: "plugin", label: "Plugin", icon: PuzzlePieceIcon },
-  { id: "embedding", label: "Embeddings", icon: BrainIcon },
+  { id: "embeddings", label: "Embeddings", icon: BrainIcon },
   { id: "mcp", label: "MCP", icon: PlugIcon },
   { id: "about", label: "About", icon: InfoIcon }
 ];
 
 export function SettingsPage() {
-  const [tab, setTab] = useState<TabId>("account");
+  const { section } = useParams<{ section: string }>();
+  const navigate = useNavigate();
+  const current = TABS.find((t) => t.id === section);
+  usePageTitle(current ? `Settings · ${current.label}` : "Settings");
+  if (!current) return <Navigate to={`/settings/${DEFAULT_TAB}`} replace />;
+  const tab = current.id;
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-kumo-canvas md:flex-row">
@@ -113,9 +125,8 @@ export function SettingsPage() {
             const active = tab === t.id;
             return (
               <li key={t.id}>
-                <button
-                  type="button"
-                  onClick={() => setTab(t.id)}
+                <RouterLink
+                  to={`/settings/${t.id}`}
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none",
@@ -126,7 +137,7 @@ export function SettingsPage() {
                 >
                   <t.icon size={15} className={active ? "text-kumo-brand" : "text-kumo-placeholder"} />
                   {t.label}
-                </button>
+                </RouterLink>
               </li>
             );
           })}
@@ -139,7 +150,7 @@ export function SettingsPage() {
           size="sm"
           tabs={TABS.map((t) => ({ value: t.id, label: t.label }))}
           value={tab}
-          onValueChange={(v) => setTab(v as TabId)}
+          onValueChange={(v) => navigate(`/settings/${v}`)}
         />
       </div>
 
@@ -150,7 +161,7 @@ export function SettingsPage() {
           {tab === "tokens" && <TokensSection />}
           {tab === "cli" && <CliSection />}
           {tab === "plugin" && <PluginSection />}
-          {tab === "embedding" && <EmbeddingSection />}
+          {tab === "embeddings" && <EmbeddingSection />}
           {tab === "mcp" && <McpSection />}
           {tab === "about" && <AboutSection />}
         </div>
@@ -264,6 +275,11 @@ function useCopied(): [boolean, (text: string) => void] {
 function AccountSection() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const { data: auth } = useQuery({ queryKey: ["auth-status"], queryFn: api.authStatus });
+  const { data: who } = useQuery({ queryKey: ["whoami"], queryFn: api.whoami });
+  const noAccounts = auth?.setupRequired === true;
+  // Logging out ends a browser session; a request that got in without one has nothing to end.
+  const hasSession = who ? who.via === "cookie" : !noAccounts;
 
   async function onLogout() {
     if (busy) return;
@@ -281,30 +297,78 @@ function AccountSection() {
     <>
       <SectionHeader
         title="Account"
-        blurb="You sign in to the web UI with your email and password. Agents (CLI / MCP) authenticate with bearer tokens, generated under API tokens."
+        blurb={
+          !auth
+            ? undefined
+            : noAccounts
+              ? `This instance has no accounts yet. ${NO_ACCOUNT_ACCESS[who?.via ?? "auth_disabled"]}`
+              : "You sign in to the web UI with your email and password. Agents (CLI / MCP) authenticate with bearer tokens, generated under API tokens."
+        }
       />
+      {noAccounts && (
+        <div className={cn(CARD, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
+          <div className="min-w-0 flex-1 basis-64">
+            <div className="text-sm font-semibold text-kumo-default">Create the owner account</div>
+            <p className="mt-0.5 text-xs leading-relaxed text-kumo-subtle">
+              The owner signs in with an email and password and can invite other people. From then
+              on other devices have to sign in or present an API token.
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<UserPlusIcon size={13} />}
+            onClick={() => navigate("/login")}
+            className="shrink-0"
+          >
+            Create the owner account
+          </Button>
+        </div>
+      )}
       <PasswordCard />
       <WorkspaceTimezoneCard />
       <ContentLanguageCard />
-      <div className={cn(CARD, "flex items-center justify-between gap-3 px-4 py-3")}>
-        <div className="text-xs text-kumo-subtle">
-          Sign out of this browser. Other devices and any active bearer tokens
-          are unaffected.
+      <div className={cn(CARD, "flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3")}>
+        <div className="min-w-0 flex-1 basis-56 text-xs text-kumo-subtle">
+          Connecting a coding agent takes one sentence. The guide shows it and tells you when the
+          agent has arrived.
         </div>
-        <Button
-          variant="secondary-destructive"
-          size="sm"
-          icon={<SignOutIcon size={13} />}
-          disabled={busy}
-          onClick={onLogout}
-          className="shrink-0"
+        <RouterLink
+          to="/setup"
+          className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-kumo-link hover:underline"
         >
-          Log out
-        </Button>
+          Connect an agent
+          <CaretRightIcon size={11} weight="bold" />
+        </RouterLink>
       </div>
+      {hasSession && (
+        <div className={cn(CARD, "flex items-center justify-between gap-3 px-4 py-3")}>
+          <div className="text-xs text-kumo-subtle">
+            Sign out of this browser. Other devices and any active bearer tokens
+            are unaffected.
+          </div>
+          <Button
+            variant="secondary-destructive"
+            size="sm"
+            icon={<SignOutIcon size={13} />}
+            disabled={busy}
+            onClick={onLogout}
+            className="shrink-0"
+          >
+            Log out
+          </Button>
+        </div>
+      )}
     </>
   );
 }
+
+const NO_ACCOUNT_ACCESS: Record<"cookie" | "bearer" | "trusted_origin" | "auth_disabled", string> = {
+  cookie: "You got in with the instance password.",
+  bearer: "You got in with an API token.",
+  trusted_origin: "Requests from this machine are trusted without signing in.",
+  auth_disabled: "Anyone who can reach this address can read and change everything in it."
+};
 
 function inviteUrl(token: string): string {
   return `${window.location.origin}/invite/${token}`;
@@ -505,7 +569,7 @@ function MembersSection() {
                       {i.email ?? "Anyone with the link"}
                       <span className="text-kumo-subtle">
                         {" "}
-                        · expires {formatDistanceToNow(new Date(i.expiresAt), { addSuffix: true })}
+                        · expires <Timestamp value={i.expiresAt} />
                       </span>
                     </span>
                     <Button
@@ -752,9 +816,14 @@ function WorkspaceTimezoneCard() {
     }
   }, []);
 
+  // Nobody chose the default the instance runs on, so the field offers the
+  // browser's zone instead; it only takes effect when saved.
+  const suggested = data?.timezoneSet === false ? browserTimezone() : null;
+  const suggestion = suggested && suggested !== data?.timezone ? suggested : null;
+
   useEffect(() => {
-    if (data) setTimezone(data.timezone);
-  }, [data]);
+    if (data) setTimezone(suggestion ?? data.timezone);
+  }, [data, suggestion]);
 
   function onPick(value: string) {
     setTimezone(value);
@@ -820,6 +889,12 @@ function WorkspaceTimezoneCard() {
           {update.isPending ? "Saving..." : "Save"}
         </Button>
       </form>
+      {suggestion && (
+        <Notice tone="neutral">
+          Nobody has chosen a timezone yet, so this instance uses {data?.timezone}. Your browser is
+          in {suggestion}; save to use it.
+        </Notice>
+      )}
       {message && <Notice tone="success">{message}</Notice>}
       {update.error && <Notice tone="error">{errorText(update.error)}</Notice>}
     </div>
@@ -867,7 +942,7 @@ function ContentLanguageCard() {
       <div>
         <div className="text-sm font-semibold text-kumo-default">Content language</div>
         <p className="mt-0.5 text-xs leading-relaxed text-kumo-subtle">
-          The language agents write task titles, descriptions, worklog and notes in, for everyone
+          The language agents write task titles, descriptions, worklog and memories in, for everyone
           on this instance. What is already written stays as it is. This does not change the
           language of the interface.
         </p>
@@ -926,9 +1001,17 @@ function CliSection() {
     {
       note: (
         <>
-          One-time login. The default URL is the daemon on the same machine,{" "}
-          <code className="text-kumo-default">http://127.0.0.1:4280</code> (no token needed, loopback is
-          trusted). From another machine enter <code className="text-kumo-default">{BOTNOTE_HOST}</code> and
+          One-time login. On the daemon host{" "}
+          {LOCAL_IS_DEFAULT ? (
+            <>
+              keep the default URL, <code className="text-kumo-default">{DEFAULT_LOCAL_URL}</code>
+            </>
+          ) : (
+            <>
+              enter <code className="text-kumo-default">{LOCAL_URL}</code>
+            </>
+          )}{" "}
+          (no token needed, loopback is trusted). From another machine enter <code className="text-kumo-default">{BOTNOTE_HOST}</code> and
           paste a bearer token from Settings → API tokens.
         </>
       ),
@@ -938,12 +1021,12 @@ function CliSection() {
 
   const dailyCommands = [
     { code: "botnote today", desc: "today + overdue" },
-    { code: "botnote tasks --status open", desc: "list open tasks" },
+    { code: "botnote tasks --project BOT", desc: "list unfinished tasks" },
     {
       code: 'botnote task "Ship the CLI" --project BOT --priority high --due 2026-06-10',
       desc: "create a task"
     },
-    { code: 'botnote note "Random capture" --project BOT --pin', desc: "capture a pinned note" },
+    { code: 'botnote remember "Random capture" --project BOT --pin', desc: "capture a pinned memory" },
     { code: 'botnote search "deployment"', desc: "hybrid search" },
     { code: "botnote projects", desc: "list project keys" }
   ];
@@ -956,7 +1039,7 @@ function CliSection() {
           <code className="text-kumo-default">~/.config/botnote/config.json</code>:
         </>
       ),
-      code: "BOTNOTE_URL=http://127.0.0.1:4280 botnote today"
+      code: `BOTNOTE_URL=${BOTNOTE_HOST} botnote today`
     },
     {
       note: (
@@ -965,7 +1048,7 @@ function CliSection() {
           <code className="text-kumo-default">~/.config/botnote/config.json</code>:
         </>
       ),
-      code: '{ "baseUrl": "http://127.0.0.1:4280" }'
+      code: `{ "baseUrl": "${LOCAL_URL}" }`
     }
   ];
 
@@ -1027,9 +1110,17 @@ function PluginSection() {
             {
               note: (
                 <>
-                  Claude Code prompts for <code className="text-kumo-default">botnote_url</code> — leave it
-                  empty on the daemon host (defaults to{" "}
-                  <code className="text-kumo-default">http://127.0.0.1:4280</code>), enter{" "}
+                  Claude Code prompts for <code className="text-kumo-default">botnote_url</code> —{" "}
+                  {LOCAL_IS_DEFAULT ? (
+                    <>
+                      leave it empty on the daemon host (defaults to <code className="text-kumo-default">{DEFAULT_LOCAL_URL}</code>)
+                    </>
+                  ) : (
+                    <>
+                      enter <code className="text-kumo-default">{LOCAL_URL}</code> on the daemon host
+                    </>
+                  )}
+                  , enter{" "}
                   <code className="text-kumo-default">{BOTNOTE_HOST}</code> elsewhere — and{" "}
                   <code className="text-kumo-default">botnote_token</code>, a bearer from Settings → API
                   tokens (skip on loopback).
@@ -1184,7 +1275,7 @@ function PluginSection() {
             {
               note: (
                 <>
-                  On the daemon host use <code className="text-kumo-default">http://127.0.0.1:4280</code> and
+                  On the daemon host use <code className="text-kumo-default">{LOCAL_URL}</code> and
                   skip the token. Want the bundled MCP prompts and the session-close feedback hook?
                   Use the Claude Code plugin tab instead.
                 </>
@@ -1226,8 +1317,8 @@ function PluginSection() {
                 <>
                   One-time login. Remote clients: save{" "}
                   <code className="text-kumo-default">{BOTNOTE_HOST}</code> plus a bearer token from
-                  Settings → API tokens. On the daemon host, keep the default{" "}
-                  <code className="text-kumo-default">http://127.0.0.1:4280</code> and skip the token.
+                  Settings → API tokens. On the daemon host,{" "}
+                  {LOCAL_IS_DEFAULT ? "keep the default" : "enter"} <code className="text-kumo-default">{LOCAL_URL}</code> and skip the token.
                 </>
               ),
               code: "botnote login"
@@ -1252,7 +1343,7 @@ function PluginSection() {
     { code: "/botnote:show-todo", desc: "open work across projects" },
     { code: '/botnote:add-task "..."', desc: "create a task" },
     { code: "/botnote:start-work DEMO-12", desc: "pick up a task with project context" },
-    { code: '/botnote:remember "..."', desc: "capture a note" },
+    { code: '/botnote:remember "..."', desc: "capture a memory" },
     { code: '/botnote:recall "..."', desc: "hybrid search" },
     { code: "/botnote:done", desc: "mark current focus done" }
   ];
@@ -1286,8 +1377,17 @@ function PluginSection() {
 
       <Notice tone="info">
         Use <code className="text-kumo-default">{BOTNOTE_HOST}</code> with an API token from this
-        settings page on remote devices. On the daemon host, leave the URL empty (defaults to{" "}
-        <code className="text-kumo-default">http://127.0.0.1:4280</code>) and skip the token.
+        settings page on remote devices. On the daemon host,{" "}
+        {LOCAL_IS_DEFAULT ? (
+          <>
+            leave the URL empty (defaults to <code className="text-kumo-default">{DEFAULT_LOCAL_URL}</code>)
+          </>
+        ) : (
+          <>
+            set the URL to <code className="text-kumo-default">{LOCAL_URL}</code>
+          </>
+        )}{" "}
+        and skip the token.
       </Notice>
 
       <section className="space-y-3">
@@ -1481,7 +1581,7 @@ function EmbeddingSection() {
           </Button>
         </div>
         <Meter
-          label={`${embeddedPercent}% of task/note records have embeddings.`}
+          label={`${embeddedPercent}% of task and memory records have embeddings.`}
           value={embeddedPercent}
           showValue={false}
         />
@@ -1688,7 +1788,7 @@ bearer_token_env_var = "BOTNOTE_TOKEN"`;
   }'`
     },
     {
-      note: "Create a note:",
+      note: "Create a memory:",
       code: `curl -X POST '${BOTNOTE_HOST}/v1/notes' \\
   -H 'authorization: Bearer bn_...' \\
   -H 'content-type: application/json' \\
@@ -1734,8 +1834,7 @@ function AboutSection() {
       <SectionHeader title="About" blurb="Build + runtime info for this daemon." />
       <div className={cn(CARD, "space-y-2 px-4 py-3 text-xs text-kumo-subtle")}>
         <div>
-          <span className="text-kumo-default">botnote {versionLabel}</span> — Postgres 16 + pgvector + Fastify 5 +
-          MCP SDK
+          <span className="text-kumo-default">botnote {versionLabel}</span> — Postgres + pgvector + Fastify 5 + MCP SDK
         </div>
         <div>
           REST: <code className="text-kumo-default">{BOTNOTE_HOST}</code> · docs:{" "}
@@ -1993,12 +2092,16 @@ function TokensSection() {
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xxs text-kumo-subtle">
                   <code className="font-mono text-kumo-placeholder">{t.prefix}…</code>
                   <span>
-                    created {formatDistanceToNow(new Date(t.createdAt), { addSuffix: true })}
+                    created <Timestamp value={t.createdAt} />
                   </span>
                   <span>
-                    {t.lastUsedAt
-                      ? `used ${formatDistanceToNow(new Date(t.lastUsedAt), { addSuffix: true })}`
-                      : "never used"}
+                    {t.lastUsedAt ? (
+                      <>
+                        used <Timestamp value={t.lastUsedAt} />
+                      </>
+                    ) : (
+                      "never used"
+                    )}
                   </span>
                 </div>
               </div>

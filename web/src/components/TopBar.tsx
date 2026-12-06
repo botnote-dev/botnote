@@ -12,10 +12,12 @@ import {
   SunIcon,
   type Icon
 } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useColorMode } from "../hooks/useColorMode";
 import { COLOR_MODES, type ColorMode } from "../lib/colorMode";
+import { MOD_KEY } from "../lib/modKey";
 import { useModals } from "../state/modals";
 import { BrandLink } from "./BrandLink";
 
@@ -29,7 +31,9 @@ export function TopBar() {
   const { open } = useModals();
   const navigate = useNavigate();
   const { isMobile, open: sidebarOpen, toggleSidebar } = useSidebar();
-  const mod = typeof navigator !== "undefined" && navigator.platform.includes("Mac") ? "⌘" : "Ctrl";
+  // Logging out ends a browser session; a request that got in without one has nothing to end.
+  const { data: who } = useQuery({ queryKey: ["whoami"], queryFn: api.whoami });
+  const hasSession = who?.via === "cookie";
 
   async function onLogout() {
     try {
@@ -76,7 +80,7 @@ export function TopBar() {
           <span className="sr-only sm:not-sr-only sm:flex-1 sm:text-left sm:text-kumo-subtle">
             Search…
           </span>
-          <kbd className="hidden md:inline-flex">{mod}K</kbd>
+          <kbd className="hidden md:inline-flex">{MOD_KEY}K</kbd>
         </Button>
         <Button
           variant="primary"
@@ -87,15 +91,17 @@ export function TopBar() {
           <span className="sr-only sm:not-sr-only">New</span>
         </Button>
         <ColorModeMenu />
-        <Button
-          variant="ghost"
-          size="sm"
-          shape="square"
-          icon={<SignOutIcon size={16} />}
-          title="Log out"
-          className="text-kumo-subtle hover:text-kumo-danger"
-          onClick={onLogout}
-        />
+        {hasSession && (
+          <Button
+            variant="ghost"
+            size="sm"
+            shape="square"
+            icon={<SignOutIcon size={16} />}
+            title="Log out"
+            className="text-kumo-subtle hover:text-kumo-danger"
+            onClick={onLogout}
+          />
+        )}
       </div>
     </header>
   );

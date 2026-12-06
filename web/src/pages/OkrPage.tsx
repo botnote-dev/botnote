@@ -33,7 +33,8 @@ import {
   type Project,
   type ReviewType
 } from "../api/types";
-import { NativeSelect } from "../components/NativeSelect";
+import { DateField } from "../components/DateField";
+import { SelectField } from "../components/SelectField";
 import { ProjectIcon } from "../components/ProjectIcon";
 import {
   formatMonth,
@@ -43,6 +44,7 @@ import {
   STATUS_LABEL,
   TIER_SUGGESTIONS
 } from "../lib/okr";
+import { usePageTitle } from "../lib/pageTitle";
 
 type Editor =
   | { kind: "objective"; objective?: Objective }
@@ -55,6 +57,7 @@ export function OkrPage() {
   const { data: periods } = useOkrCurrent();
   const [params, setParams] = useSearchParams();
   const quarter = params.get("q") ?? periods?.quarter ?? null;
+  usePageTitle(quarter ? `OKR ${quarter}` : "OKR");
   const { data: okr, isLoading } = useOkr(quarter);
   const { data: reviews } = useOkrReviews(quarter);
   const { data: projects } = useProjects();
@@ -453,13 +456,14 @@ function ObjectiveForm({
       error={save.error}
     >
       {!objective && (
-        <NativeSelect label="Project" className="w-full" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.key} — {p.name}
-            </option>
-          ))}
-        </NativeSelect>
+        <SelectField
+          label="Project"
+          className="w-full"
+          value={projectId}
+          onChange={setProjectId}
+          placeholder="Pick a project"
+          options={projects.map((p) => ({ value: p.id, label: p.name, hint: p.key }))}
+        />
       )}
       <Input
         label="Tier"
@@ -550,14 +554,14 @@ function KeyResultForm({
     >
       <Input label="Key result" className="w-full" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
       <div className="grid grid-cols-2 gap-3">
-        <NativeSelect label="Month" className="w-full" value={month} onChange={(e) => setMonth(e.target.value)}>
-          {months.map((m) => (
-            <option key={m} value={m}>
-              {formatMonth(m)}
-            </option>
-          ))}
-        </NativeSelect>
-        <Input label="Due date" type="date" className="w-full" value={due} onChange={(e) => setDue(e.target.value)} />
+        <SelectField
+          label="Month"
+          className="w-full"
+          value={month}
+          onChange={setMonth}
+          options={months.map((m) => ({ value: m, label: formatMonth(m) }))}
+        />
+        <DateField label="Due date" className="w-full" value={due} onChange={setDue} />
       </div>
       <InputArea
         label="Details"
@@ -661,15 +665,16 @@ function ReviewForm({
       error={save.error}
     >
       <div className="grid grid-cols-2 gap-3">
-        <NativeSelect
+        <SelectField<ReviewType>
           label="Type"
           className="w-full"
           value={reviewType}
-          onChange={(e) => setReviewType(e.target.value as ReviewType)}
-        >
-          <option value="weekly">Weekly review</option>
-          <option value="monthly">Monthly check</option>
-        </NativeSelect>
+          onChange={setReviewType}
+          options={[
+            { value: "weekly", label: "Weekly review" },
+            { value: "monthly", label: "Monthly check" }
+          ]}
+        />
         <Input
           label={reviewType === "weekly" ? "Week (2026-W44)" : "Month (2026-11)"}
           className="w-full"
@@ -716,13 +721,13 @@ function ReviewForm({
 
 function StatusSelect({ value, onChange }: { value: OkrStatus; onChange: (s: OkrStatus) => void }) {
   return (
-    <NativeSelect label="Status" className="w-full" value={value} onChange={(e) => onChange(e.target.value as OkrStatus)}>
-      {OKR_STATUSES.map((s) => (
-        <option key={s} value={s}>
-          {STATUS_LABEL[s]}
-        </option>
-      ))}
-    </NativeSelect>
+    <SelectField
+      label="Status"
+      className="w-full"
+      value={value}
+      onChange={onChange}
+      options={OKR_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
+    />
   );
 }
 

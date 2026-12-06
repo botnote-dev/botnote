@@ -1,6 +1,6 @@
 ---
 name: add-task
-description: Capture a small botnote task without starting it. Use when the user says "add-task", "$add-task", or asks to capture an inbox item.
+description: Capture a small botnote task without starting it. Use when the user says "add-task", "$add-task", or asks to capture a backlog item.
 ---
 
 When the user wants to add a task:

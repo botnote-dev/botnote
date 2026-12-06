@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { workspaceSettings, type WorkspaceSettings } from "../db/schema.js";
 import type { Scope } from "./scope.js";
@@ -77,4 +77,18 @@ export async function updateWorkspaceSettings(
     .returning();
   if (!updated) throw new Error("workspace settings update returned no row");
   return updated;
+}
+
+/**
+ * Whether anyone ever saved the settings row. Compared in SQL because the row
+ * is created and first saved microseconds apart, which a millisecond Date
+ * cannot tell apart.
+ */
+export async function workspaceSettingsTouched(scope: Scope, db: Database["db"]): Promise<boolean> {
+  const [row] = await db
+    .select({ touched: sql<boolean>`${workspaceSettings.updatedAt} <> ${workspaceSettings.createdAt}` })
+    .from(workspaceSettings)
+    .where(rowFilter(scope))
+    .limit(1);
+  return row?.touched ?? false;
 }

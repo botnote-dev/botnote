@@ -1,4 +1,4 @@
-import type { ProjectStatus } from "../api/types";
+import type { ProjectStatus, ProjectVisibility } from "../api/types";
 
 export const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {
   planned: "Planned",
@@ -23,3 +23,18 @@ export const PROJECT_STATUS_GROUPS: ProjectStatus[] = [
   "paused",
   "archived"
 ];
+
+export const PROJECT_STATUS_OPTIONS = PROJECT_STATUS_GROUPS.map((status) => ({
+  value: status,
+  label: PROJECT_STATUS_LABEL[status],
+  hint: PROJECT_STATUS_HELP[status]
+}));
+
+export function projectVisibilityOptions(
+  privateTo: string
+): Array<{ value: ProjectVisibility; label: string; hint: string }> {
+  return [
+    { value: "private", label: "Private", hint: privateTo },
+    { value: "shared", label: "Shared", hint: "everyone on this botnote" }
+  ];
+}

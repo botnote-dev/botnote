@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Database } from "../db/client.js";
+import type { Database, Executor } from "../db/client.js";
 import {
   ACTOR_KINDS,
   PROJECT_VISIBILITIES,
@@ -17,6 +17,7 @@ import {
   workspaces
 } from "../db/schema.js";
 import { VERSION } from "../version.js";
+import { findParentCycles } from "./hierarchy.js";
 import { assertOwner, type Scope } from "./scope.js";
 import { ContentLanguageEnum, EntityKindEnum, Uuid } from "./types.js";
 
@@ -24,7 +25,8 @@ import { ContentLanguageEnum, EntityKindEnum, Uuid } from "./types.js";
  * JSON Lines workspace dump. Line 1 is the header; every later line is one
  * record whose `type` names the table it came from. Records are written in
  * dependency order (projects before entities before edges, ...) so the
- * importer can stream them without buffering the whole file.
+ * importer can stream them without buffering the whole file. Entities are
+ * not ordered among themselves: a child may come before its parent.
  *
  * Bump FORMAT_VERSION only for changes an older importer could not read.
  * Adding optional fields is not such a change.
@@ -359,7 +361,7 @@ export interface ImportReport {
   entitiesWithoutVector: number;
 }
 
-type Db = Database["db"];
+type Db = Executor;
 
 async function existingRows(
   db: Db,
@@ -418,6 +420,29 @@ async function tokenIdsInScope(scope: Scope, db: Db, ids: Array<string | null>):
   return new Set(rows.map((r) => r.id));
 }
 
+/** The ids that sit on a cycle of `parentOf` (child id to parent id). */
+function cycleMembers(parentOf: ReadonlyMap<string, string>): Set<string> {
+  const onCycle = new Set<string>();
+  const settled = new Set<string>();
+  for (const start of parentOf.keys()) {
+    const path: string[] = [];
+    const position = new Map<string, number>();
+    let id: string | undefined = start;
+    while (id !== undefined && !settled.has(id) && !position.has(id)) {
+      position.set(id, path.length);
+      path.push(id);
+      id = parentOf.get(id);
+    }
+    if (id !== undefined && position.has(id)) {
+      for (const member of path.slice(position.get(id))) onCycle.add(member);
+    }
+    for (const seen of path) settled.add(seen);
+  }
+  return onCycle;
+}
+
+const edgeLabel = (e: { fromId: string; toId: string; kind: string }) => `${e.fromId}->${e.toId}:${e.kind}`;
+
 class Importer {
   readonly counts = Object.fromEntries(
     RECORD_TYPES.map((t) => [t, { imported: 0, skipped: 0, conflicts: 0 }])
@@ -426,6 +451,10 @@ class Importer {
   conflictsTotal = 0;
   entitiesWithoutVector = 0;
   private readonly importedProjectStamps = new Map<string, Date>();
+  /** Parent links of the entities this import inserted, written by linkParents(). */
+  private readonly pendingParents = new Map<string, { parentId: string; updatedAt: Date }>();
+  /** parent_of edges wait for linkParents(), so the cycle check sees every parent. */
+  private pendingParentEdges: z.infer<typeof EdgeRecord>[] = [];
 
   constructor(
     private readonly scope: Scope,
@@ -505,10 +534,67 @@ class Importer {
   }
 
   /**
+   * Entities go in without their parent, because the dump does not put a
+   * parent before its children. Link them once every entity is present.
+   */
+  private async linkParents(): Promise<void> {
+    // Rows that were already here keep their parent and new rows have none
+    // yet, so a cycle can only run through the links of this import.
+    const cyclic = cycleMembers(new Map([...this.pendingParents].map(([id, l]) => [id, l.parentId])));
+    for (const id of cyclic) {
+      this.conflict(
+        "entity",
+        id,
+        `parent ${this.pendingParents.get(id)!.parentId} is also a descendant of this entity (parent cycle); imported without a parent`
+      );
+      this.pendingParents.delete(id);
+    }
+    const links = [...this.pendingParents].map(([id, link]) => ({ id, ...link }));
+    this.pendingParents.clear();
+    for (let i = 0; i < links.length; i += BATCH) {
+      const chunk = links.slice(i, i + BATCH);
+      const known = await entityIdsInScope(
+        this.scope,
+        this.db,
+        chunk.map((l) => l.parentId)
+      );
+      const linkable = chunk.filter((l) => {
+        if (known.has(l.parentId)) return true;
+        this.conflict(
+          "entity",
+          l.id,
+          `parent ${l.parentId} is neither in the dump nor in the target workspace; imported without a parent`
+        );
+        return false;
+      });
+      if (linkable.length === 0) continue;
+      const values = sql.join(
+        linkable.map((l) => sql`(${l.id}::uuid, ${l.parentId}::uuid, ${l.updatedAt.toISOString()}::timestamptz)`),
+        sql`, `
+      );
+      await this.db.execute(sql`
+        UPDATE entities e
+        SET parent_id = v.parent_id
+        FROM (VALUES ${values}) AS v(id, parent_id, ts)
+        WHERE e.id = v.id
+      `);
+      // The touch trigger stamped updated_at; a second statement can set it back.
+      await this.db.execute(sql`
+        UPDATE entities e
+        SET updated_at = v.ts
+        FROM (VALUES ${values}) AS v(id, parent_id, ts)
+        WHERE e.id = v.id AND e.updated_at <> v.ts
+      `);
+    }
+  }
+
+  /**
    * The KEY-SEQ trigger bumps projects.next_seq for every imported entity,
    * and that UPDATE stamps updated_at. Put the exported timestamps back.
    */
   async finish(): Promise<void> {
+    await this.linkParents();
+    await this.linkParentEdges();
     const stamps = [...this.importedProjectStamps];
     for (let i = 0; i < stamps.length; i += BATCH) {
       const chunk = stamps.slice(i, i + BATCH);
@@ -554,6 +640,7 @@ class Importer {
       if (!vec) this.entitiesWithoutVector++;
       return {
         ...e,
+        parentId: null,
         workspaceId: this.scope.workspaceId,
         authorUserId: this.scope.userId ?? null,
         actorTokenId: e.actorTokenId && knownTokens.has(e.actorTokenId) ? e.actorTokenId : null,
@@ -567,6 +654,11 @@ class Importer {
       .returning({ id: entities.id });
     const insertedIds = new Set(inserted.map((r) => r.id));
     this.entitiesWithoutVector -= values.filter((v) => !v.bodyVec && !insertedIds.has(v.id)).length;
+    for (const e of fresh) {
+      if (e.parentId && insertedIds.has(e.id) && !this.pendingParents.has(e.id)) {
+        this.pendingParents.set(e.id, { parentId: e.parentId, updatedAt: e.updatedAt });
+      }
+    }
     this.settle(
       "entity",
       fresh.map((e) => e.id),
@@ -583,17 +675,53 @@ class Importer {
     );
     const fresh = rows.filter((e) => {
       if (known.has(e.fromId) && known.has(e.toId)) return true;
-      this.conflict("edge", `${e.fromId}->${e.toId}:${e.kind}`, "an endpoint is not in the target workspace");
+      this.conflict("edge", edgeLabel(e), "an endpoint is not in the target workspace");
       return false;
     });
-    if (fresh.length === 0) return;
+    this.pendingParentEdges.push(...fresh.filter((e) => e.kind === "parent_of"));
+    await this.insertEdges(fresh.filter((e) => e.kind !== "parent_of"));
+  }
+
+  private async insertEdges(rows: z.infer<typeof EdgeRecord>[]): Promise<void> {
+    if (rows.length === 0) return;
     const inserted = await this.db
       .insert(edges)
-      .values(fresh)
+      .values(rows)
       .onConflictDoNothing()
       .returning({ fromId: edges.fromId, toId: edges.toId, kind: edges.kind });
     this.counts.edge.imported += inserted.length;
-    this.counts.edge.skipped += fresh.length - inserted.length;
+    this.counts.edge.skipped += rows.length - inserted.length;
+  }
+
+  private async linkParentEdges(): Promise<void> {
+    const pending = this.pendingParentEdges;
+    this.pendingParentEdges = [];
+    const present = new Set(pending.map((e) => `${e.fromId}>${e.toId}`));
+    const cyclic = "would create a parent cycle";
+    // Dropping both halves of an opposite pair here keeps the outcome
+    // independent of which batch each half lands in.
+    const oneWay = pending.filter((e) => {
+      if (e.fromId !== e.toId && !present.has(`${e.toId}>${e.fromId}`)) return true;
+      this.conflict("edge", edgeLabel(e), cyclic);
+      return false;
+    });
+    const link = (e: z.infer<typeof EdgeRecord>) => ({ parentId: e.fromId, childId: e.toId });
+    for (let i = 0; i < oneWay.length; i += BATCH) {
+      const chunk = oneWay.slice(i, i + BATCH);
+      const suspect = new Set(
+        (await findParentCycles(this.db, this.scope.workspaceId, chunk.map(link))).map(
+          (l) => `${l.parentId}>${l.childId}`
+        )
+      );
+      await this.insertEdges(chunk.filter((e) => !suspect.has(`${e.fromId}>${e.toId}`)));
+      // A suspect may only close a cycle together with another edge of the
+      // chunk. Taking them one at a time keeps as many as possible.
+      for (const e of chunk.filter((c) => suspect.has(`${c.fromId}>${c.toId}`))) {
+        const closes = await findParentCycles(this.db, this.scope.workspaceId, [link(e)]);
+        if (closes.length > 0) this.conflict("edge", edgeLabel(e), cyclic);
+        else await this.insertEdges([e]);
+      }
+    }
   }
 
   async rules(rows: z.infer<typeof RuleRecord>[]): Promise<void> {
@@ -771,11 +899,31 @@ function parseRecord(type: RecordType, raw: unknown, lineNo: number): unknown {
   return parsed.data;
 }
 
+/** SQLSTATE classes a row in the dump can cause: bad data (22) and broken constraints (23). */
+const DUMP_ERROR_CLASSES = new Set(["22", "23"]);
+
+function dumpError(err: unknown, type: RecordType, firstLine: number, lastLine: number): unknown {
+  const e = err as { code?: string; message?: string; detail?: string; cause?: unknown };
+  const pg = (typeof e.code === "string" ? e : e.cause) as
+    | { code?: string; message?: string; detail?: string }
+    | undefined;
+  if (typeof pg?.code !== "string" || !DUMP_ERROR_CLASSES.has(pg.code.slice(0, 2))) return err;
+  const where = firstLine === lastLine ? `line ${firstLine}` : `lines ${firstLine}-${lastLine}`;
+  return clientError(
+    `${where}: the database rejected a ${type} record (${pg.message}${pg.detail ? `; ${pg.detail}` : ""})`,
+    400
+  );
+}
+
 /**
  * Import a dump produced by exportWorkspace into `scope`. Idempotent: rows
- * whose id already exists here are skipped, so a partial import can simply be
- * re-run. Rows owned by another workspace, or whose parent row is missing,
- * are reported as conflicts and left out rather than aborting the import.
+ * whose id already exists here are skipped, so a dump can be imported again.
+ * Rows owned by another workspace, or whose parent row is missing, are
+ * reported as conflicts and left out (an entity whose parent entity is
+ * missing is imported without the link) rather than aborting the import.
+ *
+ * All or nothing: the import runs in one transaction, so a dump that cannot
+ * be read to the end (a truncated or invalid line) leaves nothing behind.
  */
 export async function importWorkspace(
   scope: Scope,
@@ -783,37 +931,48 @@ export async function importWorkspace(
   lines: AsyncIterable<string> | Iterable<string>
 ): Promise<ImportReport> {
   assertOwner(scope);
+  // A readline interface drops whatever it reads before someone iterates it,
+  // so take the iterator now rather than after the transaction has opened.
+  const iterator =
+    Symbol.asyncIterator in lines ? lines[Symbol.asyncIterator]() : lines[Symbol.iterator]();
+  const source = { [Symbol.asyncIterator]: () => iterator as AsyncIterator<string> };
+  return db.transaction((tx) => importLines(scope, tx, source));
+}
+
+async function importLines(scope: Scope, db: Db, lines: AsyncIterable<string>): Promise<ImportReport> {
   const importer = new Importer(scope, db);
   let header: z.infer<typeof HeaderRecord> | null = null;
   let lineNo = 0;
   let bufferType: RecordType | null = null;
+  let bufferFirstLine = 0;
+  let bufferLastLine = 0;
   let buffer: unknown[] = [];
+
+  const write = async (type: RecordType, rows: never[]) => {
+    switch (type) {
+      case "project":
+        return importer.projects(rows);
+      case "entity":
+        return importer.entities(rows);
+      case "edge":
+        return importer.edges(rows);
+      case "recurrence_rule":
+        return importer.rules(rows);
+      case "recurrence_exception":
+        return importer.exceptions(rows);
+      case "entity_revision":
+        return importer.revisions(rows);
+      case "settings":
+        return importer.settings(rows);
+    }
+  };
 
   const flush = async () => {
     if (!bufferType || buffer.length === 0) return;
-    const rows = buffer as never[];
-    switch (bufferType) {
-      case "project":
-        await importer.projects(rows);
-        break;
-      case "entity":
-        await importer.entities(rows);
-        break;
-      case "edge":
-        await importer.edges(rows);
-        break;
-      case "recurrence_rule":
-        await importer.rules(rows);
-        break;
-      case "recurrence_exception":
-        await importer.exceptions(rows);
-        break;
-      case "entity_revision":
-        await importer.revisions(rows);
-        break;
-      case "settings":
-        await importer.settings(rows);
-        break;
+    try {
+      await write(bufferType, buffer as never[]);
+    } catch (err) {
+      throw dumpError(err, bufferType, bufferFirstLine, bufferLastLine);
     }
     buffer = [];
   };
@@ -826,7 +985,7 @@ export async function importWorkspace(
     try {
       raw = JSON.parse(text);
     } catch {
-      throw clientError(`line ${lineNo}: not valid JSON`, 400);
+      throw clientError(`line ${lineNo}: not valid JSON (the dump may be truncated or damaged)`, 400);
     }
     if (!header) {
       const parsed = HeaderRecord.safeParse(raw);
@@ -848,8 +1007,10 @@ export async function importWorkspace(
     if (bufferType !== type || buffer.length >= BATCH) {
       await flush();
       bufferType = type as RecordType;
+      bufferFirstLine = lineNo;
     }
     buffer.push(record);
+    bufferLastLine = lineNo;
   }
   await flush();
   if (!header) throw clientError("empty dump: expected a header line", 400);

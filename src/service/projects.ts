@@ -11,6 +11,12 @@ function forbidden(message: string): Error {
   return err;
 }
 
+function notFound(id: string): Error {
+  const err = new Error(`project ${id} not found`) as Error & { statusCode: number };
+  err.statusCode = 404;
+  return err;
+}
+
 export async function createProject(
   scope: Scope,
   db: Database["db"],
@@ -73,13 +79,13 @@ export async function updateProject(
       .from(projects)
       .where(visible)
       .limit(1);
-    if (!current) throw new Error(`project ${id} not found`);
+    if (!current) throw notFound(id);
     if (current.visibility !== input.visibility && current.ownerUserId !== scope.userId) {
       throw forbidden("Only the project's owner can change who it is shared with.");
     }
   }
   const [row] = await db.update(projects).set(set).where(visible).returning();
-  if (!row) throw new Error(`project ${id} not found`);
+  if (!row) throw notFound(id);
   if (input.visibility === "private" && row.ownerUserId) {
     // Nobody else can open the project any more, so their tasks in it
     // become the owner's.

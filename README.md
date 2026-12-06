@@ -1,6 +1,6 @@
 # botnote
 
-Notion for bots. A single binary that stores projects, tasks, worklogs, and agent memory — and exposes them to AI agents via MCP and REST.
+Notion for bots. One small daemon on top of Postgres that stores projects, tasks, worklogs, and agent memory — and exposes them to AI agents via MCP and REST.
 
 ## Why
 
@@ -9,7 +9,7 @@ Agents work best with one stable, queryable, write-friendly source of truth — 
 Three things only:
 
 1. **Project management** — projects and tasks with status, priority, due dates, and stable identifiers.
-2. **Memory** — Markdown notes holding conclusions to apply again: decisions and their reasons, preferences, gotchas, conventions. Project-level or workspace-wide. Tagged, optionally pinned, found by hybrid retrieval (BM25 + vector + time decay).
+2. **Memory** — Markdown entries (stored with kind `note`) holding conclusions to apply again: decisions and their reasons, preferences, gotchas, conventions. Project-level or workspace-wide. Tagged, optionally pinned, found by hybrid retrieval (BM25 + vector + time decay).
 3. **Worklog** — append-only progress entries on a task: what was done, what's next, what's blocking. The opening brief bundles the project description, pinned memory, open tasks, and the latest worklog of each in-progress task, so the next session resumes where the last one stopped.
 
 ### Worklog or memory?
@@ -38,12 +38,41 @@ Memory is distilled from worklog. Worklog stays searchable, so "how was this don
 
 ## Quick start
 
-The fastest way to run your own instance is Docker Compose:
+You do not fill botnote in by hand: your coding agent does. Getting started is
+running an instance and saying one sentence to the agent.
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-compose.yml
-docker compose up -d        # web UI, REST and MCP on http://127.0.0.1:4280
-```
+1. Start an instance with Docker Compose (the daemon plus its Postgres):
+
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-compose.yml
+   docker compose up -d        # web UI, REST and MCP on http://127.0.0.1:4280
+   ```
+
+2. Open <http://127.0.0.1:4280>. An empty instance shows the first-run guide.
+
+   <!-- screenshot: first-run guide -->
+   ![The first-run guide: one sentence to copy to your agent](docs/images/first-run.png)
+
+3. Copy the sentence from the guide into Claude Code, Codex or Cursor, in the
+   repository you are working on:
+
+   ```text
+   Read http://127.0.0.1:4280/setup.md and set up botnote
+   ```
+
+   The agent reads the instructions the instance serves at `/setup.md` and runs
+   `npx botnote setup --url http://127.0.0.1:4280`, which registers the MCP
+   server and plugin for the agents on your machine. You can run that command
+   yourself instead. The page shows "Connected" once the agent has reached the
+   instance.
+
+4. Tell the agent what to track: "Use botnote to manage work in this
+   repository". It creates the project and the first task, and the page turns
+   into your task calendar as the first task appears.
+
+Nothing secret goes into the chat. An instance that requires sign-in has the
+setup command ask you to approve in the browser or to paste a token into the
+terminal.
 
 [docs/self-hosting.md](docs/self-hosting.md) covers putting it on your own
 domain so several devices can connect, using an external Postgres, upgrades
@@ -129,18 +158,28 @@ No plugin needs the `botnote` npm package: every agent connects to the daemon's
 Read:
 
 ```bash
-botnote projects            # all projects
-botnote today               # today + overdue
-botnote tasks --status open
-botnote search "backup policy"
+botnote projects                       # project keys; --all includes archived ones
+botnote today                          # today + overdue; --project KEY narrows it
+botnote tasks                          # unfinished tasks, newest first, 50 at most
+botnote tasks --project OPS --status in_progress
+botnote tasks --all --limit 200        # done and cancelled ones too
+botnote show OPS-12                    # fields, body, sub-tasks, latest 5 worklog entries
+botnote show OPS-12 --worklog 20
+botnote search "backup policy"         # --project KEY, --limit N
 ```
 
-Write — every command takes a `KEY-SEQ` identifier (`OPS-12`, case-insensitive)
-or a UUID:
+Every list prints the same row: status, `KEY-SEQ`, title, then due date and
+priority, for example `[in progress] OPS-12 Rotate the staging certs (due
+2026-10-01 · high)`. `tasks` says so when more tasks match than it printed.
+`projects`, `today`, `tasks`, `show` and `search` take `--json` and then print
+the API objects, for scripts.
+
+Write. Every command takes a `KEY-SEQ` identifier (`OPS-12`,
+case-insensitive), a UUID, or the first 8 or more characters of one:
 
 ```bash
 botnote task "Rotate the staging certs" --project OPS --due 2026-10-01
-botnote note "Staging certs expire yearly on Oct 1" --project OPS --pin
+botnote remember "Staging certs expire yearly on Oct 1" --project OPS --pin
 
 botnote update OPS-12 --status in_progress --priority high
 botnote update OPS-12 --due 2026-10-08     # or --due none to clear it
@@ -153,9 +192,22 @@ botnote delete OPS-12 OPS-13              # to the trash, emptied after 30 days
 botnote restore OPS-12
 ```
 
-`--status` accepts `open`, `in_progress`, `done`, `rejected` (cancelled;
-shown as "Cancelled" in the web UI); `--priority` accepts `urgent`, `high`, `medium`, `low`, `none`. A date-only `--due` is
-stored at noon UTC so it reads as the same day in every timezone.
+A task or a memory belongs to a project, the same rule the MCP tools follow:
+`task` and `remember` refuse to run without `--project KEY` and list the
+projects that exist. Set `BOTNOTE_PROJECT` for a default, or pass
+`--no-project` to file something outside any project on purpose.
+`botnote note` is the older name of `botnote remember` and still works.
+
+`--status` accepts `open`, `in_progress`, `done` and `cancelled` (the API value
+`rejected` works too); the CLI prints them as `open`, `in progress`, `done`
+and `cancelled`. `--priority` accepts `urgent`, `high`, `medium`, `low`,
+`none`. A date-only `--due` is stored at noon UTC so it reads as the same day
+in every timezone.
+
+An unknown flag or project key is an error that names the valid ones. Errors
+are plain sentences (`OPS-999 not found`); add `--verbose` or set
+`BOTNOTE_DEBUG=1` to also see the raw request and response. Output is coloured
+only on a terminal, and never when `NO_COLOR` is set.
 
 ### Local daemon development
 
@@ -242,7 +294,7 @@ Project status values are `planned`, `active`, `watching`, `paused`, and
 | `PATCH` | `/v1/recurrences/:id` | Update recurrence rule |
 | `POST` | `/v1/tasks/:id/skip-occurrence` | Skip current recurring occurrence |
 | `POST` | `/v1/recurrences/:id/stop` | Stop recurrence series |
-| `POST` | `/v1/notes` | Create note |
+| `POST` | `/v1/notes` | Create a memory (kind `note`) |
 | `GET` | `/v1/entities/:id` | Fetch entity |
 | `GET` | `/v1/projects/by-key/:key/entities/by-seq/:seq` | Fetch entity by identifier (e.g. `DEMO-12`) |
 | `PATCH` | `/v1/entities/:id` | Update entity |
@@ -250,6 +302,7 @@ Project status values are `planned`, `active`, `watching`, `paused`, and
 | `GET` | `/v1/entities/:id/related` | List related entities |
 | `POST` | `/v1/entities/:id/links` | Link entity to another |
 | `POST` | `/v1/recent` | Recent activity |
+| `POST` | `/v1/stats` | Count entities, optionally grouped by project, kind, status, tag or month |
 | `POST` | `/v1/search` | Hybrid search |
 | `POST` | `/v1/tasks/range` | Scheduled, overdue, and backlog tasks |
 | `GET` | `/v1/settings/embedding` | Embedding provider/model/key status + vector coverage |
@@ -428,6 +481,34 @@ Prefer the plugin installs below: they bundle MCP wiring
 and skills in one step. The skills CLI at the end of this section is a
 skills-only fallback for agents without a plugin system.
 
+### One command: `botnote setup`
+
+```bash
+npx botnote setup                                  # daemon on this machine
+npx botnote setup --url https://botnote.example.com
+```
+
+`setup` finds Claude Code, Codex and Cursor on the machine, shows what it will
+do, and after a confirmation (`--yes` skips it, so an agent can run it) wires
+each one through the client's own commands: the plugin for Claude Code (MCP,
+skills, hooks), the skills plugin plus an MCP entry for Codex, and an MCP entry
+in `~/.cursor/mcp.json` for Cursor. A remote daemon needs an API token: `setup`
+uses the one saved by `botnote login`; without one it prints a link and a short
+code, you approve the machine in a browser where you are signed in and give
+the new token a name, and `setup` receives that token. Where that is
+not possible, pipe a token in with `--token-stdin`. Files it has to edit are
+merged and the previous version is kept as `<file>.bak`. Running it again
+changes nothing; a plugin that is already installed is updated or left alone,
+never installed twice.
+
+```bash
+botnote setup --check            # installed / not installed / outdated per agent
+botnote setup --agent codex      # only this agent (repeatable)
+botnote setup --remove           # undo what setup wrote, nothing else
+```
+
+The sections below are the same steps done by hand.
+
 ### Claude Code
 
 ```text
@@ -445,7 +526,7 @@ Slash commands:
 
 ```text
 /botnote:today              # today + overdue
-/botnote:remember "..."     # capture a note via MCP
+/botnote:remember "..."     # capture a memory via MCP
 /botnote:recall "..."       # hybrid search
 /botnote:start-work DEMO-12 # pick up a task with project context
 /botnote:done               # mark current focus done
@@ -473,7 +554,7 @@ session, forces an extra turn, or calls a model:
 
 | Hook | What it does | Tokens |
 |---|---|---|
-| `SessionStart` (new session, `/clear`, compaction) | Puts the opening brief into the session's context, so the agent starts with pinned notes, open tasks and recent activity without calling `opening_brief`. Workspace-wide by default; set `BOTNOTE_PROJECT` to a project key for that project's brief | the brief, capped at about 9,000 characters |
+| `SessionStart` (new session, `/clear`, compaction) | Puts the opening brief into the session's context, so the agent starts with pinned memories, open tasks and recent activity without calling `opening_brief`. Workspace-wide by default; set `BOTNOTE_PROJECT` to a project key for that project's brief | the brief, capped at about 9,000 characters |
 | `PostToolUse` (botnote tools only) | Remembers which task this session works on: the task an agent starts (`in_progress`), resumes (`list_worklog`), or logs to | none |
 | `Stop` | Hands off to a detached background process (so it never delays the session and still runs after `claude -p` exits), which replaces that task's session snapshot — the agent's last message and `git diff --stat` — via `PUT /v1/tasks/:ref/session-snapshot`. The snapshot is not a worklog entry; the opening brief shows it only when it is newer than the task's latest worklog | none |
 | `UserPromptSubmit` | Adds one reminder line when the task has had no worklog entry for 8 prompts and 30 minutes, at most once per 30 minutes | a few, rarely |
@@ -571,6 +652,45 @@ The skills CLI installs `SKILL.md` files only. It does not connect the agent to
 botnote, which the skills depend on: add the `/mcp` endpoint once per machine
 as shown under [MCP](#mcp).
 
+### Updating the plugin
+
+Tools and their descriptions come from the daemon and are always current.
+Skills, hooks and the curator subagent ship with the plugin and stay at the
+version that was installed, and marketplaces outside the official ones do not
+update on their own. An old plugin keeps calling tools the daemon no longer
+has.
+
+To make that visible, the plugin sends its version with every request, in the
+`X-Botnote-Plugin-Version` header of its MCP configuration (Claude Code,
+Cursor) and of the Claude Code session hooks. When that version is at least
+one minor version behind the daemon (same major version), the opening brief
+starts with one line naming both versions: in the `opening_brief` tool, in
+`POST /v1/opening-brief` (also as the `pluginNotice` field) and in what the
+`SessionStart` hook prints. A patch-level difference, a newer plugin and a
+request without the header add nothing.
+
+```bash
+# Claude Code
+claude plugin marketplace update botnote
+claude plugin update botnote@botnote
+
+# Codex: refresh the marketplace, then add the plugin again
+codex plugin marketplace upgrade botnote-plugins
+codex plugin add botnote@botnote-plugins
+```
+
+In Cursor, update the plugin under **Plugins**. Then start a new session.
+
+Two kinds of install cannot report a version, so nothing warns when they
+fall behind; update them whenever you upgrade the daemon:
+
+- The Codex plugin carries skills only and has no MCP configuration of its
+  own. The connection made with `codex mcp add` sends no plugin version.
+- Stand-alone skill copies installed with `npx skills add` are plain
+  `SKILL.md` files. Run `npx skills update` to refresh them
+  (`npx skills list` shows where they are installed). A copy made by hand
+  has to be replaced by hand from `plugins/botnote/skills/`.
+
 ### Known limitation: restart sessions after a plugin update
 
 Plugin clients (Claude Code, Codex, Cursor) cache the plugin under a
@@ -588,22 +708,23 @@ botnote exposes the following tools + resources at `/mcp`.
 
 | tool | annotations | what it does |
 |---|---|---|
-| `opening_brief` | `readOnly` | Project context bundle (description + pinned notes + open tasks + recent); without a project, the project index |
-| `search` | `readOnly` | Hybrid retrieval over tasks and notes |
+| `opening_brief` | `readOnly` | Project context bundle (description + pinned memories + open tasks + recent); without a project, the project index |
+| `search` | `readOnly` | Hybrid retrieval over tasks and memories |
 | `recent` | `readOnly` | Recent activity, filterable by project, kind, tag and parent, with `offset` paging |
+| `stats` | `readOnly` | Count tasks, memories and worklog entries without listing them: a total, or one count per project, kind, status, tag or month, with the same filters as `recent` plus `status`, `since` and `until` |
 | `list_projects` | `readOnly` | List non-archived projects (`includeArchived` includes archived) |
 | `get_project` | `readOnly` | Fetch a project by key, including its description |
 | `create_project` | — | Create a project |
 | `update_project` | `destructive idempotent` | Update project status, name, description, color, or icon |
-| `get_entity` | `readOnly` | Fetch one task or note by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID. A repeating task comes with its schedule |
-| `get_entity_by_key` | `readOnly` | Fetch one task or note by human-readable identifier, e.g. `DEMO-12` |
+| `get_entity` | `readOnly` | Fetch one task or memory by any reference a tool printed: `DEMO-12`, `note/467ccee9`, or a UUID. Returns compact text: a summary line, the fields that are set (parent, due, pinned, schedule of a repeating task, author), the whole body, then the children |
+| `get_entity_by_key` | `readOnly` | Fetch one task or memory by human-readable identifier, e.g. `DEMO-12` |
 | `create_task` | `idempotent` | Create a structured task; `recurrence` makes it repeat |
 | `skip_occurrence` | `destructive` | Skip the current recurring occurrence and advance the series |
-| `remember` | `idempotent` | Create a free-form note |
-| `update_entity` | `destructive` | Mutate task or note fields; `recurrence` sets or changes a task's repeat schedule, `null` stops it |
-| `delete_entities` | `destructive idempotent` | Move up to 50 tasks or notes to the trash |
-| `restore_entities` | `idempotent` | Bring trashed tasks or notes back |
-| `related` | `readOnly` | List child notes/tasks for an entity |
+| `remember` | `idempotent` | Create a memory (a free-form entry of kind `note`) |
+| `update_entity` | `destructive` | Mutate task or memory fields; `recurrence` sets or changes a task's repeat schedule, `null` stops it |
+| `delete_entities` | `destructive idempotent` | Move up to 50 tasks or memories to the trash |
+| `restore_entities` | `idempotent` | Bring trashed tasks or memories back |
+| `related` | `readOnly` | List child memories/tasks for an entity |
 | `link` | `idempotent` | Create typed edge between entities |
 
 ### Resource
@@ -621,12 +742,12 @@ filing work at workspace level.
 
 Conventions every session in a project must follow (deploy steps, test
 commands, gotchas) go in pinned memory: `remember` with `pinned: true`. The
-project brief prints pinned notes in full.
+project brief prints pinned memories in full.
 
 ## Status
 
 Actively developed and self-hosted at <https://botnote.net>. The shipped
-surface covers projects, tasks, and notes with hybrid search (BM25 + optional
+surface covers projects, tasks, and memory with hybrid search (BM25 + optional
 vector embeddings), recurring tasks, a web UI (list / board / calendar views),
 the REST API and MCP server documented above, and the editor plugin for Claude
 Code, Codex, and Cursor. See `AGENTS.md` for codebase conventions and the `BOT`

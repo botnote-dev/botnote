@@ -270,6 +270,12 @@ describe("what a member can see", () => {
     ["POST", "/v1/recent", { limit: 100 }],
     ["POST", "/v1/recent", { limit: 100, kinds: ["worklog", "note", "task"] }],
     ["POST", "/v1/tasks/range", { includeBacklog: true, includeDone: true }],
+    ["POST", "/v1/stats", {}],
+    ["POST", "/v1/stats", { groupBy: "project" }],
+    ["POST", "/v1/stats", { groupBy: "tag" }],
+    ["POST", "/v1/stats", { groupBy: "kind" }],
+    ["POST", "/v1/stats", { groupBy: "status" }],
+    ["POST", "/v1/stats", { groupBy: "month" }],
     ["GET", "/v1/tags"],
     ["GET", "/v1/trash"],
     ["GET", "/v1/okr"],
@@ -282,11 +288,15 @@ describe("what a member can see", () => {
     ["POST", "/v1/search", { query: BEN_SECRET }],
     ["POST", "/v1/search", { query: SHARED_WORD }],
     ["POST", "/v1/search", { query: "PRIV-1 BEN-1" }],
-    ["GET", "/v1/tokens"]
+    ["GET", "/v1/tokens"],
+    ["GET", "/v1/setup/status"]
   ];
 
   it("never returns another member's private content from any list or search", async () => {
-    for (const [method, url, body] of READS) {
+    const pending = await ok(
+      call("POST", "/v1/auth/device", {}, { clientName: "botnote CLI", hostname: "somewhere" })
+    );
+    for (const [method, url, body] of [...READS, ["GET", `/v1/auth/device/${pending.userCode}`] as const]) {
       const label = `${method} ${url} ${JSON.stringify(body ?? "")}`;
       const asBen = await call(method as "GET", url, ben, body);
       expect(asBen.statusCode, `${label}: ${asBen.body}`).toBe(200);
@@ -295,6 +305,23 @@ describe("what a member can see", () => {
       expect(asAnn.statusCode, `${label}: ${asAnn.body}`).toBe(200);
       expect(asAnn.body, label).not.toContain(BEN_SECRET);
     }
+  });
+
+  it("counts only what the caller can see", async () => {
+    const asBen = await ok(call("POST", "/v1/stats", ben, { groupBy: "project" }));
+    const seen = await ok<unknown[]>(call("POST", "/v1/recent", ben, { limit: 100 }));
+    expect(asBen.total).toBe(seen.length);
+    expect(asBen.groups.map((g: { key: string | null }) => g.key).sort()).toEqual(["BEN", "HOME", null].sort());
+    expect(asBen.groups.find((g: { key: string | null }) => g.key === "HOME").count).toBe(1);
+    expect((await ok(call("POST", "/v1/stats", ben, { projectId: ids.priv }))).total).toBe(0);
+    expect((await ok(call("POST", "/v1/stats", ben, { tags: [`${ANN_SECRET}-tag`] }))).total).toBe(0);
+    expect((await ok(call("POST", "/v1/stats", ben, { projectId: null }))).total).toBe(1);
+
+    const asAnn = await ok(call("POST", "/v1/stats", ann, { groupBy: "project" }));
+    expect(asAnn.groups.map((g: { key: string | null }) => g.key).sort()).toEqual(["HOME", "PRIV", null].sort());
+    expect((await ok(call("POST", "/v1/stats", ann, { projectId: ids.priv }))).total).toBeGreaterThan(0);
+    expect((await ok(call("POST", "/v1/stats", ann, { tags: [`${ANN_SECRET}-tag`] }))).total).toBe(1);
+    expect((await call("POST", "/v1/stats", {}, {})).statusCode).toBe(401);
   });
 
   it("still returns that content to its owner", async () => {
@@ -370,6 +397,30 @@ describe("what a member can see", () => {
     const task = await ok(call("GET", `/v1/entities/${ids.privTask}`, ann));
     expect(task.title).toBe(`Buy ${ANN_SECRET} gift`);
     expect(task.deletedAt).toBeNull();
+  });
+
+  it("answers 404, not 500, when updating an entity the caller cannot see", async () => {
+    const missing = "00000000-0000-4000-8000-00000000dead";
+    const attempts: Array<[string, unknown]> = [
+      [ids.privTask!, { projectId: ids.shared }],
+      [ids.privTask!.slice(0, 8), { projectId: ids.shared }],
+      [ids.privTask!, { projectId: null }],
+      [ids.annLoose!, { projectId: ids.benProject }],
+      [ids.privTask!, { title: "intruder" }],
+      [missing, { projectId: ids.shared }],
+      [missing.slice(0, 8), { status: "done" }]
+    ];
+    for (const [id, body] of attempts) {
+      const res = await call("PATCH", `/v1/entities/${id}`, ben, body);
+      expect(res.statusCode, `${id} ${JSON.stringify(body)}: ${res.body}`).toBe(404);
+      expect(res.body).not.toContain(ANN_SECRET);
+    }
+    for (const body of [{ name: "intruder" }, { visibility: "shared" }]) {
+      const res = await call("PATCH", `/v1/projects/${ids.priv}`, ben, body);
+      expect(res.statusCode, `${JSON.stringify(body)}: ${res.body}`).toBe(404);
+    }
+    const task = await ok(call("GET", `/v1/entities/${ids.privTask}`, ann));
+    expect(task.projectId).toBe(ids.priv);
   });
 
   it("shares a project with everyone, and only its owner decides", async () => {

@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { edges, entities as entitiesTable, type Entity } from "../db/schema.js";
-import { entityVisible, type Scope } from "./scope.js";
+import { entityInScope, entityVisible, type Scope } from "./scope.js";
 import type { SearchInput } from "./types.js";
 
 export interface SearchHit {
@@ -143,20 +143,23 @@ function supportsIterativeScan(db: Database["db"]): Promise<boolean> {
   return cached;
 }
 
+type NearestRow = IdRow & { distance: number };
+
+/** Nearest neighbours first, each with its cosine distance to the query. */
 async function nearestRows(
   db: Database["db"],
   queryEmbedding: number[],
   commonFilter: ReturnType<typeof sql>,
   fetchN: number
-): Promise<IdRow[]> {
+): Promise<NearestRow[]> {
   const vecLiteral = `[${queryEmbedding.join(",")}]`;
   const efSearch = Math.min(HNSW_EF_SEARCH_MAX, Math.max(HNSW_EF_SEARCH_MIN, fetchN * 4));
   const iterative = await supportsIterativeScan(db);
   return db.transaction(async (tx) => {
     await tx.execute(sql.raw(`SET LOCAL hnsw.ef_search = ${efSearch}`));
     if (iterative) await tx.execute(sql`SET LOCAL hnsw.iterative_scan = relaxed_order`);
-    const result = await tx.execute<IdRow>(sql`
-      SELECT id
+    const result = await tx.execute<NearestRow>(sql`
+      SELECT id, body_vec <=> ${vecLiteral}::vector AS distance
       FROM entities
       WHERE body_vec IS NOT NULL ${commonFilter}
       ORDER BY body_vec <=> ${vecLiteral}::vector
@@ -317,14 +320,53 @@ export async function search(
   return hits.slice(0, input.limit);
 }
 
-// A hit must be near the top of at least one modality to count as a
-// near-duplicate hint (bm25 rank-1 alone ≈ 1/61 ≈ 0.016).
-const SIMILAR_MIN_SCORE = 0.015;
+// Both thresholds are first guesses and need tuning on real notes. The rank
+// fusion score cannot serve here: the best hit of any query passes it, so
+// every new note got its nearest neighbours as "possible duplicates".
+const SIMILAR_MIN_COSINE = 0.6;
+const SIMILAR_MIN_LABEL_OVERLAP = 0.6;
+const SIMILAR_LEXICAL_CANDIDATES = 20;
+
+export interface SimilarHit {
+  entity: Entity;
+  /** Cosine similarity for `embedding`, label token overlap for `lexical`. */
+  similarity: number;
+  basis: "embedding" | "lexical";
+}
+
+function labelOf(title: string | null | undefined, body: string): string {
+  return (title ?? body.split("\n")[0] ?? "").trim().slice(0, 200);
+}
+
+/** Words of a label; text written without spaces counts by character pair. */
+function labelTokens(label: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const run of label.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    if (!UNSPACED_SCRIPT.test(run) || run.length === 1) {
+      tokens.add(run);
+      continue;
+    }
+    for (let i = 0; i < run.length - 1; i++) tokens.add(run.slice(i, i + 2));
+  }
+  return tokens;
+}
+
+/** Jaccard overlap of two labels' tokens, 0 to 1. */
+export function labelOverlap(a: string, b: string): number {
+  const left = labelTokens(a);
+  const right = labelTokens(b);
+  if (left.size === 0 || right.size === 0) return 0;
+  let shared = 0;
+  for (const t of left) if (right.has(t)) shared++;
+  return shared / (left.size + right.size - shared);
+}
 
 /**
  * Near-duplicate candidates for a freshly written note, used by `remember`
- * to hint the caller that a similar memory may already exist. Queries with
- * the note's label line (title or first body line) so tsquery stays short.
+ * to hint the caller that a similar memory may already exist. Only notes in
+ * the same place are compared: the note's project, or the workspace level.
+ * A note with an embedding must be close to the new label's embedding; one
+ * without (no provider, or not embedded yet) must carry nearly the same label.
  */
 export async function findSimilar(
   scope: Scope,
@@ -337,17 +379,58 @@ export async function findSimilar(
     limit?: number;
     queryEmbedding?: number[];
   }
-): Promise<SearchHit[]> {
-  const label = (opts.title ?? opts.body.split("\n")[0] ?? "").trim().slice(0, 200);
+): Promise<SimilarHit[]> {
+  const label = labelOf(opts.title, opts.body);
   if (!label) return [];
   const limit = opts.limit ?? 3;
-  const hits = await search(
-    scope,
-    db,
-    { query: label, projectId: opts.projectId ?? null, kind: "note", limit: limit + 1 },
-    { matchKeys: false, ...(opts.queryEmbedding ? { queryEmbedding: opts.queryEmbedding } : {}) }
-  );
-  return hits
-    .filter((h) => h.entity.id !== opts.excludeId && !h.superseded && h.score >= SIMILAR_MIN_SCORE)
-    .slice(0, limit);
+  const hasEmbedding = !!opts.queryEmbedding && opts.queryEmbedding.length > 0;
+  const filter = sql`
+    AND ${entityInScope(scope)}
+    AND kind = 'note'
+    AND deleted_at IS NULL
+    AND ${opts.projectId ? sql`project_id = ${opts.projectId}::uuid` : sql`project_id IS NULL`}
+    ${opts.excludeId ? sql`AND entities.id <> ${opts.excludeId}::uuid` : sql``}
+    AND NOT EXISTS (
+      SELECT 1 FROM edges s WHERE s.kind = 'supersedes' AND s.to_id = entities.id
+    )`;
+
+  const [nearest, lexical] = await Promise.all([
+    hasEmbedding ? nearestRows(db, opts.queryEmbedding!, filter, limit) : Promise.resolve([]),
+    db.execute<{ id: string; title: string | null; body: string }>(sql`
+      SELECT id, title, body
+      FROM entities, websearch_to_tsquery('simple', ${label}) q
+      WHERE body_tsv @@ q ${hasEmbedding ? sql`AND body_vec IS NULL` : sql``} ${filter}
+      ORDER BY ts_rank_cd(body_tsv, q) DESC
+      LIMIT ${SIMILAR_LEXICAL_CANDIDATES}
+    `)
+  ]);
+
+  const scored = [
+    ...nearest
+      .map((r) => ({ id: r.id, similarity: 1 - Number(r.distance), basis: "embedding" as const }))
+      .filter((r) => r.similarity >= SIMILAR_MIN_COSINE),
+    ...lexical.rows
+      .map((r) => ({ id: r.id, similarity: labelOverlap(label, labelOf(r.title, r.body)), basis: "lexical" as const }))
+      .filter((r) => r.similarity >= SIMILAR_MIN_LABEL_OVERLAP)
+      .sort((x, y) => y.similarity - x.similarity)
+  ].slice(0, limit);
+  if (scored.length === 0) return [];
+
+  const rows = await db
+    .select()
+    .from(entitiesTable)
+    .where(
+      and(
+        entityInScope(scope),
+        inArray(
+          entitiesTable.id,
+          scored.map((r) => r.id)
+        )
+      )
+    );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return scored.flatMap((r) => {
+    const entity = byId.get(r.id);
+    return entity ? [{ entity, similarity: r.similarity, basis: r.basis }] : [];
+  });
 }
