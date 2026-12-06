@@ -5,7 +5,7 @@
       "url": "${user_config.botnote_url}/mcp",
       "headers": {
         "Authorization": "Bearer ${user_config.botnote_token}",
-        "X-Botnote-Plugin-Version": "0.5.10"
+        "X-Botnote-Plugin-Version": "0.5.11"
       }
     }
   }
