@@ -35,7 +35,7 @@ export function BacklogPage() {
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="max-w-3xl mx-auto px-6 py-6 space-y-4">
+      <div className="max-w-3xl mx-auto px-3 py-4 space-y-4 sm:px-6 sm:py-6">
         <header className="flex items-baseline gap-3">
           <TrayIcon size={18} className="text-kumo-brand" />
           <h1 className="text-lg font-semibold">Backlog</h1>

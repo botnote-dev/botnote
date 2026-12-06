@@ -11,6 +11,7 @@ import { sortTasks, type TaskSort } from "./sorting";
 import { TaskChip } from "./TaskChip";
 import {
   dayKey,
+  dayProgress,
   daysBetween,
   groupTasksByDay,
   groupVirtualsByDay,
@@ -119,6 +120,7 @@ function DayCell({
   // still left on that day.
   const { open, closed } = partitionByStatus(tasks, KEEP_ORDER);
   const inProgress = open.filter((t) => t.status === "in_progress").length;
+  const progress = dayProgress(tasks);
   const slots = Math.floor((height + CHIP_GAP) / (CHIP_ROW + CHIP_GAP));
   const shown = visibleChipCount(open.length, slots);
   const hidden = open.length - shown;
@@ -162,14 +164,14 @@ function DayCell({
         >
           {format(day, "d")}
         </button>
-        {tasks.length > 0 && (
+        {progress.planned > 0 && (
           <span
-            className={`text-xxs tabular-nums ${
-              closed.length === tasks.length ? "text-kumo-success font-medium" : "text-kumo-placeholder"
+            className={`truncate text-xxs tabular-nums ${
+              progress.complete ? "text-kumo-success font-medium" : "text-kumo-placeholder"
             }`}
-            title={`${closed.length} closed · ${tasks.length} total`}
+            title={progress.detail}
           >
-            {closed.length}/{tasks.length}
+            {progress.label}
           </span>
         )}
         {virtuals.length > 0 && <RecurringBadge virtuals={virtuals} />}
@@ -178,7 +180,8 @@ function DayCell({
           size="xs"
           shape="square"
           icon={<PlusIcon size={12} />}
-          aria-label="Add task"
+          aria-label={`Add task on ${format(day, "EEEE, MMMM d")}`}
+          title="Add task"
           className="ml-auto size-5 text-kumo-subtle opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-kumo-brand"
           onClick={() => openModal({ kind: "quick-create" })}
         />
@@ -256,8 +259,9 @@ function RecurringBadge({ virtuals }: { virtuals: VirtualOccurrence[] }) {
   return (
     <span
       className="inline-flex items-center gap-0.5 text-xxs tabular-nums text-kumo-placeholder"
-      title={`Upcoming recurring:\n${titles.join("\n")}`}
-      aria-label={`${virtuals.length} upcoming recurring: ${titles.join(", ")}`}
+      title={`${virtuals.length} upcoming repeating ${virtuals.length === 1 ? "task" : "tasks"}, created automatically:\n${titles.join("\n")}`}
+      aria-label={`${virtuals.length} upcoming repeating ${virtuals.length === 1 ? "task" : "tasks"}: ${titles.join(", ")}`}
+      role="img"
     >
       <RecurrenceIcon size={10} />
       {virtuals.length}

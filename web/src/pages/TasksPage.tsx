@@ -14,11 +14,12 @@ import { useIsMobile } from "../hooks/useIsMobile";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { usePageTitle } from "../lib/pageTitle";
 
-// Month cells need the width more than the Backlog does, so its rail starts
-// collapsed there; each view then remembers the last choice.
+// Seven day columns and month cells need the width more than the Backlog
+// does, so its rail starts collapsed there; each view then remembers the last
+// choice. Collapsed, the rail still takes a dropped task.
 const RAIL_COLLAPSED_DEFAULT: Record<CalendarView, boolean> = {
   day: false,
-  week: false,
+  week: true,
   month: true
 };
 
