@@ -514,7 +514,7 @@ describe("botnote MCP", () => {
     const followLog = textOf(
       await client.callTool({
         name: "add_worklog",
-        arguments: { id: key, body: "Importer works. Next: handle duplicate rows." }
+        arguments: { id: key, body: "Importer works. Still need to handle duplicate rows." }
       })
     );
     expect(followLog).toContain(`parentId=${key}`);
@@ -531,12 +531,76 @@ describe("botnote MCP", () => {
     expect(done).toContain(`parentId=${key}`);
   });
 
-  it("detects remaining-work phrasing in worklog bodies", () => {
-    expect(mentionsRemainingWork("Next: add retries")).toBe(true);
-    expect(mentionsRemainingWork("Blocked on the API key")).toBe(true);
-    expect(mentionsRemainingWork("剩下的之后再做")).toBe(true);
-    expect(mentionsRemainingWork("后续需要补测试")).toBe(true);
-    expect(mentionsRemainingWork("Shipped and verified in prod.")).toBe(false);
+  // Worklog bodies as agents write them, on task BOT-268. `nudge` is whether
+  // the entry states unfinished work that nobody is tracking yet.
+  const WORKLOG_BODIES: Array<[body: string, nudge: boolean]> = [
+    ["TODO: handle the error path", true],
+    ["还需要补测试", true],
+    ["Blocked on credentials for the staging bucket; cannot run the migration.", true],
+    ["Blocked on the API key", true],
+    ["Implemented the parser and the CLI flag. Still need to wire the flag into the daemon config.", true],
+    ["Fixed the flaky test. Known issue: the retry loop is not covered by any test yet.", true],
+    ["Shipped the import fix. Windows path handling is not implemented yet.", true],
+    ["Done with the happy path. Left to do: pagination and the empty state.", true],
+    ["Refactor finished. Remaining: delete the old helper once the web app stops importing it.", true],
+    ["Search works with embeddings. Did not get to the BM25 fallback.", true],
+    ["Dark mode done for the sidebar; the settings page needs more work.", true],
+    ["Rate limiting is in. Deferred: per-token limits, they need a schema change.", true],
+    ["Cleanup pass done. We should fix the duplicated date helpers later.", true],
+    ["Added the endpoint.\n- FIXME in routes.ts: the limit is hard-coded", true],
+    ["Upgrade from 0.5 works. I haven't tested the upgrade path from 0.4 yet.", true],
+    ["Compact output is in BOT-268. Follow-up needed: the CLI still prints the old JSON.", true],
+    ["修好了导入顺序。Windows 路径的问题之后再处理。", true],
+    ["接口已完成，前端页面还没做。", true],
+    ["迁移脚本写完了，遗留问题：旧数据的时区没有回填。", true],
+    ["卡在 staging 的数据库权限上，暂时无法验证。", true],
+    ["后续需要补测试", true],
+    ["剩下的之后再做", true],
+    ["列表页完成。待办：空状态和分页。", true],
+
+    ["all four follow-ups are in PR #64, not merged yet", false],
+    ["Next: Boss confirms, then commit", false],
+    ["Shipped and verified in prod.", false],
+    ["Implemented the compact output, tests green. Next: run the full suite and commit.", false],
+    ["Split the leftovers into BOT-271 and BOT-272. Blocked on BOT-271 for the header name.", false],
+    ["Done. No remaining work, no blockers.", false],
+    ["Wrapped up: typecheck and 360 tests pass. Nothing left to do.", false],
+    ["Later runs of the suite were green as well; the earlier failure was a stale build.", false],
+    ["The remaining 3 failures were all caused by the stale fixture; fixed and re-run green.", false],
+    ["Unblocked: the credentials arrived, migration ran clean.", false],
+    ["Waiting for the user to confirm the wording before I commit. Next step is theirs.", false],
+    ["Filed tasks for the two follow-ups found during review; this one is complete.", false],
+    ["Removed every TODO comment from the importer and deleted the dead branch.", false],
+    ["Blocker resolved: the token scope was wrong. Everything is merged.", false],
+    ["Needs review from Boss before merge; nothing else outstanding.", false],
+    ["Still waiting on CI; the user will merge once it is green.", false],
+    ["Investigated the timeout: it is the upstream API, not us. Not blocked anymore.", false],
+    ["Decided to keep the old route as a redirect; no follow-up needed.", false],
+    ["Read the UTF-8 fixture back byte for byte; the follow-up commit only renames a test.", false],
+    ["下一步：等老板确认方案后提交。", false],
+    ["已完成并验证，没有遗留问题。", false],
+    ["后续任务已建：BOT-301、BOT-302。", false],
+    ["PR 已提交，还没合并，等 review。", false],
+    ["之后的三次运行都通过了，问题没有复现。", false],
+    ["排查完毕：根因是缓存没有失效，已修复并补了测试。", false],
+    ["不需要迁移，现有数据已经兼容。", false]
+  ];
+
+  it.each(WORKLOG_BODIES)("worklog nudge for %j is %s", (body, nudge) => {
+    expect(mentionsRemainingWork(body, "BOT-268")).toBe(nudge);
+  });
+
+  it("nudges after a worklog entry only when it states untracked unfinished work", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "WLN", name: "Worklog nudge" } });
+    await client.callTool({ name: "create_task", arguments: { projectId: "WLN", title: "Nudged task" } });
+    const log = async (body: string) =>
+      textOf(await client.callTool({ name: "add_worklog", arguments: { id: "WLN-1", body } }));
+
+    expect(await log("Parser done. TODO: handle the error path.")).toContain("parentId=WLN-1");
+    expect(await log("Parser done in WLN-1. Still need to add the CLI flag.")).toContain("parentId=WLN-1");
+    expect(await log("Next: Boss confirms, then commit")).not.toContain("parentId");
+    expect(await log("all four follow-ups are in PR #64, not merged yet")).not.toContain("parentId");
+    expect(await log("Still need to add the CLI flag, tracked as WLN-2.")).not.toContain("parentId");
   });
 
   it("write is idempotent on idempotencyKey via MCP", async () => {

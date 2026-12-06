@@ -222,11 +222,68 @@ function taskNudgeAfterWorklog(ref: string): string {
   return `This entry mentions remaining work. Create a task for each follow-up that is not tracked yet, with parentId=${ref}.`;
 }
 
-const REMAINING_WORK_PATTERN =
-  /\b(next|todo|follow[- ]?ups?|later|remaining|blocked|blockers?|left to do)\b|下一步|待办|之后|后续|遗留|还需要|未完成/i;
+/**
+ * The worklog nudge fires on a statement of unfinished work that nobody is
+ * tracking, and on nothing else. Wrap-up entries nearly all say "next",
+ * "later" or "follow-up", so matching those words alone nudged on every entry
+ * and taught agents to skip the line. A missed nudge costs little.
+ */
+const UNFINISHED_EN = new RegExp(
+  [
+    String.raw`\b(todo|fixme)\b\s*[:：(-]`,
+    String.raw`^\s*(?:[-*]\s*)?(todo|fixme)\b`,
+    String.raw`\b(left|added) an? (todo|fixme)\b`,
+    String.raw`\bstill (needs?|has to|have to|missing|lacks?|fails?|failing|broken|unresolved)\b`,
+    String.raw`\bneeds? (more )?(tests?|testing|a fix|fixing|work|cleanup|a migration|docs|documentation)\b`,
+    String.raw`\bnot (yet )?(done|implemented|handled|covered|tested|fixed|wired|migrated|finished|addressed|started)\b`,
+    String.raw`\b(have|has)(n't| not) [^\n]{0,60}\byet\b`,
+    String.raw`\b(did not|didn't|could not|couldn't) get to\b`,
+    String.raw`\b(remaining|left to do|still to do|outstanding)\s*:`,
+    String.raw`\bleft to do\b`,
+    String.raw`\bremaining (work|items?|tasks?|issues?|bugs?|failures?|gaps?)\b`,
+    String.raw`\bremains to be\b`,
+    String.raw`\b(unfinished|incomplete)\b`,
+    String.raw`\bblocked (on|by)\b`,
+    String.raw`\bblockers?\s*:`,
+    String.raw`\bfollow[- ]?ups?\s*:`,
+    String.raw`\bfollow[- ]?ups? (is |are )?(needed|required)\b`,
+    String.raw`\bneeds? an? follow[- ]?up\b`,
+    String.raw`\b(deferred|postponed|punted|out of scope)\b`,
+    String.raw`\bknown (issues?|bugs?|gaps?|limitations?)\b`,
+    String.raw`\b(do|fix|handle|add|revisit|address|tackle|clean up|come back to|deal with)\b[^.\n]{0,60}\blater\b`
+  ].join("|"),
+  "im"
+);
+const UNFINISHED_ZH =
+  /还需要?|还要|还得|仍需|尚需|还没|尚未|暂未|未完成|没做完|还差|还剩|剩余(工作|问题)|遗留|待办|待处理|待修复|待补|后续(需要|需|要|再|补|跟进|处理)|(之后|以后|稍后|回头|下次)再|暂时(跳过|搁置|不处理|没有?处理)|卡在|阻塞|受阻/;
+const NOTHING_LEFT_EN =
+  /\b(no|nothing|none|zero|without)\b[^,;\n]{0,25}\b(todos?|follow[- ]?ups?|remaining|left|outstanding|blockers?|blocked|known (issues?|bugs?)|unfinished)\b|\b(no longer|not) blocked\b/i;
+const NOTHING_LEFT_ZH = /(没有|无|没|已无|不再有?)(任何)?(遗留|待办|阻塞|未完成|剩余|后续)|不需要|无需/;
+/** The step belongs to someone else: a status line, not work to capture. */
+const WAITING_ON_SOMEONE =
+  /\b(boss|user|owner|reviewer|maintainer|customer|client)\b(?!-)|\b(wait(ing|s)? (for|on)|await(ing|s)?|review|approval|sign[- ]off|merged?)\b|老板|用户|确认|审核|审批|评审|合并|验收|批准/i;
+const ALREADY_TRACKED =
+  /\b(filed|created|opened|logged|added|split)\b[^.\n]{0,40}\b(sub-?tasks?|tasks?|tickets?|issues?)\b|已(建|创建|新建|提|记录|拆)[^。\n]{0,10}任务|任务已(建|创建)/i;
+const KEY_SEQ_MENTION = /\b([A-Z][A-Z0-9_]+)-\d+\b/g;
+const NOT_PROJECT_KEYS = new Set(["UTF", "ISO", "SHA", "RFC", "HTTP", "CVE", "PR", "TLS", "AES", "MD", "ES", "GPT"]);
+const SENTENCE_END = /\n+|(?<=[.!?;])\s+|[。！？；]/;
 
-export function mentionsRemainingWork(body: string): boolean {
-  return REMAINING_WORK_PATTERN.test(body);
+/**
+ * True when a worklog body states unfinished work that is not tracked yet.
+ * `ownRef` is the task the entry is written on: naming any other task means
+ * the follow-ups were already filed.
+ */
+export function mentionsRemainingWork(body: string, ownRef?: string): boolean {
+  const own = ownRef?.trim().toUpperCase();
+  for (const mention of body.matchAll(KEY_SEQ_MENTION)) {
+    if (mention[0] !== own && !NOT_PROJECT_KEYS.has(mention[1]!)) return false;
+  }
+  if (ALREADY_TRACKED.test(body)) return false;
+  return body.split(SENTENCE_END).some((sentence) => {
+    if (WAITING_ON_SOMEONE.test(sentence)) return false;
+    if (NOTHING_LEFT_EN.test(sentence) || NOTHING_LEFT_ZH.test(sentence)) return false;
+    return UNFINISHED_EN.test(sentence) || UNFINISHED_ZH.test(sentence);
+  });
 }
 
 const QUARTER_RE = /^\d{4}Q[1-4]$/;
@@ -1213,7 +1270,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         const resolvedId = await resolveEntityRef(c, ref);
         const entry = await c.addWorklogEntry(resolvedId, { body, actorKind, idempotencyKey });
         let text = `added worklog entry ${entry.id.slice(0, 8)} on ${ref}`;
-        if (mentionsRemainingWork(body)) text += `\n\n${taskNudgeAfterWorklog(ref)}`;
+        if (mentionsRemainingWork(body, ref)) text += `\n\n${taskNudgeAfterWorklog(ref)}`;
         return { content: [{ type: "text", text }] };
       } catch (err: unknown) {
         return formatToolError(err);
