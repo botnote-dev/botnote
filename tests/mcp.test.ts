@@ -296,7 +296,9 @@ describe("botnote MCP", () => {
 
   it("unexpected tool errors nudge toward submit_feedback, client errors do not", async () => {
     // A query that fails inside the daemon surfaces as an unexpected (5xx) error.
-    const brokenQuery = vi.spyOn(pool, "query").mockRejectedValueOnce(new Error("connection lost") as never);
+    // Every query fails for the length of the call: failing only the next one
+    // can hit an unrelated background query instead of the request's.
+    const brokenQuery = vi.spyOn(pool, "query").mockRejectedValue(new Error("connection lost") as never);
     const unexpectedResp = await client.callTool({
       name: "update_entity",
       arguments: { id: "00000000-0000-0000-0000-000000000000", title: "x" }
