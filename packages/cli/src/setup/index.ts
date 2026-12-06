@@ -28,7 +28,7 @@ export interface SetupDeps {
   /** Everything piped to the command, for --token-stdin. */
   readStdin: () => string;
   sleep: (ms: number) => Promise<void>;
-  /** Shown on the approval page and in the name of the token it creates. */
+  /** Shown on the approval page so the person can tell which machine asks. */
   hostname: string;
   version: string;
 }

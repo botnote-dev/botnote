@@ -17,7 +17,9 @@ import { createToken } from "./tokens.js";
  * The device code is the CLI's secret: 256 random bits, stored hashed,
  * returned once. The user code is what a person reads off a terminal, so it
  * is short, and approving it takes a browser session. The token is created
- * only when the approved request is collected, exactly once.
+ * only when the approved request is collected, exactly once, under the name
+ * the approver chose. Client name, hostname and address only describe the
+ * request on the approval page; they never reach the token.
  */
 
 export const DEVICE_CODE_TTL_SECONDS = 600;
@@ -146,10 +148,6 @@ export interface DeliveredToken {
   name: string;
 }
 
-function tokenName(row: Pick<DeviceAuthorization, "clientName" | "hostname">): string {
-  return `${row.clientName} on ${row.hostname}`;
-}
-
 /**
  * One poll from the CLI. Resolves with the new API token exactly once, after
  * approval; every other state is a DeviceAuthError the CLI can tell apart.
@@ -193,7 +191,7 @@ export async function pollDeviceAuthorization(
   if (row.status === "denied") {
     throw new DeviceAuthError("access_denied", 400, "The request was denied in the browser.");
   }
-  if (row.status === "pending" || !row.userId || !row.workspaceId) {
+  if (row.status === "pending" || !row.userId || !row.workspaceId || !row.tokenName) {
     throw new DeviceAuthError("authorization_pending", 400, "Waiting for approval in the browser.");
   }
 
@@ -210,7 +208,7 @@ export async function pollDeviceAuthorization(
   if (claimed.length === 0) {
     throw new DeviceAuthError("already_used", 400, "The token for this request was already collected.");
   }
-  const name = tokenName(row);
+  const name = row.tokenName;
   const created = await createToken(scopeFor(row.workspaceId, member), db, { name });
   await db
     .update(deviceAuthorizations)
@@ -272,18 +270,26 @@ export async function describeDeviceAuthorization(
   };
 }
 
-/** Approve or deny. A user code decides one request, once. */
+export type DeviceDecision = { status: "approved"; tokenName: string } | { status: "denied" };
+
+/** Approve or deny. A user code decides one request, once. Approving names
+ *  the token; the caller validates the name like any other token name. */
 export async function decideDeviceAuthorization(
   scope: Scope,
   db: Database["db"],
   rawCode: string,
-  decision: "approved" | "denied"
+  decision: DeviceDecision
 ): Promise<{ status: DeviceAuthorizationStatus }> {
   const userId = requireSession(scope);
   const row = await findByUserCode(db, rawCode);
   const decided = await db
     .update(deviceAuthorizations)
-    .set({ status: decision, userId, workspaceId: scope.workspaceId })
+    .set({
+      status: decision.status,
+      userId,
+      workspaceId: scope.workspaceId,
+      tokenName: decision.status === "approved" ? decision.tokenName : null
+    })
     .where(
       and(
         eq(deviceAuthorizations.id, row.id),
@@ -295,7 +301,7 @@ export async function decideDeviceAuthorization(
   if (decided.length === 0) {
     throw new DeviceAuthError("already_decided", 409, "This sign-in request was already approved or denied.");
   }
-  return { status: decision };
+  return { status: decision.status };
 }
 
 /** Daemon-level maintenance across all workspaces, like session pruning. */

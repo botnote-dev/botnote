@@ -74,6 +74,12 @@ function poll(deviceCode: string) {
   return call("POST", "/v1/auth/device/token", { from: CLI_ADDRESS }, { deviceCode });
 }
 
+const TOKEN_NAME = "Ann's work laptop";
+
+function approve(userCode: string, who: Who, body: unknown = { name: TOKEN_NAME }) {
+  return call("POST", `/v1/auth/device/${userCode}/approve`, who, body);
+}
+
 /** Stands in for the CLI waiting out the poll interval. */
 async function waitInterval() {
   await db.execute(
@@ -106,7 +112,7 @@ afterAll(async () => {
 });
 
 describe("device authorization: the whole flow", () => {
-  it("hands the CLI a token for the person who approved, named after client and machine", async () => {
+  it("hands the CLI a token for the person who approved, under the name they gave it", async () => {
     const started = await start();
     expect(started.deviceCode).toMatch(/^bnd_[0-9a-f]{64}$/);
     expect(started.userCode).toMatch(/^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/);
@@ -131,7 +137,7 @@ describe("device authorization: the whole flow", () => {
     });
     expect(shown.body).not.toContain(started.deviceCode);
 
-    const approved = await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    const approved = await approve(started.userCode, owner);
     expect(approved.statusCode, approved.body).toBe(200);
     expect(approved.json()).toEqual({ status: "approved" });
     expect(await tokenCount()).toBe(0);
@@ -142,14 +148,48 @@ describe("device authorization: the whole flow", () => {
     expect(delivered.headers["cache-control"]).toBe("no-store");
     const { token, name } = delivered.json() as { token: string; name: string };
     expect(token).toMatch(/^bn_[0-9a-f]{48}$/);
-    expect(name).toBe("botnote CLI on ann-laptop");
+    expect(name).toBe(TOKEN_NAME);
 
     const who = await call("GET", "/v1/auth/whoami", { bearer: token, from: CLI_ADDRESS });
     expect(who.statusCode).toBe(200);
     expect(who.json().identity).toMatchObject({
       user: { name: "Owner", role: "owner" },
-      token: { name: "botnote CLI on ann-laptop" }
+      token: { name: TOKEN_NAME }
     });
+    const [stored] = await db.select().from(tokens);
+    expect(stored!.name).toBe(TOKEN_NAME);
+    expect(JSON.stringify(stored)).not.toContain("ann-laptop");
+    expect(JSON.stringify(stored)).not.toContain("botnote CLI");
+    expect(JSON.stringify(stored)).not.toContain(CLI_ADDRESS);
+  });
+
+  it("requires a token name to approve, by the rules of POST /v1/tokens", async () => {
+    const started = await start();
+    const noBody = await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    expect(noBody.statusCode).toBe(400);
+    for (const bad of [{}, { name: "" }, { name: "   " }, { name: "x".repeat(201) }, { name: 42 }, { name: null }]) {
+      const res = await approve(started.userCode, owner, bad);
+      expect(res.statusCode, JSON.stringify(bad)).toBe(400);
+      // Settings trims before sending, so a blank name never reaches POST /v1/tokens.
+      if (bad.name !== "   ") {
+        expect((await call("POST", "/v1/tokens", owner, bad)).statusCode, JSON.stringify(bad)).toBe(400);
+      }
+    }
+    expect((await db.select().from(deviceAuthorizations))[0]!.status).toBe("pending");
+    expect((await poll(started.deviceCode)).json().error).toBe("authorization_pending");
+    expect(await tokenCount()).toBe(0);
+
+    const longest = "n".repeat(200);
+    expect((await approve(started.userCode, owner, { name: `  ${longest}  ` })).statusCode).toBe(200);
+    await waitInterval();
+    expect((await poll(started.deviceCode)).json().name).toBe(longest);
+    expect((await db.select().from(tokens))[0]!.name).toBe(longest);
+  });
+
+  it("keeps no token name on a denied request", async () => {
+    const started = await start();
+    await call("POST", `/v1/auth/device/${started.userCode}/deny`, owner, { name: "ignored" });
+    expect((await db.select().from(deviceAuthorizations))[0]!.tokenName).toBeNull();
   });
 
   it("creates the token for the member who approved, not for the owner", async () => {
@@ -163,7 +203,7 @@ describe("device authorization: the whole flow", () => {
     const ben = { cookie: cookieOf(joined) };
 
     const started = await start();
-    expect((await call("POST", `/v1/auth/device/${started.userCode}/approve`, ben)).statusCode).toBe(200);
+    expect((await approve(started.userCode, ben)).statusCode).toBe(200);
     const { token } = (await poll(started.deviceCode)).json() as { token: string };
     const who = await call("GET", "/v1/auth/whoami", { bearer: token, from: CLI_ADDRESS });
     expect(who.json().identity.user).toMatchObject({ name: "Ben", role: "member" });
@@ -179,7 +219,7 @@ describe("device authorization: the whole flow", () => {
 
   it("stores neither code nor any token in the clear", async () => {
     const started = await start();
-    await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    await approve(started.userCode, owner);
     const { token } = (await poll(started.deviceCode)).json() as { token: string };
     const [row] = await db.select().from(deviceAuthorizations);
     const stored = JSON.stringify(row);
@@ -195,7 +235,7 @@ describe("device authorization: the whole flow", () => {
 describe("device authorization: delivery", () => {
   it("delivers the token exactly once", async () => {
     const started = await start();
-    await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    await approve(started.userCode, owner);
     expect((await poll(started.deviceCode)).statusCode).toBe(200);
     expect(await tokenCount()).toBe(1);
 
@@ -209,7 +249,7 @@ describe("device authorization: delivery", () => {
 
   it("delivers once when two polls race", async () => {
     const started = await start();
-    await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    await approve(started.userCode, owner);
     const results = await Promise.all([poll(started.deviceCode), poll(started.deviceCode), poll(started.deviceCode)]);
     expect(results.filter((r) => r.statusCode === 200)).toHaveLength(1);
     expect(await tokenCount()).toBe(1);
@@ -222,7 +262,7 @@ describe("device authorization: delivery", () => {
     expect(tooSoon.statusCode).toBe(400);
     expect(tooSoon.json().error).toBe("slow_down");
 
-    await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    await approve(started.userCode, owner);
     const stillTooSoon = await poll(started.deviceCode);
     expect(stillTooSoon.json().error).toBe("slow_down");
     expect(await tokenCount()).toBe(0);
@@ -240,7 +280,7 @@ describe("device authorization: delivery", () => {
 
   it("does not deliver when the approver has left before the CLI collects", async () => {
     const started = await start();
-    await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    await approve(started.userCode, owner);
     await db.execute(sql`UPDATE users SET disabled_at = now()`);
     const res = await poll(started.deviceCode);
     expect(res.json().error).toBe("access_denied");
@@ -259,14 +299,14 @@ describe("device authorization: expiry and denial", () => {
     const shown = await call("GET", `/v1/auth/device/${started.userCode}`, owner);
     expect(shown.statusCode).toBe(410);
     expect(shown.json().error).toBe("expired_code");
-    const approve = await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
-    expect(approve.statusCode).toBe(410);
+    const late = await approve(started.userCode, owner);
+    expect(late.statusCode).toBe(410);
     expect((await db.select().from(deviceAuthorizations))[0]!.status).toBe("pending");
   });
 
   it("does not deliver an approved request after it expired", async () => {
     const started = await start();
-    await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    await approve(started.userCode, owner);
     await expireAll();
     expect((await poll(started.deviceCode)).json().error).toBe("expired_token");
     expect(await tokenCount()).toBe(0);
@@ -282,7 +322,7 @@ describe("device authorization: expiry and denial", () => {
     expect(polled.statusCode).toBe(400);
     expect(polled.json().error).toBe("access_denied");
 
-    const flip = await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    const flip = await approve(started.userCode, owner);
     expect(flip.statusCode).toBe(409);
     expect(flip.json().error).toBe("already_decided");
     await waitInterval();
@@ -292,8 +332,8 @@ describe("device authorization: expiry and denial", () => {
 
   it("uses a user code once", async () => {
     const started = await start();
-    expect((await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner)).statusCode).toBe(200);
-    const second = await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    expect((await approve(started.userCode, owner)).statusCode).toBe(200);
+    const second = await approve(started.userCode, owner);
     expect(second.statusCode).toBe(409);
     expect((await call("POST", `/v1/auth/device/${started.userCode}/deny`, owner)).statusCode).toBe(409);
     expect((await poll(started.deviceCode)).statusCode).toBe(200);
@@ -315,16 +355,16 @@ describe("device authorization: expiry and denial", () => {
 });
 
 describe("device authorization: who may approve", () => {
-  const ACTIONS: Array<["GET" | "POST", string]> = [
+  const ACTIONS: Array<["GET" | "POST", string, unknown?]> = [
     ["GET", ""],
-    ["POST", "/approve"],
+    ["POST", "/approve", { name: TOKEN_NAME }],
     ["POST", "/deny"]
   ];
 
   it("refuses a caller with no credential", async () => {
     const started = await start();
-    for (const [method, suffix] of ACTIONS) {
-      const res = await call(method, `/v1/auth/device/${started.userCode}${suffix}`, {});
+    for (const [method, suffix, body] of ACTIONS) {
+      const res = await call(method, `/v1/auth/device/${started.userCode}${suffix}`, {}, body);
       expect(res.statusCode, `${method} ${suffix}`).toBe(401);
       expect(res.body).not.toContain("ann-laptop");
     }
@@ -333,13 +373,13 @@ describe("device authorization: who may approve", () => {
 
   it("refuses an API token: a token cannot mint another token", async () => {
     const first = await start();
-    await call("POST", `/v1/auth/device/${first.userCode}/approve`, owner);
+    await approve(first.userCode, owner);
     const { token } = (await poll(first.deviceCode)).json() as { token: string };
     expect((await call("GET", "/v1/projects", { bearer: token })).statusCode).toBe(200);
 
     const second = await start();
-    for (const [method, suffix] of ACTIONS) {
-      const res = await call(method, `/v1/auth/device/${second.userCode}${suffix}`, { bearer: token });
+    for (const [method, suffix, body] of ACTIONS) {
+      const res = await call(method, `/v1/auth/device/${second.userCode}${suffix}`, { bearer: token }, body);
       expect(res.statusCode, `${method} ${suffix}`).toBe(403);
       expect(res.json().error).toBe("session_required");
       expect(res.body).not.toContain("ann-laptop");
@@ -352,8 +392,8 @@ describe("device authorization: who may approve", () => {
     const started = await start();
     const trusted = { from: "127.0.0.1" };
     expect((await call("GET", "/v1/projects", trusted)).statusCode).toBe(200);
-    for (const [method, suffix] of ACTIONS) {
-      const res = await call(method, `/v1/auth/device/${started.userCode}${suffix}`, trusted);
+    for (const [method, suffix, body] of ACTIONS) {
+      const res = await call(method, `/v1/auth/device/${started.userCode}${suffix}`, trusted, body);
       expect(res.statusCode, `${method} ${suffix}`).toBe(403);
       expect(res.json().error).toBe("session_required");
     }
@@ -363,15 +403,15 @@ describe("device authorization: who may approve", () => {
   it("refuses a signed-out session", async () => {
     const started = await start();
     await call("POST", "/v1/auth/logout", owner);
-    const res = await call("POST", `/v1/auth/device/${started.userCode}/approve`, owner);
+    const res = await approve(started.userCode, owner);
     expect(res.statusCode).toBe(401);
   });
 
   it("answers 404 for a user code that matches no request", async () => {
     await start();
     for (const code of ["BCDF-GHJK", "nonsense", "AAAA-AAAA", "1234-5678"]) {
-      for (const [method, suffix] of ACTIONS) {
-        const res = await call(method, `/v1/auth/device/${code}${suffix}`, owner);
+      for (const [method, suffix, body] of ACTIONS) {
+        const res = await call(method, `/v1/auth/device/${code}${suffix}`, owner, body);
         expect(res.statusCode, `${method} ${code}${suffix}`).toBe(404);
         expect(res.json().error).toBe("unknown_code");
       }
@@ -493,7 +533,7 @@ describe("botnote setup against the real routes", () => {
           if (approvals++ === 0) {
             const shown = await call("GET", `/v1/auth/device/${link![1]}`, owner);
             expect(shown.json()).toMatchObject({ clientName: "botnote CLI", hostname: "ann-laptop", requesterIp: CLI_ADDRESS });
-            expect((await call("POST", `/v1/auth/device/${link![1]}/approve`, owner)).statusCode).toBe(200);
+            expect((await approve(link![1]!, owner, { name: "setup e2e" })).statusCode).toBe(200);
           }
           await waitInterval();
         }
@@ -510,7 +550,7 @@ describe("botnote setup against the real routes", () => {
         headers: { Authorization: `Bearer ${saved.token}` }
       });
       const [row] = await db.select().from(tokens);
-      expect(row!.name).toBe("botnote CLI on ann-laptop");
+      expect(row!.name).toBe("setup e2e");
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

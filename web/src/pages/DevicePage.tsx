@@ -19,12 +19,15 @@ type View =
   | { kind: "enter" }
   | { kind: "loading" }
   | { kind: "review"; request: DeviceRequest }
-  | { kind: "approved"; request: DeviceRequest }
+  | { kind: "approved"; tokenName: string }
   | { kind: "denied" }
   | { kind: "decided" }
   | { kind: "expired" }
   | { kind: "unknown" }
   | { kind: "error"; message: string };
+
+// Same limit as the name field of POST /v1/tokens.
+const TOKEN_NAME_MAX_LENGTH = 200;
 
 class DeviceApiError extends Error {
   constructor(
@@ -43,10 +46,13 @@ function goSignIn(): never {
   throw new DeviceApiError(401, "unauthenticated");
 }
 
-async function deviceRequest<T>(code: string, action?: "approve" | "deny"): Promise<T> {
+async function deviceRequest<T>(code: string, action?: "approve" | "deny", payload?: unknown): Promise<T> {
   const res = await fetch(`/v1/auth/device/${encodeURIComponent(code)}${action ? `/${action}` : ""}`, {
     method: action ? "POST" : "GET",
-    credentials: "include"
+    credentials: "include",
+    ...(payload === undefined
+      ? {}
+      : { headers: { "content-type": "application/json" }, body: JSON.stringify(payload) })
   });
   const body = (await res.json().catch(() => null)) as { error?: string } | null;
   if (res.status === 401 || body?.error === "session_required") goSignIn();
@@ -60,6 +66,7 @@ function viewForError(err: unknown): View {
     if (err.code === "unknown_code") return { kind: "unknown" };
     if (err.code === "already_decided") return { kind: "decided" };
     if (err.status === 429) return { kind: "error", message: "Too many attempts. Wait a minute and try again." };
+    if (err.status === 400) return { kind: "error", message: "The server did not accept that token name. Reload and try another." };
   }
   return { kind: "error", message: "Could not reach the server. Reload to try again." };
 }
@@ -107,6 +114,8 @@ export function DevicePage() {
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
   const [account, setAccount] = useState<string | null>(null);
+  const [tokenName, setTokenName] = useState("");
+  const name = tokenName.trim();
 
   useEffect(() => {
     if (!code) {
@@ -134,12 +143,12 @@ export function DevicePage() {
     };
   }, [code]);
 
-  async function decide(action: "approve" | "deny", request: DeviceRequest) {
-    if (busy) return;
+  async function decide(action: "approve" | "deny") {
+    if (busy || (action === "approve" && !name)) return;
     setBusy(action);
     try {
-      await deviceRequest(code, action);
-      setView(action === "approve" ? { kind: "approved", request } : { kind: "denied" });
+      await deviceRequest(code, action, action === "approve" ? { name } : undefined);
+      setView(action === "approve" ? { kind: "approved", tokenName: name } : { kind: "denied" });
     } catch (err) {
       setView(viewForError(err));
     } finally {
@@ -197,7 +206,13 @@ export function DevicePage() {
         )}
 
         {view.kind === "review" && (
-          <div className="space-y-4">
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void decide("approve");
+            }}
+          >
             <div className="space-y-1">
               <h1 className="text-sm font-semibold text-kumo-default">Give this device access?</h1>
               <p className="text-xs leading-relaxed text-kumo-subtle">
@@ -217,38 +232,50 @@ export function DevicePage() {
                 value={`${new Date(view.request.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}, expires in ${minutesLeft(view.request.expiresAt)} min`}
               />
             </dl>
+            <Input
+              label="Token name"
+              required
+              autoComplete="off"
+              maxLength={TOKEN_NAME_MAX_LENGTH}
+              placeholder="e.g. my laptop"
+              description="Shown as the author of everything written with this token."
+              className="w-full"
+              value={tokenName}
+              onChange={(e) => setTokenName(e.target.value)}
+              disabled={busy !== null}
+            />
             <p className="text-xs leading-relaxed text-kumo-subtle">
-              Approving creates an API token{account ? ` for ${account}` : " for your account"} named “
-              {view.request.clientName} on {view.request.hostname}”. It can do everything you can. Revoke it
-              any time in Settings → API tokens.
+              Approving creates an API token{account ? ` for ${account}` : " for your account"} with this
+              name. It can do everything you can. Revoke it any time in Settings → API tokens.
             </p>
             <div className="flex gap-2">
               <Button
+                type="button"
                 variant="secondary"
                 className="flex-1 justify-center"
                 loading={busy === "deny"}
                 disabled={busy !== null}
-                onClick={() => decide("deny", view.request)}
+                onClick={() => decide("deny")}
               >
                 Deny
               </Button>
               <Button
+                type="submit"
                 variant="primary"
                 className="flex-1 justify-center"
                 loading={busy === "approve"}
-                disabled={busy !== null}
-                onClick={() => decide("approve", view.request)}
+                disabled={busy !== null || !name}
               >
                 Approve
               </Button>
             </div>
-          </div>
+          </form>
         )}
 
         {view.kind === "approved" && (
           <Notice tone="success" title="Approved">
-            {view.request.clientName} on {view.request.hostname} now has its own API token. Return to your
-            terminal; you can close this page.
+            Return to your terminal: the command there receives the token “{view.tokenName}” within a few
+            seconds. You can close this page.
           </Notice>
         )}
 

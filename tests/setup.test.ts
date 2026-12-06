@@ -591,7 +591,7 @@ describe("botnote setup approved in the browser", () => {
           [400, { error: "authorization_pending" }],
           [400, { error: "slow_down" }],
           [400, { error: "authorization_pending" }],
-          [200, { token: TOKEN, name: "botnote CLI on test-host" }]
+          [200, { token: TOKEN, name: "my laptop" }]
         ],
         seen
       ),

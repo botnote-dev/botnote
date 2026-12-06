@@ -430,6 +430,8 @@ export type DeviceAuthorizationStatus = (typeof DEVICE_AUTHORIZATION_STATUSES)[n
 
 // A CLI asking for an API token that a signed-in person approves in the
 // browser. Only hashes of the two codes are stored, and never the token.
+// clientName, hostname and requesterIp describe the request to the approver;
+// the token gets the name the approver types, nothing derived from them.
 export const deviceAuthorizations = pgTable(
   "device_authorizations",
   {
@@ -443,6 +445,7 @@ export const deviceAuthorizations = pgTable(
     workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
     userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
     tokenId: uuid("token_id").references(() => tokens.id, { onDelete: "set null" }),
+    tokenName: text("token_name"),
     intervalSeconds: integer("interval_seconds").notNull(),
     lastPolledAt: timestamp("last_polled_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),

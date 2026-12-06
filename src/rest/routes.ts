@@ -1647,7 +1647,7 @@ export async function registerRoutes(
   // browser session, never for a bearer token or a trusted loopback caller.
 
   // Printable, single-line text: these two values are shown on the approval
-  // page and become the token's name.
+  // page so the person can judge the request. They never name the token.
   const DeviceLabel = (max: number) =>
     z
       .string()
@@ -1658,6 +1658,9 @@ export async function registerRoutes(
   const DeviceStartBody = z.object({ clientName: DeviceLabel(60), hostname: DeviceLabel(120) });
   const DeviceTokenBody = z.object({ deviceCode: z.string().min(1).max(200) });
   const DeviceCodeParams = z.object({ userCode: z.string().min(1).max(32) });
+  // The approver names the token, under the rules of POST /v1/tokens. The
+  // web UI trims there before sending; here a blank name must not pass.
+  const DeviceApproveBody = z.object({ name: z.string().trim().pipe(CreateTokenInput.shape.name) });
 
   function publicBaseUrl(req: FastifyRequest): string {
     const configured = envValue(process.env.BOTNOTE_PUBLIC_URL);
@@ -1745,26 +1748,43 @@ export async function registerRoutes(
     }
   );
 
-  for (const [action, decision] of [
-    ["approve", "approved"],
-    ["deny", "denied"]
-  ] as const) {
-    app.post(
-      `/v1/auth/device/:userCode/${action}`,
-      {
-        config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
-        schema: {
-          tags: ["auth"],
-          summary: `${action === "approve" ? "Approve" : "Deny"} a device authorization. Browser session only.`,
-          params: DeviceCodeParams
-        }
-      },
-      async (req) => {
-        const { userCode } = DeviceCodeParams.parse(req.params);
-        return decideDeviceAuthorization(sessionScope(req), ctx.db, userCode, decision);
+  app.post(
+    "/v1/auth/device/:userCode/approve",
+    {
+      config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+      schema: {
+        tags: ["auth"],
+        summary:
+          "Approve a device authorization and name the token it creates. Browser session only.",
+        params: DeviceCodeParams,
+        body: DeviceApproveBody
       }
-    );
-  }
+    },
+    async (req) => {
+      const { userCode } = DeviceCodeParams.parse(req.params);
+      const { name } = DeviceApproveBody.parse(req.body);
+      return decideDeviceAuthorization(sessionScope(req), ctx.db, userCode, {
+        status: "approved",
+        tokenName: name
+      });
+    }
+  );
+
+  app.post(
+    "/v1/auth/device/:userCode/deny",
+    {
+      config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+      schema: {
+        tags: ["auth"],
+        summary: "Deny a device authorization. Browser session only.",
+        params: DeviceCodeParams
+      }
+    },
+    async (req) => {
+      const { userCode } = DeviceCodeParams.parse(req.params);
+      return decideDeviceAuthorization(sessionScope(req), ctx.db, userCode, { status: "denied" });
+    }
+  );
 
   // ----- members -----
 
