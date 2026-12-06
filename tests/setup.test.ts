@@ -167,6 +167,11 @@ async function setup(
       throw new Error("setup asked a question in a non-interactive test");
     },
     version: CLI_VERSION,
+    hostname: "test-host",
+    sleep: async () => {},
+    readStdin: () => {
+      throw new Error("setup read stdin without --token-stdin");
+    },
     exec: (bin, args, opts) => {
       const res = spawnSync(bin, args, { env, input: opts?.input, encoding: "utf8" });
       return { status: res.status ?? 1, stdout: res.stdout ?? "", stderr: res.stderr ?? "" };
@@ -545,6 +550,135 @@ describe("botnote setup against a remote daemon", () => {
     expect(code).toBe(1);
     expect(text).toContain(`cannot reach botnote at ${REMOTE}`);
     expect(snapshot()).toEqual(before);
+  });
+});
+
+describe("botnote setup approved in the browser", () => {
+  beforeEach(() => {
+    mkdirSync(file(".cursor"), { recursive: true });
+  });
+
+  /** A remote daemon that also speaks the device flow, answering polls from `script`. */
+  function deviceDaemon(script: Array<[number, unknown]>, seen: Array<{ url: string; body: any }> = []): typeof fetch {
+    const base = daemon("remote");
+    return (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") seen.push({ url, body: JSON.parse(String(init.body)) });
+      if (url.endsWith("/v1/auth/device")) {
+        return Response.json({
+          deviceCode: "bnd_secret-device-code",
+          userCode: "BCDF-GHJK",
+          verificationUri: `${REMOTE}/device`,
+          verificationUriComplete: `${REMOTE}/device?code=BCDF-GHJK`,
+          expiresIn: 600,
+          interval: 5
+        });
+      }
+      if (url.endsWith("/v1/auth/device/token")) {
+        const [status, body] = script.shift() ?? [400, { error: "authorization_pending" }];
+        return Response.json(body, { status });
+      }
+      return base(input, init);
+    }) as typeof fetch;
+  }
+
+  it("shows the link and code, waits at the daemon's pace, and stores the token like a pasted one", async () => {
+    const seen: Array<{ url: string; body: any }> = [];
+    const sleeps: number[] = [];
+    const { code, text } = await setup(["--yes", "--url", REMOTE, "--agent", "cursor"], {
+      fetch: deviceDaemon(
+        [
+          [400, { error: "authorization_pending" }],
+          [400, { error: "slow_down" }],
+          [400, { error: "authorization_pending" }],
+          [200, { token: TOKEN, name: "botnote CLI on test-host" }]
+        ],
+        seen
+      ),
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      }
+    });
+    expect(code, text).toBe(0);
+    expect(text).toContain(`${REMOTE}/device?code=BCDF-GHJK`);
+    expect(text).toContain("Code BCDF-GHJK, valid for 10 minutes");
+    expect(text).not.toContain(TOKEN);
+    expect(text).not.toContain("bnd_secret-device-code");
+    expect(seen[0]).toEqual({
+      url: `${REMOTE}/v1/auth/device`,
+      body: { clientName: "botnote CLI", hostname: "test-host" }
+    });
+    expect(seen.slice(1).every((c) => c.body.deviceCode === "bnd_secret-device-code")).toBe(true);
+    expect(sleeps).toEqual([5000, 5000, 10000, 10000]);
+    expect(json(".config", "botnote", "config.json")).toEqual({ baseUrl: REMOTE, token: TOKEN });
+    expect(json(".cursor", "mcp.json").mcpServers.botnote.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it("stops without changing anything when the request is denied or expires", async () => {
+    const before = snapshot();
+    const denied = await setup(["--yes", "--url", REMOTE], {
+      fetch: deviceDaemon([[400, { error: "access_denied" }]])
+    });
+    expect(denied.code).toBe(1);
+    expect(denied.text).toContain("denied in the browser");
+
+    const expired = await setup(["--yes", "--url", REMOTE], {
+      fetch: deviceDaemon([[400, { error: "expired_token" }]])
+    });
+    expect(expired.code).toBe(1);
+    expect(expired.text).toContain("expired before it was approved");
+
+    let polls = 0;
+    const never = await setup(["--yes", "--url", REMOTE], {
+      fetch: deviceDaemon([]),
+      sleep: async () => {
+        polls++;
+      }
+    });
+    expect(never.code).toBe(1);
+    expect(never.text).toContain("expired before it was approved");
+    expect(polls).toBe(120);
+    expect(calls()).toEqual([]);
+    expect(snapshot()).toEqual(before);
+  });
+
+  it("falls back to a pasted token when the daemon has no accounts to approve with", async () => {
+    const noAccounts = (async (input: string | URL | Request, init?: RequestInit) =>
+      String(input).endsWith("/v1/auth/device")
+        ? Response.json({ error: "device_auth_unavailable" }, { status: 400 })
+        : daemon("remote")(input, init)) as typeof fetch;
+
+    const unattended = await setup(["--yes", "--url", REMOTE], { fetch: noAccounts });
+    expect(unattended.code).toBe(1);
+    expect(unattended.text).toContain("--token-stdin");
+
+    const pasted = await setup(["--yes", "--url", REMOTE, "--agent", "cursor"], {
+      fetch: noAccounts,
+      interactive: true,
+      ask: async () => TOKEN
+    });
+    expect(pasted.code, pasted.text).toBe(0);
+    expect(json(".config", "botnote", "config.json").token).toBe(TOKEN);
+  });
+
+  it("takes a token from stdin with --token-stdin and checks it before saving", async () => {
+    const before = snapshot();
+    const wrong = await setup(["--yes", "--url", REMOTE, "--agent", "cursor", "--token-stdin"], {
+      fetch: daemon("remote"),
+      readStdin: () => `bn_${"0".repeat(48)}\n`
+    });
+    expect(wrong.code).toBe(1);
+    expect(wrong.text).toContain("rejected that token");
+    expect(snapshot()).toEqual(before);
+
+    const { code, text } = await setup(["--yes", "--url", REMOTE, "--agent", "cursor", "--token-stdin"], {
+      fetch: daemon("remote"),
+      readStdin: () => `${TOKEN}\n`
+    });
+    expect(code, text).toBe(0);
+    expect(text).not.toContain(TOKEN);
+    expect(json(".config", "botnote", "config.json")).toEqual({ baseUrl: REMOTE, token: TOKEN });
+    expect(json(".cursor", "mcp.json").mcpServers.botnote.headers.Authorization).toBe(`Bearer ${TOKEN}`);
   });
 });
 

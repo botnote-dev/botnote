@@ -6,6 +6,7 @@ import { purgeExpired } from "./service/entities.js";
 import { LOCK_KEYS, withAdvisoryLock } from "./service/locks.js";
 import { materializeScheduledRecurrences } from "./service/recurrence.js";
 import { resolveDefaultScope } from "./service/scope.js";
+import { pruneExpiredDeviceAuthorizations } from "./service/device_auth.js";
 import { pruneExpiredSessions } from "./service/sessions.js";
 import { DEFAULT_PORT, envValue } from "./config.js";
 import { authConfigFromEnv, isLoopback } from "./rest/auth.js";
@@ -108,9 +109,10 @@ async function runRest(): Promise<void> {
 
   const pruneSessions = async () => {
     try {
-      const run = await withAdvisoryLock(pool, LOCK_KEYS.sessionPrune, () =>
-        pruneExpiredSessions(db)
-      );
+      const run = await withAdvisoryLock(pool, LOCK_KEYS.sessionPrune, async () => {
+        await pruneExpiredDeviceAuthorizations(db);
+        return pruneExpiredSessions(db);
+      });
       if (!run.acquired) {
         app.log.debug("session prune skipped: another instance holds the lock");
         return;

@@ -117,6 +117,8 @@ Usage:
   botnote setup [--url URL] [--agent claude-code|codex|cursor]... [--yes]
                                            Connect the coding agents on this machine to botnote
                                            (MCP, skills, hooks); --check reports, --remove undoes
+                                           A remote daemon is approved in the browser, or takes
+                                           a token on stdin with --token-stdin
 
   botnote serve                            Run the daemon (botnote-server on PATH, else npx botnote-server)
 

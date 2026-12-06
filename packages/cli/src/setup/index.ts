@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import os from "node:os";
 import readline from "node:readline";
 import { Writable } from "node:stream";
 import { DEFAULT_BASE_URL, envValue, unreachableHint } from "../config.js";
@@ -23,6 +25,11 @@ export interface SetupDeps {
   /** A person is at the terminal and can answer a question. */
   interactive: boolean;
   ask: (question: string, opts?: { hidden?: boolean }) => Promise<string>;
+  /** Everything piped to the command, for --token-stdin. */
+  readStdin: () => string;
+  sleep: (ms: number) => Promise<void>;
+  /** Shown on the approval page and in the name of the token it creates. */
+  hostname: string;
   version: string;
 }
 
@@ -32,16 +39,17 @@ interface Options {
   yes: boolean;
   check: boolean;
   remove: boolean;
+  tokenStdin: boolean;
 }
 
 class SetupError extends Error {}
 class UsageError extends SetupError {}
 
 export const SETUP_USAGE =
-  "usage: botnote setup [--url URL] [--agent claude-code|codex|cursor]... [--yes] [--check] [--remove]";
+  "usage: botnote setup [--url URL] [--agent claude-code|codex|cursor]... [--yes] [--check] [--remove] [--token-stdin]";
 
 function parseOptions(argv: string[]): Options {
-  const opts: Options = { agents: [], yes: false, check: false, remove: false };
+  const opts: Options = { agents: [], yes: false, check: false, remove: false, tokenStdin: false };
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i]!.split(/=(.*)/s, 2) as [string, string | undefined];
     const value = () => {
@@ -71,11 +79,17 @@ function parseOptions(argv: string[]): Options {
       case "--remove":
         opts.remove = true;
         break;
+      case "--token-stdin":
+        opts.tokenStdin = true;
+        break;
       default:
         throw new UsageError(`unknown option ${argv[i]}\n${SETUP_USAGE}`);
     }
   }
   if (opts.check && opts.remove) throw new UsageError("--check and --remove cannot be combined");
+  if (opts.tokenStdin && (opts.check || opts.remove)) {
+    throw new UsageError("--token-stdin only applies when setup configures agents");
+  }
   return opts;
 }
 
@@ -140,7 +154,104 @@ async function checkReachable(deps: SetupDeps, url: string): Promise<void> {
   if (!res.ok) throw new SetupError(`${url}/health answered ${res.status}; is this a botnote daemon?`);
 }
 
-async function resolveToken(deps: SetupDeps, url: string): Promise<{ token?: string; note: string }> {
+const DEVICE_CLIENT_NAME = "botnote CLI";
+
+interface DeviceStart {
+  deviceCode: string;
+  userCode: string;
+  verificationUriComplete: string;
+  expiresIn: number;
+  interval: number;
+}
+
+async function postJson(deps: SetupDeps, url: string, body: unknown): Promise<{ status: number; body: any }> {
+  const res = await deps.fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000)
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+}
+
+/**
+ * Asks the daemon for a token that a signed-in person approves in the
+ * browser. Returns null when the daemon does not offer that (no accounts, or
+ * an older version), so the caller can fall back to a pasted token.
+ */
+async function requestDeviceToken(deps: SetupDeps, url: string): Promise<string | null> {
+  let started: { status: number; body: any };
+  try {
+    started = await postJson(deps, `${url}/v1/auth/device`, {
+      clientName: DEVICE_CLIENT_NAME,
+      hostname: deps.hostname.slice(0, 120) || "unknown host"
+    });
+  } catch {
+    return null;
+  }
+  if (started.status === 429) {
+    throw new SetupError(
+      `${url} has too many sign-in requests waiting. Try again in a few minutes, or pass a token with --token-stdin.`
+    );
+  }
+  const start = started.body as Partial<DeviceStart> | null;
+  if (started.status !== 200 || !start?.deviceCode || !start.userCode || !start.verificationUriComplete) {
+    return null;
+  }
+
+  deps.out("Approve this machine in a browser where you are signed in to botnote:");
+  deps.out(`  ${start.verificationUriComplete}`);
+  deps.out(
+    `Code ${start.userCode}, valid for ${Math.round((start.expiresIn ?? 600) / 60)} minutes. Waiting for approval... (a token can be piped in instead with --token-stdin)`
+  );
+
+  let interval = Math.max(1, start.interval ?? 5);
+  let waited = 0;
+  while (waited < (start.expiresIn ?? 600)) {
+    await deps.sleep(interval * 1000);
+    waited += interval;
+    let polled: { status: number; body: any };
+    try {
+      polled = await postJson(deps, `${url}/v1/auth/device/token`, { deviceCode: start.deviceCode });
+    } catch {
+      continue;
+    }
+    if (polled.status === 200 && typeof polled.body?.token === "string") {
+      deps.out("Approved.");
+      return polled.body.token;
+    }
+    const error: unknown = polled.body?.error;
+    if (error === "authorization_pending" || error === "rate_limited") continue;
+    if (error === "slow_down") {
+      interval += 5;
+      continue;
+    }
+    if (error === "access_denied") throw new SetupError("The request was denied in the browser. Nothing was changed.");
+    if (error === "expired_token") break;
+    throw new SetupError(
+      `${url} answered ${polled.status}${typeof error === "string" ? ` (${error})` : ""} while waiting for approval. Nothing was changed.`
+    );
+  }
+  throw new SetupError("The request expired before it was approved. Run setup again. Nothing was changed.");
+}
+
+async function saveVerified(deps: SetupDeps, url: string, raw: string): Promise<{ token: string; note: string }> {
+  const token = raw.trim();
+  if (!token.startsWith("bn_")) throw new SetupError("a botnote token starts with 'bn_'. Nothing was changed.");
+  if ((await probe(deps, url, token)) === "rejected") {
+    throw new SetupError(`${url} rejected that token. Nothing was changed.`);
+  }
+  writeCliConfig(deps.env, { baseUrl: url, token });
+  return { token, note: `token saved to ${tildePath(cliConfigPath(deps.env), deps.env)}` };
+}
+
+async function resolveToken(
+  deps: SetupDeps,
+  opts: Options,
+  url: string
+): Promise<{ token?: string; note: string }> {
+  if (opts.tokenStdin) return saveVerified(deps, url, deps.readStdin());
+
   const known = knownToken(url, deps.env);
   let rejected = false;
   if (known) {
@@ -160,19 +271,18 @@ async function resolveToken(deps: SetupDeps, url: string): Promise<{ token?: str
   const why = rejected
     ? `The token from ${known!.source} was rejected by ${url}.`
     : `${url} needs an API token and none is saved for it.`;
+  deps.out(why);
+  const approved = await requestDeviceToken(deps, url);
+  if (approved) return saveVerified(deps, url, approved);
+
+  const how = `Create a token in Settings -> API tokens (${url}/settings)`;
   if (!deps.interactive) {
     throw new SetupError(
-      `${why} Create one in Settings -> API tokens, save it with \`botnote login\` (or set BOTNOTE_TOKEN), then run setup again.`
+      `${how}, then pipe it to \`botnote setup --token-stdin\`, save it with \`botnote login\`, or set BOTNOTE_TOKEN. Nothing was changed.`
     );
   }
-  deps.out(`${why} Create one in Settings -> API tokens (${url}/settings).`);
-  const token = (await deps.ask("Token (bn_..., input hidden): ", { hidden: true })).trim();
-  if (!token.startsWith("bn_")) throw new SetupError("a botnote token starts with 'bn_'. Nothing was changed.");
-  if ((await probe(deps, url, token)) === "rejected") {
-    throw new SetupError(`${url} rejected that token. Nothing was changed.`);
-  }
-  writeCliConfig(deps.env, { baseUrl: url, token });
-  return { token, note: `token saved to ${tildePath(cliConfigPath(deps.env), deps.env)}` };
+  deps.out(`${how} and paste it here.`);
+  return saveVerified(deps, url, await deps.ask("Token (bn_..., input hidden): ", { hidden: true }));
 }
 
 /** For --check: the token the agents should hold, without asking for one. */
@@ -254,6 +364,7 @@ async function confirm(deps: SetupDeps, opts: Options, question: string): Promis
   if (!deps.interactive) {
     throw new SetupError("Nothing was changed: pass --yes to apply these steps without a prompt.");
   }
+  deps.out("");
   const answer = (await deps.ask(`${question} [Y/n] `)).trim().toLowerCase();
   return answer === "" || answer === "y" || answer === "yes";
 }
@@ -279,7 +390,6 @@ async function setup(argv: string[], deps: SetupDeps): Promise<number> {
     }
     const plans = agents.map((agent) => ({ agent, plan: agent.remove(ctx) }));
     for (const { agent, plan } of plans) printPlan(out, agent.name, plan);
-    out("");
     if (!(await confirm(deps, opts, "Remove these?"))) {
       out("Nothing was changed.");
       return 1;
@@ -320,7 +430,7 @@ async function setup(argv: string[], deps: SetupDeps): Promise<number> {
     return 1;
   }
   await checkReachable(deps, url);
-  const auth = await resolveToken(deps, url);
+  const auth = await resolveToken(deps, opts, url);
   target.token = auth.token;
   out(`Daemon ${url}: reachable, ${auth.note}`);
 
@@ -328,8 +438,8 @@ async function setup(argv: string[], deps: SetupDeps): Promise<number> {
   for (const { agent, plan } of plans) printPlan(out, agent.name, plan);
   const stepCount = plans.reduce((n, p) => n + p.plan.steps.length, 0);
   const problemCount = plans.reduce((n, p) => n + p.plan.problems.length, 0);
-  out("");
   if (stepCount === 0) {
+    out("");
     out(problemCount === 0 ? "Everything is already set up; nothing was changed." : "Nothing was changed.");
     out(otherClients(target));
     return problemCount === 0 ? 0 : 1;
@@ -387,6 +497,9 @@ function defaultDeps(): SetupDeps {
     out: (line) => process.stdout.write(`${line}\n`),
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     ask,
+    readStdin: () => readFileSync(0, "utf8"),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    hostname: os.hostname(),
     version: VERSION
   };
 }
