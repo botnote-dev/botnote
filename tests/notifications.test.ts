@@ -514,7 +514,7 @@ describe("asking for a decision", () => {
     expect(await decisions(ben)).toEqual([]);
   });
 
-  it("the add_worklog tool says who was asked", async () => {
+  it("the add_worklog tool cannot ask: the flag is not offered to agents and is ignored", async () => {
     const t = await task(annScope, sharedProject, "Asked over MCP");
     await server.listen({ port: 0, host: "127.0.0.1" });
     const { port } = server.server.address() as { port: number };
@@ -529,13 +529,11 @@ describe("asking for a decision", () => {
         name: "add_worklog",
         arguments: { id: `HOME-${t.sequenceId}`, body: "Flag on or off by default?", needsDecision: true }
       });
-      const text = (res.content as Array<{ text: string }>)[0]!.text;
-      expect(text).toContain("decision requested from ann");
-      expect(text).toContain("Do not continue this part until it is answered");
+      expect((res.content as Array<{ text: string }>)[0]!.text).not.toContain("decision");
     } finally {
       await client.close();
     }
-    expect(await decisions(ann)).toMatchObject([{ read: false, excerpt: "Flag on or off by default?" }]);
+    expect((await decisions(ann)).filter((i) => !i.read && i.excerpt === "Flag on or off by default?")).toEqual([]);
   });
 
   it("is refused on a memory", async () => {

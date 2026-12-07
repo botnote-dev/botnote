@@ -22,7 +22,8 @@ import {
 import type { NotificationItem, NotificationType } from "../api/types";
 import { Timestamp } from "../components/Timestamp";
 import { useDrawer } from "../hooks/useDrawer";
-import { groupInbox, sentence } from "../lib/inbox";
+import { StatusCircle, STATUS_LABEL } from "../components/tasks/icons";
+import { describe, groupInbox, sentence } from "../lib/inbox";
 import { MOD_KEY } from "../lib/modKey";
 import { usePageTitle } from "../lib/pageTitle";
 
@@ -31,6 +32,14 @@ const TYPE_ICON: Record<NotificationType, Icon> = {
   status_changed: ShuffleIcon,
   worklog_added: NotePencilIcon,
   decision_requested: QuestionIcon
+};
+
+// The icon carries the kind of event, so a mixed list can be scanned by colour.
+const TYPE_TONE: Record<NotificationType, string> = {
+  assigned: "bg-kumo-brand-tint text-kumo-link",
+  status_changed: "bg-kumo-warning-tint text-kumo-warning",
+  worklog_added: "bg-kumo-tint text-kumo-subtle",
+  decision_requested: "bg-kumo-warning-tint text-kumo-warning"
 };
 
 type Filter = "unread" | "all";
@@ -176,26 +185,61 @@ function InboxRow({
   onMarkRead: () => void;
 }) {
   const TypeIcon = TYPE_ICON[item.type];
+  const { actor, action } = describe(item);
+  const statusLabel = (status?: string) => (status && STATUS_LABEL[status]) || status || "";
   return (
-    <li className="group relative flex gap-3 px-3 py-2.5 hover:bg-kumo-tint/50">
+    <li className="group relative flex gap-3 px-3 py-3 hover:bg-kumo-tint/50">
       <span
         aria-hidden
         className={cn(
-          "mt-1.5 size-1.5 shrink-0 rounded-full",
+          "mt-2.5 size-1.5 shrink-0 rounded-full",
           item.read ? "bg-transparent" : "bg-kumo-brand"
         )}
       />
-      <TypeIcon size={15} className="mt-0.5 shrink-0 text-kumo-subtle" />
+      <span
+        aria-hidden
+        className={cn(
+          "grid size-7 shrink-0 place-items-center rounded-full",
+          TYPE_TONE[item.type],
+          item.read && "opacity-60"
+        )}
+      >
+        <TypeIcon size={15} />
+      </span>
       <button
         type="button"
         className="min-w-0 flex-1 text-left after:absolute after:inset-0"
         aria-label={`${item.read ? "" : "Unread: "}${sentence(item)}. ${item.entity.ref} ${item.entity.title ?? ""}`}
         onClick={onOpen}
       >
-        <TaskLine item={item} />
-        <div className="mt-0.5 text-xs text-kumo-subtle">{sentence(item)}</div>
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-1.5 text-sm leading-6",
+            item.read ? "text-kumo-subtle" : "text-kumo-default"
+          )}
+        >
+          <span className="font-semibold">{actor}</span>
+          {item.type === "status_changed" ? (
+            <>
+              <span className={cn(!item.read && "font-medium")}>changed the status</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 text-xs leading-5">
+                <StatusCircle status={item.payload.from ?? "open"} size={11} />
+                {statusLabel(item.payload.from)}
+                <span aria-hidden className="text-kumo-placeholder">→</span>
+                <StatusCircle status={item.payload.to ?? "open"} size={11} />
+                <b className="font-semibold">{statusLabel(item.payload.to)}</b>
+              </span>
+            </>
+          ) : (
+            <span className={cn(!item.read && "font-medium")}>{action}</span>
+          )}
+        </div>
+        <div className="flex min-w-0 items-baseline gap-1.5 text-xs text-kumo-subtle">
+          <span className="shrink-0 font-mono text-xxs tabular-nums">{item.entity.ref}</span>
+          <span className="min-w-0 truncate">{item.entity.title || "Untitled task"}</span>
+        </div>
         {item.excerpt && (
-          <div className="mt-0.5 line-clamp-2 text-xs text-kumo-placeholder">{item.excerpt}</div>
+          <div className="mt-1 line-clamp-2 text-xs text-kumo-placeholder">{item.excerpt}</div>
         )}
       </button>
       <div className="relative z-10 flex shrink-0 flex-col items-end gap-1">
