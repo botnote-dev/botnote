@@ -1,10 +1,9 @@
 import type { NotificationItem } from "../api/types";
 import { STATUS_LABEL } from "../components/tasks/icons";
 
-/** "Ben" for a person, "Ben (agent)" for something their agent did. */
+/** The person behind the event. Their agent acts in their name, so it reads the same. */
 export function actorName(item: NotificationItem): string {
-  if (!item.actor) return "Someone";
-  return item.actor.agent ? `${item.actor.name} (agent)` : item.actor.name;
+  return item.actor?.name ?? "Someone";
 }
 
 const statusWord = (status: string | undefined): string =>

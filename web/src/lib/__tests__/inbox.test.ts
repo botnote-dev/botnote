@@ -26,7 +26,7 @@ describe("sentence", () => {
     expect(sentence(item({ type: "worklog_added" }))).toBe("Ben added a worklog entry");
     expect(
       sentence(item({ type: "worklog_added", eventCount: 10, actor: { name: "Ben", agent: true } }))
-    ).toBe("Ben (agent) added 10 worklog entries");
+    ).toBe("Ben added 10 worklog entries");
     expect(sentence(item({ actor: null }))).toBe("Someone assigned this to you");
   });
 
