@@ -339,10 +339,10 @@ describe("what puts an item in someone's Inbox", () => {
     expect((await inbox(ann)).map((i) => i.type)).toEqual(["assigned"]);
   });
 
-  it("ten worklog entries by someone else are one item with the last excerpt", async () => {
+  it("worklog entries by someone else do not notify", async () => {
     const t = await created(ann, { title: "Busy task" });
     for (let i = 1; i <= 10; i++) await log(ben, t.id, `entry ${i}`);
-    expect(await inbox(ann)).toMatchObject([{ type: "worklog_added", eventCount: 10, excerpt: "entry 10" }]);
+    expect(await inbox(ann)).toEqual([]);
   });
 
   it("nothing for what I or my own agent do to my task", async () => {
@@ -361,7 +361,7 @@ describe("what puts an item in someone's Inbox", () => {
     await log(benToken, t.id, "agent progress");
     await patch(benToken, t.id, { status: "done" });
     const items = await inbox(ann);
-    expect(items.map((i) => i.type).sort()).toEqual(["status_changed", "worklog_added"]);
+    expect(items.map((i) => i.type).sort()).toEqual(["status_changed"]);
     for (const item of items) expect(item.actor).toMatchObject({ name: "Ben", agent: true });
   });
 
@@ -577,7 +577,7 @@ describe("asking for a decision", () => {
     await post(annToken, res.json().id, { body: "Which API?", needsDecision: true });
     const types = async (who: Who) =>
       ((await call("GET", "/v1/notifications", who)).json() as Array<{ type: string }>).map((i) => i.type);
-    expect(await types(ben)).toEqual(["worklog_added"]);
+    expect(await types(ben)).toEqual([]);
     expect(await types(ann)).toEqual(["decision_requested"]);
   });
 });
