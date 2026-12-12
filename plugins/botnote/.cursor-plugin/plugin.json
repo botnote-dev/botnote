@@ -1,6 +1,6 @@
 {
   "name": "botnote",
-  "version": "0.5.12",
+  "version": "0.5.13",
   "description": "Agent-native tasks, notes, memory, and project context for Cursor.",
   "author": {
     "name": "Jianhua Wang"
@@ -21,7 +21,7 @@
       "url": "${BOTNOTE_URL}/mcp",
       "headers": {
         "Authorization": "Bearer ${BOTNOTE_TOKEN}",
-        "X-Botnote-Plugin-Version": "0.5.12"
+        "X-Botnote-Plugin-Version": "0.5.13"
       }
     }
   },
