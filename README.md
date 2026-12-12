@@ -379,20 +379,20 @@ from when the previous occurrence was actually completed.
 
 ## Inbox
 
-Once an instance has accounts, each person has an Inbox in the web UI. Three
+Once an instance has accounts, each person has an Inbox in the web UI. Two
 things put an item there:
 
 - someone else assigns you a task;
 - someone else changes the status of a task assigned to you, or writes a
-  worklog entry on it (ten entries are one item);
-- your own agent calls `add_worklog` with `needsDecision: true` because it
-  cannot continue without your choice.
+  worklog entry on it (ten entries are one item).
 
-What you or your own agent do to your tasks never notifies you. You answer a
-decision by writing on the task, from the Inbox or the task itself, and the
-agent's next session finds the answer at the top of its opening brief. An
-instance without accounts has no Inbox, because there is no person to
-address. Design notes: [docs/inbox-notifications-design.md](docs/inbox-notifications-design.md).
+What you or your own agent do to your tasks never notifies you. An instance
+without accounts has no Inbox, because there is no person to address. Design
+notes: [docs/inbox-notifications-design.md](docs/inbox-notifications-design.md).
+
+Agents cannot ask for a decision through the Inbox at the moment: the
+`needsDecision` flag described in the design notes is switched off in the MCP
+tools, because an answer only reached the agent at its next session.
 
 ## Your data
 

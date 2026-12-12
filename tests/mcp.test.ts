@@ -641,20 +641,21 @@ describe("botnote MCP", () => {
     expect(mentionsRemainingWork(body, "BOT-268")).toBe(nudge);
   });
 
-  it("add_worklog with needsDecision on an instance without accounts writes the entry and says nobody is notified", async () => {
+  it("add_worklog offers no way to ask for a decision and ignores the old flag", async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === "add_worklog")!;
+    expect(JSON.stringify(tool)).not.toContain("needsDecision");
+
     await client.callTool({ name: "create_project", arguments: { key: "NDC", name: "Needs decision" } });
     await client.callTool({ name: "create_task", arguments: { projectId: "NDC", title: "Blocked" } });
     const text = textOf(
       await client.callTool({
         name: "add_worklog",
-        arguments: { id: "NDC-1", body: "Keychain or file? Still need to pick one.", needsDecision: true }
+        arguments: { id: "NDC-1", body: "Keychain or file?", needsDecision: true }
       })
     );
     expect(text).toContain("added worklog entry");
-    expect(text).toContain("no member to notify");
-    expect(text).not.toContain("parentId=NDC-1");
-    const listed = textOf(await client.callTool({ name: "list_worklog", arguments: { id: "NDC-1" } }));
-    expect(listed).toContain("Keychain or file?");
+    expect(text).not.toContain("decision");
     const [{ n }] = (await rawDb.execute<{ n: string }>(sql`SELECT count(*) AS n FROM notifications`)).rows as [{ n: string }];
     expect(Number(n)).toBe(0);
   });

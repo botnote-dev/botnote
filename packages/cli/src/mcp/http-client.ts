@@ -326,8 +326,6 @@ export interface EntityDTO {
   parentId: string | null;
   actorKind: string;
   actorTokenId?: string | null;
-  /** The person the write acted for; null on an instance without accounts. */
-  authorUserId?: string | null;
   /** Resolved author: label is the person's name; on a server without accounts
    *  the token name, else actorKind. */
   actor?: { kind: string; label: string; user?: string; token?: string };
@@ -491,7 +489,6 @@ export interface CreateWorklogEntryBody {
   body: string;
   actorKind?: string;
   metadata?: Record<string, unknown>;
-  needsDecision?: boolean;
   idempotencyKey?: string;
 }
 

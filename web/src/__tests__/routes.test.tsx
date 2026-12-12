@@ -42,7 +42,8 @@ describe("renamed routes", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Inbox" })).toBeTruthy();
     expect(screen.getByTestId("location").textContent).toBe("/inbox");
     expect(await screen.findByText("Rotate the certificates")).toBeTruthy();
-    expect(screen.getByText("Ben assigned this to you")).toBeTruthy();
+    expect(screen.getByText("Ben")).toBeTruthy();
+    expect(screen.getByText("assigned this to you")).toBeTruthy();
     const link = await screen.findByRole("link", { name: /Inbox/ });
     expect(link.textContent).toContain("99+");
   });

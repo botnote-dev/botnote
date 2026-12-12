@@ -1,31 +1,42 @@
 import type { NotificationItem } from "../api/types";
 import { STATUS_LABEL } from "../components/tasks/icons";
 
-/** "Ben" for a person, "Ben (agent)" for something their agent did. */
+/** The person behind the event. Their agent acts in their name, so it reads the same. */
 export function actorName(item: NotificationItem): string {
-  if (!item.actor) return "Someone";
-  return item.actor.agent ? `${item.actor.name} (agent)` : item.actor.name;
+  return item.actor?.name ?? "Someone";
 }
 
 const statusWord = (status: string | undefined): string =>
   (status && (STATUS_LABEL as Record<string, string>)[status]?.toLowerCase()) || status || "another status";
 
-/** What happened, as the sentence shown on an Inbox row. */
-export function sentence(item: NotificationItem): string {
-  const who = actorName(item);
+/** Who did what, as the two halves of the headline on an Inbox row. */
+export function describe(item: NotificationItem): { actor: string; action: string } {
+  const actor = actorName(item);
   switch (item.type) {
     case "assigned":
-      return `${who} assigned this to you`;
+      return { actor, action: "assigned this to you" };
     case "status_changed":
-      return `${who} changed the status from ${statusWord(item.payload.from)} to ${statusWord(item.payload.to)}`;
+      return {
+        actor,
+        action: `changed the status from ${statusWord(item.payload.from)} to ${statusWord(item.payload.to)}`
+      };
     case "worklog_added":
-      return item.eventCount > 1
-        ? `${who} added ${item.eventCount} worklog entries`
-        : `${who} added a worklog entry`;
+      return {
+        actor,
+        action: item.eventCount > 1 ? `added ${item.eventCount} worklog entries` : "added a worklog entry"
+      };
     case "decision_requested":
-      if (!item.read) return "Your agent is waiting for your decision";
-      return item.payload.answerId ? "You answered your agent's question" : "Your agent's question was closed without an answer";
+      if (!item.read) return { actor: "Your agent", action: "is waiting for your decision" };
+      return item.payload.answerId
+        ? { actor: "You", action: "answered your agent's question" }
+        : { actor: "Your agent's question", action: "was closed without an answer" };
   }
+}
+
+/** The same as one sentence, for screen readers. */
+export function sentence(item: NotificationItem): string {
+  const { actor, action } = describe(item);
+  return `${actor} ${action}`;
 }
 
 export interface InboxSections {
