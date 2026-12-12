@@ -79,8 +79,8 @@ function chipTooltip(task: Entity, project?: Project): string {
  * A calendar task chip. The title comes first and may wrap to two lines;
  * status, sub-task ring, recurrence and priority sit beside it, and the parent
  * of a sub-task shows on hover or focus. `compact` keeps only the project bar,
- * a one-line title and the ring, for month cells. An overdue chip carries a
- * thin red left edge instead of a tinted background.
+ * a one-line title and the ring, for month cells. An overdue chip has a
+ * red title instead of a tinted background or an extra edge.
  */
 export function TaskChip({
   task,
@@ -102,6 +102,8 @@ export function TaskChip({
         : isUntitled(task)
           ? "italic text-kumo-subtle"
           : "text-kumo-default";
+  // Overdue shows in the title colour: an extra edge next to the project stripe read as a bracket.
+  const tone = overdue ? "text-kumo-danger" : titleTone;
 
   return (
     <div
@@ -121,9 +123,9 @@ export function TaskChip({
         e.preventDefault();
         drawer.open(task.id);
       }}
-      className={`group w-full text-left flex gap-1 pl-0.5 pr-1 rounded-sm border-l-2 text-xs hover:bg-kumo-fill focus-visible:bg-kumo-fill transition-colors cursor-grab active:cursor-grabbing ${
+      className={`group w-full text-left flex gap-1 pl-0.5 pr-1 rounded-sm text-xs hover:bg-kumo-fill focus-visible:bg-kumo-fill transition-colors cursor-grab active:cursor-grabbing ${
         compact ? "h-5 items-center" : "py-1"
-      } ${overdue ? "border-kumo-danger" : "border-transparent"}`}
+      }`}
       title={chipTooltip(task, project)}
     >
       <span
@@ -132,14 +134,14 @@ export function TaskChip({
       />
       {compact ? (
         <>
-          <span className={`truncate flex-1 min-w-0 ${titleTone}`}>{displayTitle(task)}</span>
+          <span className={`truncate flex-1 min-w-0 ${tone}`}>{displayTitle(task)}</span>
           {task.subtasks && <SubtaskProgress counts={task.subtasks} ringOnly />}
         </>
       ) : (
         <div className="flex-1 min-w-0">
           <div className="flex items-start gap-1">
             <StatusPickerButton task={task} size={11} className="mt-[2.5px]" />
-            <span className={`flex-1 min-w-0 line-clamp-2 break-words leading-4 ${titleTone}`}>
+            <span className={`flex-1 min-w-0 line-clamp-2 break-words leading-4 ${tone}`}>
               {displayTitle(task)}
             </span>
             {(task.subtasks || isRecurring(task) || task.priority !== "none") && (
