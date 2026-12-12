@@ -285,24 +285,11 @@ export async function addWorklogEntry(
   if (input.needsDecision && parent.kind !== "task") {
     throw clientError("a decision can only be requested on a task", 400);
   }
-  // An entry on someone else's task tells its assignee, however many follow.
-  const recipient =
-    parent.kind === "task" && scope.userId && parent.assigneeUserId && parent.assigneeUserId !== scope.userId
-      ? parent.assigneeUserId
-      : null;
   const writer = scope.userId;
   const actor = { actorUserId: writer, actorTokenId: attribution.actorTokenId ?? null };
   const afterInsert = async (tx: Executor, row: Entity) => {
-    if (recipient) {
-      await emitNotification(tx, {
-        workspaceId: scope.workspaceId,
-        recipientUserId: recipient,
-        type: "worklog_added",
-        entityId: parent.id,
-        sourceEntityId: row.id,
-        ...actor
-      });
-    }
+    // A worklog entry notifies nobody: nightly agent runs alone would bury
+    // the assignments and status changes the Inbox is for.
     if (!writer || parent.kind !== "task") return;
     if (input.needsDecision) {
       // The question goes to the person the writer acts for: they started
