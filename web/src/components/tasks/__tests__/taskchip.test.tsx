@@ -102,13 +102,14 @@ describe("TaskChip", () => {
     expect(screen.getByRole("img", { name: "Repeats" })).toBeInTheDocument();
   });
 
-  it("marks an overdue task with a red edge and no red fill", () => {
+  it("marks an overdue task with a red title, no edge and no fill", () => {
     const dueAt = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
     for (const compact of [false, true]) {
       const { unmount } = wrap(<TaskChip task={makeTask({ dueAt })} project={project} compact={compact} />);
       const chip = screen.getByTitle(/Overdue · was due/);
       expect(chip).toHaveAttribute("data-overdue", "true");
-      expect(chip.className).toContain("border-kumo-danger");
+      expect(chip.className).not.toContain("border-kumo-danger");
+      expect(chip.innerHTML).toContain("text-kumo-danger");
       expect(chip.className).not.toContain("bg-kumo-danger");
       unmount();
     }
@@ -118,7 +119,7 @@ describe("TaskChip", () => {
     wrap(<TaskChip task={makeTask()} project={project} />);
     const chip = screen.getByTitle("BOT-137 · Wire the chips");
     expect(chip).not.toHaveAttribute("data-overdue");
-    expect(chip.className).not.toContain("border-kumo-danger");
+    expect(chip.innerHTML).not.toContain("text-kumo-danger");
   });
 
   it("compact keeps the ring but drops the numbers and the parent line", () => {
