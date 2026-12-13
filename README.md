@@ -383,8 +383,9 @@ Once an instance has accounts, each person has an Inbox in the web UI. Two
 things put an item there:
 
 - someone else assigns you a task;
-- someone else changes the status of a task assigned to you, or writes a
-  worklog entry on it (ten entries are one item).
+- someone else changes the status of a task assigned to you.
+
+Worklog entries never notify: agents write too many of them.
 
 What you or your own agent do to your tasks never notifies you. An instance
 without accounts has no Inbox, because there is no person to address. Design
