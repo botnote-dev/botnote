@@ -1812,13 +1812,8 @@ const ACTOR_AVATAR: Record<string, { icon: Icon; className: string }> = {
   system: { icon: GearSixIcon, className: "bg-kumo-fill text-kumo-subtle" }
 };
 
-/**
- * Who wrote a timeline entry. A person's own entry shows their face; an
- * agent's keeps the robot, so the two are told apart at a glance.
- */
 function ActorAvatar({ kind, person }: { kind: string; person?: { id: string; name: string } | null }) {
-  const { icon: AvatarIcon, className } = ACTOR_AVATAR[kind] ?? ACTOR_AVATAR.system!;
-  if (kind === "human" && person) {
+  if (person) {
     return (
       <MemberAvatar
         id={person.id}
@@ -1828,6 +1823,7 @@ function ActorAvatar({ kind, person }: { kind: string; person?: { id: string; na
       />
     );
   }
+  const { icon: AvatarIcon, className } = ACTOR_AVATAR[kind] ?? ACTOR_AVATAR.system!;
   return (
     <span
       className={cn(
@@ -1841,15 +1837,9 @@ function ActorAvatar({ kind, person }: { kind: string; person?: { id: string; na
 }
 
 function actorName(entity: Entity): string {
-  const label = entity.actor?.label ?? entity.actorKind;
-  return label === entity.actorKind ? label.charAt(0).toUpperCase() + label.slice(1) : label;
-}
-
-function actorHint(entity: Entity): string | undefined {
-  const { actor } = entity;
-  if (!actor?.user) return undefined;
-  if (entity.actorKind !== "agent") return actor.user;
-  return actor.token ? `${actor.user}'s agent, token "${actor.token}"` : `${actor.user}'s agent`;
+  const label = actorText(entity);
+  if (entity.actor?.user || label !== entity.actorKind) return label;
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 function WorklogEntry({
@@ -1875,7 +1865,7 @@ function WorklogEntry({
       />
       <div className="min-w-0 flex-1">
         <div className="flex h-6 items-center gap-2 text-xs">
-          <span className="truncate font-medium text-kumo-default" title={actorHint(entry)}>
+          <span className="truncate font-medium text-kumo-default" title={entry.actor?.user}>
             {actorName(entry)}
           </span>
           {waiting ? (

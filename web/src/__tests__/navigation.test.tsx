@@ -77,6 +77,28 @@ describe("tasks page URL", () => {
   });
 });
 
+it("counts a late task that has started only once in the Today breakdown", async () => {
+  stubBrowser((url) => {
+    if (url.pathname === "/v1/tasks/range") {
+      return {
+        body: {
+          scheduled: [
+            { ...TASK, id: "done", status: "done" },
+            { ...TASK, id: "started", status: "in_progress" },
+            { ...TASK, id: "open" }
+          ],
+          overdue: [{ ...TASK, id: "late", status: "in_progress", dueAt: "2020-01-01T12:00:00Z" }]
+        }
+      };
+    }
+  });
+  renderApp("/today");
+  const bar = await screen.findByRole("progressbar", { name: "Tasks done today" });
+  expect(bar).toHaveAttribute("aria-valuenow", "1");
+  expect(bar).toHaveAttribute("aria-valuemax", "4");
+  expect(bar).toHaveAttribute("aria-valuetext", "1 of 4 done · 1 in progress · 1 open · 1 overdue, including 1 in progress");
+});
+
 describe("settings sections", () => {
   it("sends /settings to the first section", async () => {
     renderApp("/settings");
