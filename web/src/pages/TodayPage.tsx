@@ -43,9 +43,6 @@ export function TodayPage() {
     projectMap
   );
   const scheduled = sortTasks(data?.scheduled ?? [], sort, projectMap);
-  const total = overdue.length + scheduled.length;
-  const done = scheduled.filter((t) => t.status === "done").length;
-  const inProgress = [...overdue, ...scheduled].filter((t) => t.status === "in_progress").length;
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
@@ -60,7 +57,7 @@ export function TodayPage() {
               <ViewOptionsMenu sort={sort} setSort={setSort} group={group} setGroup={setGroup} />
             </div>
           </div>
-          {!isLoading && total > 0 && <Progress done={done} total={total} inProgress={inProgress} overdue={overdue.length} />}
+          {!isLoading && <Progress scheduled={scheduled} overdue={overdue} />}
         </header>
 
         {isLoading && <div className="text-sm text-kumo-subtle">Loading…</div>}
@@ -99,50 +96,76 @@ export function TodayPage() {
   );
 }
 
-function Progress({
-  done,
-  total,
-  inProgress,
-  overdue
-}: {
-  done: number;
-  total: number;
-  inProgress: number;
-  overdue: number;
-}) {
-  const pct = Math.round((done / total) * 100);
-  const startedPct = Math.round((inProgress / total) * 100);
+function Progress({ scheduled, overdue }: { scheduled: Entity[]; overdue: Entity[] }) {
+  const total = scheduled.length + overdue.length;
+  if (!total) return null;
+
+  // A late task can be in progress, but it belongs to the overdue segment only.
+  const done = scheduled.filter((t) => t.status === "done").length;
+  const inProgress = scheduled.filter((t) => t.status === "in_progress").length;
+  const open = scheduled.length - done - inProgress;
+  const overdueInProgress = overdue.filter((t) => t.status === "in_progress").length;
+  const pct = done === total ? 100 : Math.min(99, Math.round((done / total) * 100));
+  const remaining = [
+    { label: "in progress", count: inProgress, color: "bg-kumo-warning/80 dark:bg-(--text-color-kumo-warning)" },
+    { label: "open", count: open, color: "bg-(--text-color-kumo-subtle)/40 dark:bg-(--text-color-kumo-subtle)/60" },
+    {
+      label: "overdue",
+      count: overdue.length,
+      color: "bg-kumo-danger/90 dark:bg-(--text-color-kumo-danger)",
+      detail: overdueInProgress ? `, including ${overdueInProgress} in progress` : ""
+    }
+  ].filter((part) => part.count > 0);
+  const segments = [
+    { label: "done", count: done, color: "bg-(--text-color-kumo-brand)" },
+    ...remaining
+  ];
+  const summary = [
+    `${done} of ${total} done`,
+    ...remaining.map(({ count, label, detail }) => `${count} ${label}${detail ?? ""}`)
+  ].join(" · ");
+
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-      <span className="tabular-nums text-kumo-default">
-        <span className="font-semibold">{done}</span>
-        <span className="text-kumo-subtle"> / {total} done</span>
-      </span>
-      {inProgress > 0 && (
-        <span className="tabular-nums text-kumo-warning">
-          <span className="font-semibold">{inProgress}</span> in progress
-        </span>
-      )}
-      {overdue > 0 && (
-        <span className="tabular-nums text-kumo-danger">
-          <span className="font-semibold">{overdue}</span> overdue
-        </span>
-      )}
-      <div
-        className="order-last flex h-1.5 min-w-24 basis-full overflow-hidden rounded-full bg-kumo-fill sm:order-none sm:flex-1 sm:basis-0"
-        role="progressbar"
-        aria-valuenow={done}
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-label={`Tasks done today: ${done} of ${total}, ${inProgress} in progress, ${overdue} overdue`}
-      >
-        <div className="h-full bg-kumo-brand transition-all" style={{ width: `${pct}%` }} />
+    <div className="@container">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs tabular-nums" title={summary}>
+        <div className="flex items-baseline gap-2">
+          <span className="text-lg font-semibold text-kumo-brand">{pct}%</span>
+          <span className="text-kumo-subtle">
+            {done} of {total} done
+          </span>
+        </div>
+        {remaining.length > 0 && (
+          <div className="order-last flex flex-wrap gap-x-4 gap-y-1 @lg:order-none @lg:ml-auto">
+            {remaining.map(({ label, count, color }) => (
+              <span key={label} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className={`size-2 rounded-full ${color}`} />
+                <span className={label === "overdue" ? "text-kumo-danger" : "text-kumo-subtle [&>span]:text-kumo-default"}>
+                  <span className="font-semibold">{count}</span> {label}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
         <div
-          className="h-full bg-kumo-warning/70 transition-all"
-          style={{ width: `${startedPct}%` }}
-        />
+          className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full"
+          role="progressbar"
+          aria-label="Tasks done today"
+          aria-valuetext={summary}
+          aria-valuenow={done}
+          aria-valuemin={0}
+          aria-valuemax={total}
+        >
+          {segments.map(({ label, count, color }) =>
+            count > 0 ? (
+              <span
+                key={label}
+                className={`min-w-1 basis-0 rounded-xs ${color} motion-safe:transition-[flex-grow]`}
+                style={{ flexGrow: count }}
+              />
+            ) : null
+          )}
+        </div>
       </div>
-      <span className="tabular-nums text-kumo-subtle">{pct}%</span>
     </div>
   );
 }

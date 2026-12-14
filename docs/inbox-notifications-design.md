@@ -157,8 +157,8 @@ See Visibility.
 - `actor_user_id` joins `users` for the name, with `userNames()` from
   `src/service/members.ts`, which also resolves people who have left.
   `actor_token_id` joins `tokens` for the agent's label, with `tokenLabels()`
-  from `src/service/tokens.ts`. The display follows the existing convention:
-  "Ben" for a person, "Ben (agent)" for a member's agent.
+  from `src/service/tokens.ts`. The display uses the member's name, "Ben",
+  whether the member or their agent made the change.
 
 ### Indexes
 
@@ -286,7 +286,7 @@ What follows from it:
 | Who made the write | Notifies me? | Why |
 |---|---|---|
 | Another member, in the browser | Yes | Shown as "Ben". |
-| Another member's agent (a token owned by Ben) | Yes | `scope.userId` is Ben. Shown as "Ben (agent)". Ben is accountable for what his agent does. |
+| Another member's agent (a token owned by Ben) | Yes | `scope.userId` is Ben. Shown as "Ben". Ben is accountable for what his agent does. |
 | Me, in the browser | No | |
 | My own agent (a token owned by me) | No for events 1 and 2 | The agent acts as me. I started the session and read its output. If it notified me, every working session would fill my own Inbox, and the items that matter would drown. |
 | My own agent, asking for a decision | Yes | Event 3 exists for exactly this. It is explicit, so it is never noise. |
@@ -300,7 +300,7 @@ person.
 Rejected: notifying me about my own agent's changes (the volume problem
 above), and treating another member's agent differently from that member
 (there is no reason for a person to care which of Ben's tools made the
-change; the label still says "(agent)").
+change).
 
 ## Which writes produce which notification
 
@@ -369,7 +369,7 @@ See the next section. Emitted by `addWorklogEntry()` when the entry carries
 There is at most one unread item per recipient, task and type.
 
 - Ten worklog entries in an hour on one task give one unread item: "Ben
-  (agent) added 10 worklog entries", showing the latest excerpt and the
+  added 10 worklog entries", showing the latest excerpt and the
   latest time. `event_count` is 10.
 - Once I mark it read, the next entry starts a new item. That is the signal I
   want: something happened since I last looked.
@@ -576,7 +576,7 @@ What happens on changes:
 | A task moves out of a shared project, or into a private one (`update()`) | Hidden by the read-time join. Not deleted; pruned by retention. If the task moves back, the item reappears, which is correct. |
 | A task is trashed (`remove()`) | Hidden while `deleted_at` is set. Restoring brings the items back. Purging deletes them through the foreign key. |
 | A task is reassigned away from me | Existing items stay; the task is still visible to me in a shared project. |
-| A token is revoked | `actor_token_id` becomes null. The item then reads as the person, without "(agent)". |
+| A token is revoked | `actor_token_id` becomes null. The displayed member name does not change. |
 
 The count uses the same query as the list, so the badge never shows a number
 the page cannot explain.
@@ -732,7 +732,7 @@ A single column, `max-w-3xl`, like the Backlog and Trash pages.
  ┌──────────────────────────────────────────────────────────────────┐
  │ ● (B) Ben assigned you  HOME-41  Book the plumber        09:12 ✓ │
  │──────────────────────────────────────────────────────────────────│
- │ ● (B) Ben (agent) added 10 worklog entries  BOT-198      08:40 ✓ │
+ │ ● (B) Ben added 10 worklog entries  BOT-198              08:40 ✓ │
  │       Rename Inbox to Backlog                                    │
  │       "Routes moved; redirect from /inbox in place. Next: …"     │
  │──────────────────────────────────────────────────────────────────│
@@ -809,7 +809,7 @@ gets a small dot when the unread count is above zero.
  │ │ ● (B) Ben assigned you     09:12 │ │
  │ │   HOME-41 Book the plumber    ✓  │ │
  │ │──────────────────────────────────│ │
- │ │ ● (B) Ben (agent) added 10       │ │
+ │ │ ● (B) Ben added 10               │ │
  │ │   worklog entries          08:40 │ │
  │ │   BOT-198 Rename Inbox to…    ✓  │ │
  │ └──────────────────────────────────┘ │
@@ -921,7 +921,7 @@ an account has no Inbox until they create one.
     re-prioritised or edited by someone else.** Recommended: accept. Add
     types later one at a time, after seeing how much the three produce.
 12. **The `botnote` CLI uses a token, so its writes count as an agent's.**
-    Recommended: accept. It only affects the "(agent)" label.
+    Recommended: accept. The Inbox still shows the member's name.
 
 ## Task breakdown
 

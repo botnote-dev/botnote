@@ -612,7 +612,7 @@ describe("tokens", () => {
 
     await ok(call("PATCH", `/v1/entities/${task.id}`, ann, { status: "in_progress" }));
     const brief = await ok(call("POST", "/v1/opening-brief", ann, { projectId: ids.shared, format: "text" }));
-    expect(JSON.stringify(brief)).toContain("by Ben (agent): Oiled the hinge");
+    expect(brief.markdown).toContain("by Ben: Oiled the hinge");
   });
 
   it("tell a session who it acts as", async () => {

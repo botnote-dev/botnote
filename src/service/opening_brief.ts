@@ -203,7 +203,7 @@ export async function openingBrief(
   for (const w of latestWorklog) {
     const person = w.authorUserId ? people.get(w.authorUserId) : undefined;
     const token = w.actorTokenId ? tokens.get(w.actorTokenId) : undefined;
-    if (person) actorLabels[w.id] = w.actorKind === "agent" ? `${person} (agent)` : person;
+    if (person) actorLabels[w.id] = person;
     else if (token) actorLabels[w.id] = token;
   }
 
