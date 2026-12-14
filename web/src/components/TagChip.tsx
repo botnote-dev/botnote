@@ -11,7 +11,7 @@ export function TagChip({ tag, className }: { tag: string; className?: string })
   return (
     <Badge
       variant="secondary"
-      className={cn("flex-initial shrink min-w-0 max-w-32 px-1.5 text-[11px]", className)}
+      className={cn("flex-initial shrink min-w-0 max-w-32 px-1.5 text-xxs", className)}
     >
       <span className="truncate min-w-0" title={tag}>
         {tag}

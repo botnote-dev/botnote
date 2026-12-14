@@ -14,10 +14,16 @@ export function IconColorPicker({
   onColorChange: (color: string) => void;
 }) {
   return (
-    <div className="space-y-2">
+    <details className="space-y-3 rounded-lg border border-kumo-line p-3">
+      <summary className="cursor-pointer text-sm font-medium">
+        <span className="inline-flex items-center gap-2 align-middle">
+          <ProjectIcon color={color} icon={icon} size={16} />
+          Icon and color
+        </span>
+      </summary>
       <div>
         <div className="mb-1.5 text-base font-medium text-kumo-default">Color</div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="grid grid-cols-6 gap-2 sm:grid-cols-11">
           {PROJECT_COLORS.map((c) => (
             <button
               key={c.value}
@@ -38,7 +44,7 @@ export function IconColorPicker({
       </div>
       <div>
         <div className="mb-1.5 text-base font-medium text-kumo-default">Icon</div>
-        <div className="flex flex-wrap gap-1">
+        <div className="grid grid-cols-7 gap-2 sm:grid-cols-10">
           {PROJECT_ICONS.map((i) => (
             <button
               key={i.name}
@@ -58,6 +64,6 @@ export function IconColorPicker({
           ))}
         </div>
       </div>
-    </div>
+    </details>
   );
 }

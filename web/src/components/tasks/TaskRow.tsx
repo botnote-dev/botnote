@@ -69,7 +69,7 @@ export function TaskRow({
       className={`group flex cursor-pointer gap-2 border-b border-kumo-hairline px-3 transition-colors hover:bg-kumo-tint ${
         compact
           ? "h-7 items-center text-xs"
-          : "items-start py-2 text-sm sm:h-9 sm:items-center sm:py-0"
+          : "items-start py-2 text-sm sm:h-10 sm:items-center sm:py-0"
       } ${draggable ? "active:cursor-grabbing" : ""}`}
       onClick={() => drawer.open(task.id)}
     >
@@ -92,20 +92,21 @@ export function TaskRow({
               : "mt-0.5 flex h-5 min-w-0 items-center gap-2 overflow-hidden sm:contents"
           }
         >
-          {idLabel && !compact && (
-            <span className="font-mono text-xxs text-kumo-subtle tabular-nums shrink-0 sm:order-1">
+          {!compact && (
+            <span title={idLabel ?? undefined} className="shrink-0 truncate font-mono text-xxs tabular-nums text-kumo-subtle max-sm:empty:hidden sm:order-1 sm:w-[10ch]">
               {idLabel}
             </span>
           )}
 
           {visibleDate && (
             <span
-              className={`text-xxs tabular-nums shrink-0 sm:order-6 ${overdue ? "text-kumo-danger font-medium" : "text-kumo-subtle"}`}
+              className={`text-xxs tabular-nums shrink-0 sm:order-6 ${compact ? "" : "sm:w-12"} ${overdue ? "text-kumo-danger font-medium" : "text-kumo-subtle"}`}
               title={`${visibleDateLabel} ${exactTime(visibleDate)}`}
             >
               {format(new Date(visibleDate), "MMM d")}
             </span>
           )}
+          {!visibleDate && !compact && <span aria-hidden className="hidden w-12 shrink-0 sm:order-6 sm:block" />}
 
           <DropdownMenu>
             <DropdownMenu.Trigger
@@ -146,7 +147,7 @@ export function TaskRow({
           )}
 
           {blocked && (
-            <Badge variant="warning" className="shrink-0 px-1.5 py-0 text-[10px] uppercase tracking-wide sm:order-4">
+            <Badge variant="warning" className="shrink-0 px-1.5 py-0 text-xxs sm:order-4">
               <span title={`Blocked by ${task.blockedBy!.map((b) => `${b.ref} ${b.title}`).join(", ")}`}>
                 blocked
               </span>
@@ -163,8 +164,8 @@ export function TaskRow({
           {!compact && task.parent && <ParentChip parent={task.parent} className="sm:order-3" />}
 
           {!compact &&
-            task.tags.slice(0, 2).map((t) => (
-              <TagChip key={t} tag={t} className="sm:order-3 sm:hidden md:inline-flex" />
+            task.tags.slice(0, 2).map((t, i) => (
+              <TagChip key={t} tag={t} className={`sm:order-3 ${i ? "hidden lg:inline-flex" : "max-w-20"}`} />
             ))}
 
           {showProject && project && compact && (

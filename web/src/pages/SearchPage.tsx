@@ -1,5 +1,7 @@
+import { Button } from "@cloudflare/kumo/components/button";
+import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Input } from "@cloudflare/kumo/components/input";
-import { MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useProjects, useSearch } from "../api/hooks";
@@ -16,6 +18,8 @@ import { excerpt } from "../lib/plainText";
 import { usePageTitle } from "../lib/pageTitle";
 
 const SNIPPET_RADIUS = 90;
+const COMMON_KINDS = ["task", "note"] as const;
+const MORE_KINDS = ENTITY_KINDS.filter((kind) => kind !== "task" && kind !== "note");
 
 function Snippet({ body, query }: { body: string; query: string }) {
   const { text, clippedStart, clippedEnd } = excerpt(body, query, SNIPPET_RADIUS);
@@ -37,6 +41,7 @@ export function SearchPage() {
   // Keep the box in sync when the URL changes (e.g. via the ⌘K modal).
   useEffect(() => setDraft(q), [q]);
   const [kind, setKind] = useState<EntityKind | null>(null);
+  const moreKind = MORE_KINDS.find((k) => k === kind);
   const { data } = useSearch(q ? { query: q, kind, limit: 50 } : null);
   const { data: projects } = useProjects();
   const projectMap = useMemo(() => projectLookup(projects), [projects]);
@@ -49,29 +54,26 @@ export function SearchPage() {
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="max-w-4xl mx-auto px-6 py-6">
-        <div className="relative">
-          <MagnifyingGlassIcon
-            size={14}
-            className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-kumo-subtle"
-          />
-          <Input
-            type="search"
-            aria-label="Search"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") submit();
-            }}
-            placeholder="Search tasks, memory, worklogs…"
-            autoFocus
-            className="w-full pl-9"
-          />
-        </div>
+      <div className="page-frame @container max-w-4xl">
+        <h1 className="mb-4 flex items-center gap-3 text-xl font-semibold">
+          <MagnifyingGlassIcon size={18} className="text-kumo-brand" /> Search
+        </h1>
+        <Input
+          type="search"
+          aria-label="Search"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") submit();
+          }}
+          placeholder="Search tasks, memory, worklogs…"
+          autoFocus
+          className="w-full"
+        />
 
-        <div className="mt-3 flex items-center gap-1.5">
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <FilterChip label="All" active={kind === null} onClick={() => setKind(null)} />
-          {ENTITY_KINDS.map((k) => (
+          {COMMON_KINDS.map((k) => (
             <FilterChip
               key={k}
               label={KIND_LABEL[k]}
@@ -79,9 +81,46 @@ export function SearchPage() {
               onClick={() => setKind(kind === k ? null : k)}
             />
           ))}
+          <div className="hidden flex-wrap gap-1.5 @3xl:flex">
+            {MORE_KINDS.map((k) => (
+              <FilterChip
+                key={k}
+                label={KIND_LABEL[k]}
+                active={kind === k}
+                onClick={() => setKind(kind === k ? null : k)}
+              />
+            ))}
+          </div>
+          <div className="@3xl:hidden">
+            <DropdownMenu>
+              <DropdownMenu.Trigger
+                render={
+                  <Button
+                    size="sm"
+                    variant={moreKind ? "primary" : "secondary"}
+                    className="h-8 rounded-full capitalize"
+                    aria-label="More result types"
+                  >
+                    {moreKind ? KIND_LABEL[moreKind] : "More"} <CaretDownIcon size={12} />
+                  </Button>
+                }
+              />
+              <DropdownMenu.Content align="end">
+                {MORE_KINDS.map((k) => (
+                  <DropdownMenu.Item
+                    key={k}
+                    className="capitalize"
+                    onClick={() => setKind(kind === k ? null : k)}
+                  >
+                    {KIND_LABEL[k]}
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.Content>
+            </DropdownMenu>
+          </div>
           {q && (
-            <span className="ml-auto text-xxs text-kumo-subtle tabular-nums">
-              {data?.hits.length ?? 0} results
+            <span className="ml-auto basis-full text-xs text-kumo-subtle tabular-nums @lg:basis-auto">
+              {data?.hits.length ?? 0} {data?.hits.length === 1 ? "result" : "results"}
             </span>
           )}
         </div>
@@ -96,7 +135,7 @@ export function SearchPage() {
           </div>
         ) : data && data.hits.length === 0 ? (
           <div className="mt-16 text-center text-kumo-subtle">
-            <div className="text-sm">No results for “{q}”</div>
+            <div className="text-sm wrap-anywhere">No results for “{q}”</div>
             <div className="text-xs text-kumo-placeholder mt-1">
               Try fewer or different keywords{kind ? ", or clear the kind filter" : ""}.
             </div>
@@ -106,9 +145,7 @@ export function SearchPage() {
             {data?.hits.map((h) => {
               const project = h.entity.projectId ? projectMap.get(h.entity.projectId) : undefined;
               const idLabel =
-                project && h.entity.sequenceId != null
-                  ? `${project.key}-${h.entity.sequenceId}`
-                  : null;
+                project && h.entity.sequenceId != null ? `${project.key}-${h.entity.sequenceId}` : null;
               return (
                 <button
                   key={h.entity.id}
@@ -144,21 +181,13 @@ export function SearchPage() {
   );
 }
 
-function FilterChip({
-  label,
-  active,
-  onClick
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
+function FilterChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`h-6 px-2.5 text-xxs rounded-full border capitalize transition-colors ${
+      className={`h-8 px-2.5 text-xs rounded-full border capitalize transition-colors ${
         active
           ? "bg-kumo-brand-tint text-kumo-link border-kumo-brand/30"
           : "bg-kumo-base text-kumo-subtle border-kumo-line hover:text-kumo-default"

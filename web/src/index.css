@@ -9,8 +9,34 @@
   --text-color-kumo-brand: light-dark(#0a7e83, #3ebfc6);
   --text-color-kumo-link: light-dark(#00686c, #3ebfc6);
 
-  --text-xxs: 11px;
-  --text-xxs--line-height: 15px;
+  --text-xxs: 12px;
+  --text-xxs--line-height: 16px;
+  --text-xs: 13px;
+  --text-xs--line-height: 18px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-color-kumo-subtle: light-dark(#62676b, #a5aaaf);
+  --text-color-kumo-placeholder: light-dark(#666b70, #989ea5);
+  --text-color-kumo-warning: light-dark(#985000, #f9a64a);
+}
+
+@utility page-frame {
+  @apply mx-auto px-4 py-5 sm:px-6 sm:py-6;
+}
+
+@media (max-width: 767px) {
+  #root :is(input, textarea, [contenteditable="true"]),
+  [role="dialog"] :is(input, textarea, [contenteditable="true"]) {
+    font-size: 16px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .app-toolbar button,
+  .calendar-toolbar button {
+    min-height: 40px;
+    min-width: 40px;
+  }
 }
 
 @layer base {

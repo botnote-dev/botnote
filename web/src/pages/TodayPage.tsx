@@ -3,7 +3,7 @@ import { PlusIcon, SunHorizonIcon } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { useProjects, useTasksRange, useWriteEntity } from "../api/hooks";
 import type { Entity, Project } from "../api/types";
-import { ProjectIcon } from "../components/ProjectIcon";
+import { ProjectIcon, ProjectKey } from "../components/ProjectIcon";
 import { TaskRow } from "../components/tasks/TaskRow";
 import { groupTasks, sortTasks, type TaskGroup, type TaskSort } from "../components/tasks/sorting";
 import { isTaskOverdue, projectLookup } from "../components/tasks/utils";
@@ -49,11 +49,11 @@ export function TodayPage() {
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="max-w-3xl mx-auto px-3 py-4 space-y-6 sm:px-6 sm:py-6">
+      <div className="page-frame max-w-3xl space-y-6">
         <header className="space-y-3">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <SunHorizonIcon size={18} className="text-kumo-brand" />
-            <h1 className="text-lg font-semibold">Today</h1>
+            <h1 className="text-xl font-semibold">Today</h1>
             <span className="text-xs text-kumo-subtle">{format(today, "EEEE, MMM d")}</span>
             <div className="ml-auto flex items-center gap-2">
               <AssigneeFilter />
@@ -209,7 +209,7 @@ function Section({
   return (
     <section className="space-y-1.5">
       <div className="flex items-baseline gap-2">
-        <h2 className={`text-xs font-semibold ${accent}`}>{title}</h2>
+        <h2 className={`text-lg font-semibold ${accent}`}>{title}</h2>
         <span className="text-xxs text-kumo-placeholder tabular-nums">{count}</span>
       </div>
       {tasks.length === 0 ? (
@@ -223,9 +223,7 @@ function Section({
                   {group === "project" && bucket.project ? (
                     <>
                       <ProjectIcon color={bucket.project.color} icon={bucket.project.icon} size={10} />
-                      <span className="font-mono tabular-nums" style={{ color: bucket.project.color }}>
-                        {bucket.project.key}
-                      </span>
+                      <ProjectKey project={bucket.project} className="shrink-0" />
                       <span className="text-kumo-subtle truncate">{bucket.project.name}</span>
                     </>
                   ) : (

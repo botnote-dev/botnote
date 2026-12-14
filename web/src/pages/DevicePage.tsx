@@ -4,6 +4,7 @@ import { CheckCircleIcon, ProhibitIcon, WarningIcon } from "@phosphor-icons/reac
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
+import { AuthHeader } from "../components/BrandLink";
 
 interface DeviceRequest {
   userCode: string;
@@ -170,15 +171,7 @@ export function DevicePage() {
   return (
     <div className="min-h-screen w-full flex items-center justify-center bg-kumo-canvas px-4 py-8">
       <div className="w-full max-w-sm bg-kumo-base border border-kumo-line rounded-lg shadow-xs p-6 space-y-5">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-md bg-kumo-brand flex items-center justify-center text-white text-sm font-bold">
-            b
-          </div>
-          <div>
-            <div className="text-sm font-semibold text-kumo-default leading-tight">botnote</div>
-            <div className="text-xxs text-kumo-subtle">Connect a device</div>
-          </div>
-        </div>
+        <AuthHeader title="Connect a device" />
 
         {view.kind === "loading" && <p className="text-xs text-kumo-subtle">Loading…</p>}
 
@@ -214,7 +207,7 @@ export function DevicePage() {
             }}
           >
             <div className="space-y-1">
-              <h1 className="text-sm font-semibold text-kumo-default">Give this device access?</h1>
+              <h2 className="text-lg font-semibold text-kumo-default">Give this device access?</h2>
               <p className="text-xs leading-relaxed text-kumo-subtle">
                 Approve only if you just ran <code className="text-kumo-default">botnote setup</code> yourself
                 and the code matches the one in your terminal.
@@ -238,7 +231,7 @@ export function DevicePage() {
               autoComplete="off"
               maxLength={TOKEN_NAME_MAX_LENGTH}
               placeholder="e.g. my laptop"
-              description="Shown as the author of everything written with this token."
+              description="A label to help you identify this connection."
               className="w-full"
               value={tokenName}
               onChange={(e) => setTokenName(e.target.value)}

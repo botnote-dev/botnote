@@ -1,11 +1,13 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
+import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Input, InputArea } from "@cloudflare/kumo/components/input";
 import {
   CaretLeftIcon,
   CaretRightIcon,
   ClockCounterClockwiseIcon,
+  DotsThreeIcon,
   PencilSimpleIcon,
   PlusIcon,
   TargetIcon,
@@ -35,7 +37,7 @@ import {
 } from "../api/types";
 import { DateField } from "../components/DateField";
 import { SelectField } from "../components/SelectField";
-import { ProjectIcon } from "../components/ProjectIcon";
+import { ProjectIcon, ProjectKey } from "../components/ProjectIcon";
 import {
   formatMonth,
   parseRefs,
@@ -76,10 +78,10 @@ export function OkrPage() {
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <div className="page-frame max-w-4xl space-y-5">
         <header className="flex flex-wrap items-center gap-3">
           <TargetIcon size={18} className="text-kumo-brand" />
-          <h1 className="text-lg font-semibold">OKR</h1>
+          <h1 className="text-xl font-semibold">OKR</h1>
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"
@@ -128,11 +130,6 @@ export function OkrPage() {
             </Button>
           </div>
         </header>
-
-        <p className="text-xs text-kumo-subtle">
-          Higher tier goes first. Objectives stay fixed for the quarter; key results are refined
-          monthly, and every plan change keeps its reason. A score of about 0.7 is on target.
-        </p>
 
         {isLoading || !okr ? (
           <div className="text-sm text-kumo-subtle">Loading…</div>
@@ -232,36 +229,36 @@ function ObjectiveCard({
       className={`border border-kumo-line rounded-md bg-kumo-base overflow-hidden ${closed ? "opacity-60" : ""}`}
     >
       <div className="px-3 py-2 border-b border-kumo-hairline bg-kumo-tint/40 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <Badge variant={objective.tierRank < 10 ? "info" : "secondary"}>{objective.tier}</Badge>
           {project && (
-            <span className="flex items-center gap-1 text-xxs">
+            <span className="flex min-w-0 items-center gap-1 text-xxs">
               <ProjectIcon color={project.color} icon={project.icon} size={10} />
-              <span className="font-mono" style={{ color: project.color }}>
-                {project.key}
-              </span>
-              <span className="text-kumo-subtle">{project.name}</span>
+              <ProjectKey project={project} className="shrink-0" />
+              <span className="truncate text-kumo-subtle">{project.name}</span>
             </span>
           )}
           {objective.key && (
-            <span className="font-mono text-xxs text-kumo-placeholder">{objective.key}</span>
+            <span className="shrink-0 font-mono text-xxs text-kumo-subtle">{objective.key}</span>
           )}
           {objective.status !== "open" && (
             <span className="text-xxs text-kumo-subtle">{STATUS_LABEL[objective.status as OkrStatus]}</span>
           )}
-          <div className="ml-auto flex items-center">
-            <IconButton label="History" onClick={() => onToggleHistory(objective.id)}>
-              <ClockCounterClockwiseIcon size={14} />
-            </IconButton>
-            <IconButton label="Edit objective" onClick={() => onEdit({ kind: "objective", objective })}>
-              <PencilSimpleIcon size={14} />
-            </IconButton>
+          <div className="ml-auto flex shrink-0 items-center">
+            <DropdownMenu>
+              <DropdownMenu.Trigger render={<Button size="sm" shape="square" variant="ghost"
+                icon={<DotsThreeIcon size={18} />} aria-label="Objective options" />} />
+              <DropdownMenu.Content align="end">
+                <DropdownMenu.Item onClick={() => onEdit({ kind: "objective", objective })}>Edit objective</DropdownMenu.Item>
+                <DropdownMenu.Item onClick={() => onToggleHistory(objective.id)}>History</DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu>
             <IconButton label="Add key result" onClick={() => onEdit({ kind: "key-result", objective })}>
               <PlusIcon size={14} />
             </IconButton>
           </div>
         </div>
-        <h2 className="text-sm font-semibold">{objective.title}</h2>
+        <h2 className="text-lg font-semibold wrap-anywhere">{objective.title}</h2>
         {objective.body.trim() && <Markdown>{objective.body}</Markdown>}
         {historyFor === objective.id && <History entityId={objective.id} />}
       </div>
@@ -326,7 +323,7 @@ function KeyResultRow({
           </div>
           <div className="flex flex-wrap gap-x-2 text-xxs text-kumo-placeholder">
             {keyResult.key && <span className="font-mono">{keyResult.key}</span>}
-            {keyResult.dueAt && <span>due {keyResult.dueAt.slice(0, 10)}</span>}
+            {keyResult.dueAt && <span className="tabular-nums sm:hidden">Due {keyResult.dueAt.slice(0, 10)}</span>}
             {keyResult.status !== "open" && (
               <span>{STATUS_LABEL[keyResult.status as OkrStatus]}</span>
             )}
@@ -336,6 +333,9 @@ function KeyResultRow({
           )}
           {showHistory && <History entityId={keyResult.id} />}
         </div>
+        <span className="hidden w-28 text-right text-xs tabular-nums text-kumo-subtle sm:block">
+          {keyResult.dueAt && `Due ${keyResult.dueAt.slice(0, 10)}`}
+        </span>
         <div className="flex sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100">
           <IconButton label="History" onClick={onToggleHistory}>
             <ClockCounterClockwiseIcon size={14} />
@@ -607,7 +607,8 @@ function ScoreForm({ keyResult, onClose }: { keyResult: KeyResult; onClose: () =
       error={save.error}
     >
       <Input
-        label="Score (0–1, about 0.7 is on target; empty clears it)"
+        label="Score (0–1)"
+        description="0.7 is on target. Leave blank to clear."
         type="number"
         min={0}
         max={1}
@@ -635,7 +636,9 @@ function ReviewForm({
 }) {
   const existingTop = (existing?.metadata.top5 as Array<{ title: string; refIds: string[] }>) ?? [];
   const [reviewType, setReviewType] = useState<ReviewType>(type);
-  const [reviewPeriod, setReviewPeriod] = useState(period);
+  const { data: periods } = useOkrCurrent();
+  const [dates, setDates] = useState<Partial<Record<ReviewType, string>>>({ [type]: period });
+  const reviewPeriod = dates[reviewType] ?? (reviewType === "weekly" ? periods?.week : periods?.month) ?? "";
   const [body, setBody] = useState(existing?.body ?? "");
   const [items, setItems] = useState(() =>
     Array.from({ length: 5 }, (_, i) => ({
@@ -645,7 +648,7 @@ function ReviewForm({
   );
   const save = useOkrMutation(async () => {
     const top5 = [];
-    for (const item of items) {
+    for (const item of reviewType === "weekly" ? items : []) {
       if (!item.title.trim()) continue;
       top5.push({ title: item.title.trim(), refIds: await parseRefs(item.refs) });
     }
@@ -676,20 +679,22 @@ function ReviewForm({
           ]}
         />
         <Input
-          label={reviewType === "weekly" ? "Week (2026-W44)" : "Month (2026-11)"}
+          label={reviewType === "weekly" ? "Week" : "Month"}
           className="w-full"
           value={reviewPeriod}
-          onChange={(e) => setReviewPeriod(e.target.value)}
+          onChange={(e) => setDates({ ...dates, [reviewType]: e.target.value })}
         />
       </div>
       {reviewType === "weekly" && (
-        <div className="space-y-2">
-          <div className="text-base font-medium">Top 5</div>
+        <div className="grid grid-cols-[1rem_minmax(0,1fr)_minmax(6rem,34%)] items-center gap-2 sm:grid-cols-[1.5rem_minmax(0,1fr)_9rem]">
+          <div className="col-span-full text-base font-medium">Top 5</div>
+          <span className="col-start-2 text-xs font-medium text-kumo-subtle">Focus</span>
+          <span className="text-xs font-medium text-kumo-subtle">Task IDs</span>
           {items.map((item, i) => (
-            <div key={i} className="grid grid-cols-[1.5rem_1fr_9rem] items-center gap-2">
+            <div key={i} className="contents">
               <span className="text-xs text-kumo-subtle tabular-nums">{i + 1}.</span>
               <Input
-                aria-label={`Top ${i + 1}`}
+                aria-label={`Focus ${i + 1}`}
                 className="w-full"
                 value={item.title}
                 onChange={(e) =>
@@ -697,9 +702,9 @@ function ReviewForm({
                 }
               />
               <Input
-                aria-label={`Top ${i + 1} tasks`}
+                aria-label={`Task IDs ${i + 1}`}
                 className="w-full font-mono text-xs"
-                placeholder="BOT-55, T2DF-3"
+                placeholder={i === 0 ? "BOT-55" : undefined}
                 value={item.refs}
                 onChange={(e) =>
                   setItems(items.map((it, j) => (j === i ? { ...it, refs: e.target.value } : it)))

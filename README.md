@@ -111,9 +111,9 @@ shares that one default; nothing ever falls back to a third-party host. A token
 is shown once, when you create it, and acts as the person who created it. If
 you lose it, revoke it and create a new one.
 
-Security note: newly-created API tokens are stored recoverably in the database
-so Settings can copy them later. Treat the database and backups as
-secret-bearing material, and revoke tokens if either is exposed.
+Only a hash of each new token is stored. Older databases and backups may still
+contain tokens created before 0.3. Treat them as sensitive and revoke affected
+tokens if either is exposed.
 
 ### Authentication
 

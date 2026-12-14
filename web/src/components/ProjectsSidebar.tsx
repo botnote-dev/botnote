@@ -25,7 +25,7 @@ import { badgeText } from "../lib/inbox";
 import { PROJECT_STATUS_GROUPS, PROJECT_STATUS_LABEL } from "../lib/projectStatus";
 import { useModals } from "../state/modals";
 import { BrandLink } from "./BrandLink";
-import { ProjectIcon } from "./ProjectIcon";
+import { ProjectIcon, ProjectKey } from "./ProjectIcon";
 
 type ProjectSort = "key" | "name" | "recent";
 const SORT_LABEL: Record<ProjectSort, string> = {
@@ -283,12 +283,10 @@ function ProjectItem({ project, active }: { project: Project; active: boolean })
         active={active}
         icon={<ProjectIcon color={project.color} icon={project.icon} size={14} />}
         title={archived ? `${project.name} (archived)` : project.name}
-        className={cn(ACTIVE_ITEM, "pl-3", archived && "opacity-60")}
+        className={cn(ACTIVE_ITEM, "pl-3")}
       >
-        <span className="shrink-0 font-mono text-xs tabular-nums" style={{ color: project.color }}>
-          {project.key}
-        </span>
-        <span className="truncate text-kumo-subtle">{project.name}</span>
+        <ProjectKey project={project} className="w-[5ch] shrink-0 text-xxs" />
+        <span className="flex-1 truncate text-xs text-kumo-subtle" title={project.name}>{project.name}</span>
         {project.visibility === "shared" && (
           <UsersIcon size={11} className="ml-auto shrink-0 text-kumo-placeholder" aria-label="Shared" />
         )}

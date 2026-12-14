@@ -1,10 +1,10 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
-import { CaretLeftIcon, CaretRightIcon, FunnelIcon, PlusIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, FunnelIcon } from "@phosphor-icons/react";
+import { format } from "date-fns";
 import { useProjects } from "../../api/hooks";
 import type { Project } from "../../api/types";
-import { useModals } from "../../state/modals";
 import type { TaskSort } from "./sorting";
 import { moveAnchor, rangeLabel, type CalendarView } from "./utils";
 import { AssigneeFilter } from "./AssigneeFilter";
@@ -36,25 +36,24 @@ export function TasksHeader({
   setSort: (s: TaskSort) => void;
 }) {
   const { data: projects } = useProjects();
-  const { open } = useModals();
 
   const projectLabel = !projectIds
     ? "All projects"
     : projectIds.length === 1
-      ? projects?.find((p) => p.id === projectIds[0])?.key ?? "1 project"
+      ? (projects?.find((p) => p.id === projectIds[0])?.key ?? "1 project")
       : `${projectIds.length} projects`;
 
   return (
-    <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-kumo-line bg-kumo-base px-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <h1 className="hidden text-sm font-semibold text-kumo-default sm:block">Tasks</h1>
+    <div className="calendar-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-kumo-line bg-kumo-base px-3 py-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="sr-only text-xl font-semibold xl:not-sr-only">Tasks</h1>
         <Tabs
           variant="segmented"
           size="sm"
           tabs={VIEW_TABS}
           value={view}
           onValueChange={(v) => setView(v as CalendarView)}
-          className="hidden md:block"
+          className="hidden shrink-0 md:block"
         />
 
         <div className="flex min-w-0 items-center gap-1">
@@ -79,13 +78,16 @@ export function TasksHeader({
             className="text-kumo-subtle"
             onClick={() => setAnchor(moveAnchor(view, anchor, 1))}
           />
-          <div className="ml-2 truncate text-sm font-medium tabular-nums text-kumo-default">
-            {rangeLabel(view, anchor)}
+          <div className="ml-2 text-sm font-medium tabular-nums text-kumo-default">
+            <span className={view === "day" ? "hidden sm:inline" : undefined}>
+              {rangeLabel(view, anchor)}
+            </span>
+            {view === "day" && <span className="sm:hidden">{format(anchor, "EEE, MMM d, yyyy")}</span>}
           </div>
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex flex-wrap items-center gap-2">
         <ViewOptionsMenu sort={sort} setSort={setSort} />
         <AssigneeFilter />
         <ProjectFilter
@@ -94,15 +96,6 @@ export function TasksHeader({
           setProjectIds={setProjectIds}
           label={projectLabel}
         />
-        <Button
-          variant="primary"
-          size="sm"
-          icon={<PlusIcon size={14} weight="bold" />}
-          aria-label="New task"
-          onClick={() => open({ kind: "quick-create" })}
-        >
-          <span className="hidden sm:inline">Task</span>
-        </Button>
       </div>
     </div>
   );

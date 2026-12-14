@@ -1,5 +1,6 @@
 import { AssigneeButton, MemberAvatar } from "./tasks/Assignee";
 import { markdown } from "@codemirror/lang-markdown";
+import { EditorView } from "@codemirror/view";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Input, InputArea } from "@cloudflare/kumo/components/input";
 import { Loader } from "@cloudflare/kumo/components/loader";
@@ -83,7 +84,7 @@ import {
 import { applyRecurrenceScope } from "../lib/recurrenceScope";
 import { DateField } from "./DateField";
 import { KindBadge } from "./KindBadge";
-import { ProjectIcon } from "./ProjectIcon";
+import { ProjectIcon, ProjectKey } from "./ProjectIcon";
 import { SelectField, type SelectOption } from "./SelectField";
 import {
   PriorityIcon,
@@ -125,7 +126,7 @@ export function EntityDrawer() {
         className="flex-1 cursor-pointer bg-kumo-recessed/60 backdrop-blur-[1px]"
         onClick={close}
       />
-      <aside className="flex w-[min(680px,92vw)] flex-col border-l border-kumo-line bg-kumo-base shadow-lg">
+      <aside className="flex w-full flex-col border-l border-kumo-line bg-kumo-base shadow-lg sm:w-[min(680px,92vw)]">
         <DrawerContent id={openId} onClose={close} />
       </aside>
     </div>
@@ -431,11 +432,9 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-kumo-subtle">
           {project && (
             <>
-              <Link to={linkPrefix} className="flex items-center gap-1 hover:opacity-80">
+              <Link to={linkPrefix} className="flex min-w-0 items-center gap-1 hover:underline">
                 <ProjectIcon color={project.color} icon={project.icon} size={12} />
-                <span className="font-mono tabular-nums" style={{ color: project.color }}>
-                  {project.key}
-                </span>
+                <ProjectKey project={project} />
               </Link>
               <CaretRightIcon size={11} className="shrink-0 text-kumo-placeholder" />
             </>
@@ -491,7 +490,7 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
       </header>
 
       <div className="flex-1 overflow-y-auto scrollbar-thin">
-        <div className="px-6 py-5 space-y-4">
+        <div className="space-y-4 px-4 py-5 sm:px-6">
           <div className="space-y-1">
           {parentEntity && (
             <ParentCrumb
@@ -503,21 +502,22 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
             />
           )}
           {isEditing ? (
-            <input
+            <textarea
+              rows={1}
               className={cn(
-                "w-full bg-transparent px-0 py-1 text-lg font-semibold text-kumo-default outline-hidden placeholder:text-kumo-placeholder",
+                "block w-full field-sizing-content resize-none bg-transparent px-0 py-1 text-lg font-semibold text-kumo-default outline-hidden placeholder:text-kumo-placeholder",
                 !title && "placeholder:italic"
               )}
               value={title}
               placeholder={isNote ? "Untitled" : "Title"}
               aria-label="Title"
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => setTitle(e.target.value.replace(/[\r\n]+/g, " "))}
               autoFocus
             />
           ) : (
             <h2
               className={cn(
-                "py-1 text-lg font-semibold",
+                "py-1 text-lg font-semibold wrap-anywhere",
                 isUntitled(entity) ? "italic text-kumo-subtle" : "text-kumo-default"
               )}
             >
@@ -569,7 +569,7 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
               <CodeMirror
                 value={body}
                 onChange={(v) => setBody(v)}
-                extensions={[markdown()]}
+                extensions={[markdown(), EditorView.lineWrapping]}
                 basicSetup={{
                   lineNumbers: false,
                   foldGutter: false,
@@ -1423,9 +1423,9 @@ function SectionHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-2 flex h-6 items-center gap-2">
+    <div className="mb-2 flex min-h-7 flex-wrap items-center gap-2">
       <SectionIcon size={14} className="shrink-0 text-kumo-subtle" />
-      <h3 className="text-xs font-semibold text-kumo-default">{title}</h3>
+      <h3 className="shrink-0 text-sm font-semibold text-kumo-default">{title}</h3>
       {meta}
       {action && <div className="ml-auto flex items-center">{action}</div>}
     </div>
@@ -1535,7 +1535,7 @@ function SubtasksSection({
     <section className="border-t border-kumo-hairline pt-4">
       <SectionHeader
         icon={TreeStructureIcon}
-        title="Sub-tasks"
+        title="Subtasks"
         meta={tasks.length > 0 ? <ProgressMeter tasks={tasks} /> : null}
         action={
           onAdd && (
@@ -1605,7 +1605,7 @@ function ProgressMeter({ tasks }: { tasks: Entity[] }) {
     .join(" · ");
   return (
     <span className="flex items-center gap-2" title={summary}>
-      <span className="flex h-1.5 w-20 overflow-hidden rounded-full bg-kumo-fill">
+      <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-kumo-fill sm:flex">
         <span className="h-full bg-(--color-kumo-success)" style={{ width: pct(closed) }} />
         <span className="h-full bg-(--color-kumo-warning)" style={{ width: pct(inProgress) }} />
       </span>
@@ -1770,7 +1770,7 @@ function WorklogSection({ entity, canWrite }: { entity: Entity; canWrite: boolea
           {hidden > 0 && (
             <li className="relative flex gap-3 pb-5">
               <TimelineRail />
-              <span className="relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full border border-dashed border-kumo-line bg-kumo-base text-[10px] tabular-nums text-kumo-subtle">
+              <span className="relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full border border-dashed border-kumo-line bg-kumo-base text-xxs tabular-nums text-kumo-subtle">
                 {hidden}
               </span>
               <button

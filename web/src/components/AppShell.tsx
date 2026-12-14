@@ -18,6 +18,7 @@ export function AppShell() {
   return (
     <Sidebar.Provider
       collapsible="offcanvas"
+      mobileBreakpoint={1050}
       defaultOpen={sidebarOpen}
       onOpenChange={setSidebarOpen}
       className="h-full"

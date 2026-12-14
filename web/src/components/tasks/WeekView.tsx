@@ -1,7 +1,7 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { PlusIcon } from "@phosphor-icons/react";
 import { format, isToday } from "date-fns";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useProjects, useTasksRange, useUpdateEntity } from "../../api/hooks";
 import type { Entity, Project, VirtualOccurrence } from "../../api/types";
 import { useModals } from "../../state/modals";
@@ -36,6 +36,22 @@ export function WeekView({
 }) {
   const range = viewRange("week", anchor);
   const days = daysBetween(range.from, range.to);
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const viewport = scroller.current;
+    const day = viewport?.querySelector<HTMLElement>(`[data-day="${dayKey(anchor)}"]`);
+    if (!viewport || !day) return;
+    const reveal = () => {
+      const bounds = viewport.getBoundingClientRect();
+      const column = day.getBoundingClientRect();
+      if (column.right > bounds.right) viewport.scrollLeft += column.right - bounds.right;
+      else if (column.left < bounds.left) viewport.scrollLeft -= bounds.left - column.left;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [anchor]);
 
   const { data: tasksData } = useTasksRange({
     from: range.from.toISOString(),
@@ -59,7 +75,7 @@ export function WeekView({
   );
 
   return (
-    <div className="h-full overflow-x-auto overflow-y-hidden scrollbar-thin bg-kumo-canvas">
+    <div ref={scroller} className="h-full overflow-x-auto overflow-y-hidden scrollbar-thin bg-kumo-canvas">
       <div
         className="grid h-full"
         style={{ gridTemplateColumns: `repeat(${days.length}, minmax(${COLUMN_MIN_WIDTH}, 1fr))` }}
@@ -170,7 +186,7 @@ function DayCell({
             onClick={() => openModal({ kind: "quick-create" })}
           />
         </div>
-        <div className="flex h-[15px] items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-xxs tabular-nums" title={progress.detail}>
+        <div className="flex h-4 items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-xxs tabular-nums" title={progress.detail}>
           {progress.planned > 0 ? (
             <span className={progress.complete ? "text-kumo-success font-medium" : "text-kumo-subtle"}>
               {progress.label}

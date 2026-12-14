@@ -28,7 +28,7 @@ export function AssigneeFilter({ className }: { className?: string }) {
       onValueChange={(v) => {
         if (v !== null) setAssigneeChoice(v);
       }}
-      renderValue={label}
+      renderValue={value => <span className="max-w-32 truncate">{label(value)}</span>}
       className={className}
     >
       <Select.Option value="mine" className="py-1 text-sm">

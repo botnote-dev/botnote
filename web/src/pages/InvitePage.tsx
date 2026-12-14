@@ -4,6 +4,7 @@ import { UserPlusIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, type InviteInfo } from "../api/client";
+import { AuthHeader } from "../components/BrandLink";
 import { usePageTitle } from "../lib/pageTitle";
 
 const PASSWORD_MIN_LENGTH = 8;
@@ -75,15 +76,7 @@ export function InvitePage() {
         onSubmit={onSubmit}
         className="w-full max-w-sm bg-kumo-base border border-kumo-line rounded-lg shadow-xs p-6 space-y-5"
       >
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-md bg-kumo-brand flex items-center justify-center text-white text-sm font-bold">
-            b
-          </div>
-          <div>
-            <div className="text-sm font-semibold text-kumo-default leading-tight">botnote</div>
-            <div className="text-xxs text-kumo-subtle">Join with an invite</div>
-          </div>
-        </div>
+        <AuthHeader title="Join botnote" />
 
         {invite === null && <p className="text-xs text-kumo-subtle">Loading…</p>}
 
@@ -141,7 +134,7 @@ export function InvitePage() {
             <Button
               type="submit"
               variant="primary"
-              className="w-full"
+              className="w-full justify-center"
               loading={busy}
               icon={<UserPlusIcon size={14} />}
               disabled={!ready || busy}

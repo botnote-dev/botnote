@@ -28,7 +28,7 @@ import {
 } from "../components/project/taskColumns";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { usePersistedState } from "../hooks/usePersistedState";
-import { ProjectIcon } from "../components/ProjectIcon";
+import { ProjectIcon, ProjectKey } from "../components/ProjectIcon";
 import { PROJECT_STATUS_LABEL } from "../lib/projectStatus";
 import { useModals } from "../state/modals";
 import { usePageTitle } from "../lib/pageTitle";
@@ -74,9 +74,7 @@ export function ProjectPage() {
   if (!project) {
     return (
       <div className="p-6 text-sm text-kumo-subtle">
-        {isError
-          ? "This project does not exist, or it is private to someone else."
-          : "Loading project…"}
+        {isError ? "This project does not exist, or it is private to someone else." : "Loading project…"}
       </div>
     );
   }
@@ -94,24 +92,24 @@ export function ProjectPage() {
   const setView = (v: ProjectTaskView) => setSearch((prev) => writeProjectView(prev, v, isMobile));
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="min-h-11 px-3 py-1.5 border-b border-kumo-line bg-kumo-base flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 shrink-0 md:h-11 md:flex-nowrap md:px-4 md:py-0">
-        <div className="flex w-full items-center gap-2 min-w-0 md:w-auto">
+    <div className="@container flex h-full flex-col">
+      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-kumo-line bg-kumo-base px-3 py-2 @4xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+        <div className="flex min-w-0 items-center gap-2 max-@xl:col-span-2">
           <ProjectIcon color={project.color} icon={project.icon} size={14} />
-          <span className="font-mono text-xs tabular-nums" style={{ color: project.color }}>
-            {project.key}
-          </span>
-          <span className="text-sm font-semibold text-kumo-default truncate">{project.name}</span>
+          <ProjectKey project={project} className="max-w-[10ch] shrink-0 text-xs" />
+          <h1 className="min-w-0 truncate text-xl font-semibold text-kumo-default" title={project.name}>
+            {project.name}
+          </h1>
           {project.description && (
-            <span className="hidden lg:inline text-xs text-kumo-subtle truncate">
+            <span className="hidden max-w-[32cqw] truncate text-xs text-kumo-subtle @6xl:inline">
               {project.description}
             </span>
           )}
-          <Badge variant="secondary" className="hidden sm:inline-flex">
+          <Badge variant="secondary" className="hidden @5xl:inline-flex">
             {PROJECT_STATUS_LABEL[project.status]}
           </Badge>
           {me && (
-            <Badge variant="secondary" className="hidden sm:inline-flex items-center gap-1">
+            <Badge variant="secondary" className="hidden items-center gap-1 @5xl:inline-flex">
               {project.visibility === "shared" ? <UsersIcon size={11} /> : <LockIcon size={11} />}
               {project.visibility === "shared" ? "Shared" : "Private"}
             </Badge>
@@ -126,9 +124,9 @@ export function ProjectPage() {
             onClick={() => openModal({ kind: "edit-project", projectId: project.id })}
           />
         </div>
-        <div className="flex w-full shrink-0 items-center justify-between gap-2 md:w-auto md:justify-end">
-          {canFilter && tab === "tasks" && <AssigneeFilter />}
-          {tab === "tasks" && (
+        {tab === "tasks" && (
+          <div className="col-span-2 row-start-3 flex flex-wrap items-center gap-2 @xl:row-start-2 @4xl:col-span-1 @4xl:col-start-2 @4xl:row-start-1">
+            {canFilter && <AssigneeFilter />}
             <Tabs
               variant="segmented"
               size="sm"
@@ -140,7 +138,7 @@ export function ProjectPage() {
                   label: (
                     <span className="inline-flex items-center gap-1" title="Board: one column per status">
                       <KanbanIcon size={12} />
-                      <span className="sr-only lg:not-sr-only">Board</span>
+                      <span>Board</span>
                     </span>
                   )
                 },
@@ -149,13 +147,15 @@ export function ProjectPage() {
                   label: (
                     <span className="inline-flex items-center gap-1" title="List: tasks grouped by status">
                       <ListIcon size={12} />
-                      <span className="sr-only lg:not-sr-only">List</span>
+                      <span>List</span>
                     </span>
                   )
                 }
               ]}
             />
-          )}
+          </div>
+        )}
+        <div className="col-span-2 row-start-2 flex @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @4xl:col-start-3">
           <Tabs
             variant="segmented"
             size="sm"
@@ -196,12 +196,7 @@ export function ProjectPage() {
           />
         )}
         {tab === "tasks" && view === "list" && (
-          <TaskList
-            tasks={shownTasks}
-            project={project}
-            collapsed={collapsed}
-            onToggleGroup={toggleColumn}
-          />
+          <TaskList tasks={shownTasks} project={project} collapsed={collapsed} onToggleGroup={toggleColumn} />
         )}
         {tab === "notes" && <NotesList project={project} />}
       </div>

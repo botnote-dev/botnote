@@ -2,7 +2,7 @@ import { TrayIcon } from "@phosphor-icons/react";
 import { useMemo } from "react";
 import type { Entity, Project } from "../api/types";
 import { useProjects, useTasksRange } from "../api/hooks";
-import { ProjectIcon } from "../components/ProjectIcon";
+import { ProjectIcon, ProjectKey } from "../components/ProjectIcon";
 import { AssigneeFilter } from "../components/tasks/AssigneeFilter";
 import { TaskRow } from "../components/tasks/TaskRow";
 import { projectLookup } from "../components/tasks/utils";
@@ -35,17 +35,13 @@ export function BacklogPage() {
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="max-w-3xl mx-auto px-3 py-4 space-y-4 sm:px-6 sm:py-6">
-        <header className="flex items-baseline gap-3">
+      <div className="page-frame max-w-3xl space-y-4">
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <TrayIcon size={18} className="text-kumo-brand" />
-          <h1 className="text-lg font-semibold">Backlog</h1>
-          <span className="text-xs text-kumo-subtle">Tasks without due date</span>
-          <AssigneeFilter className="ml-auto" />
+          <h1 className="text-xl font-semibold">Backlog</h1>
+          <span className="order-last w-full text-xs text-kumo-subtle sm:order-none sm:w-auto">Tasks without a due date</span>
+          <div className="ml-auto"><AssigneeFilter /></div>
         </header>
-
-        <p className="text-xs text-kumo-subtle">
-          Tasks stay here until they get a due date.
-        </p>
 
         {isLoading ? (
           <div className="text-sm text-kumo-subtle">Loading…</div>
@@ -72,9 +68,7 @@ export function BacklogPage() {
                   {project ? (
                     <>
                       <ProjectIcon color={project.color} icon={project.icon} size={10} />
-                      <span className="font-mono tabular-nums" style={{ color: project.color }}>
-                        {project.key}
-                      </span>
+                      <ProjectKey project={project} className="shrink-0" />
                       <span className="text-kumo-subtle truncate">{project.name}</span>
                     </>
                   ) : (

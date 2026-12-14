@@ -74,6 +74,7 @@ describe("quick create", () => {
     expect(dialog.queryByLabelText("Every")).toBeNull();
     expect(dialog.queryByRole("combobox", { name: "Counted from" })).toBeNull();
 
+    await userEvent.click(dialog.getByText("More options"));
     await userEvent.click(dialog.getByRole("combobox", { name: "Repeat" }));
     await userEvent.click(await screen.findByRole("option", { name: "Weekly" }));
 

@@ -4,12 +4,7 @@ import { Input, InputArea } from "@cloudflare/kumo/components/input";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
 import { useId, useState } from "react";
 import { useMatch } from "react-router-dom";
-import {
-  useConfigureRecurrence,
-  useProjectTasks,
-  useProjects,
-  useWriteEntity
-} from "../../api/hooks";
+import { useConfigureRecurrence, useProjectTasks, useProjects, useWriteEntity } from "../../api/hooks";
 import {
   CREATABLE_KINDS,
   PRIORITY_LEVELS,
@@ -63,11 +58,7 @@ export function QuickCreateModal({
   const { open: openDrawer } = useDrawer();
 
   const project =
-    [
-      pickedProjectId ?? initialProjectId,
-      projects?.find((p) => p.key === routeKey)?.id,
-      lastUsedProjectId
-    ]
+    [pickedProjectId ?? initialProjectId, projects?.find((p) => p.key === routeKey)?.id, lastUsedProjectId]
       .map((id) => projects?.find((p) => p.id === id))
       .find(Boolean) ?? undefined;
   const projectId = project?.id ?? "";
@@ -75,10 +66,9 @@ export function QuickCreateModal({
   // A new task only gets a parent picker when it was opened as a sub-task, so the
   // plain create flow stays short.
   const showParentPicker = isNote || Boolean(initialParentId);
-  const { data: projectTasks } = useProjectTasks(
-    showParentPicker && projectId ? projectId : undefined,
-    { poll: false }
-  );
+  const { data: projectTasks } = useProjectTasks(showParentPicker && projectId ? projectId : undefined, {
+    poll: false
+  });
 
   const valid =
     projectId.length > 0 &&
@@ -93,7 +83,10 @@ export function QuickCreateModal({
           e.preventDefault();
           if (!valid) return;
           const trimmedTitle = title.trim();
-          const tags = tagsStr.split(",").map((t) => t.trim()).filter(Boolean);
+          const tags = tagsStr
+            .split(",")
+            .map((t) => t.trim())
+            .filter(Boolean);
           const entity =
             kind === "task"
               ? await write.mutateAsync({
@@ -164,20 +157,13 @@ export function QuickCreateModal({
         <Input
           autoFocus
           aria-label="Title"
+          label={isNote ? "Title (optional)" : "Title"}
           className="w-full"
-          placeholder={isNote ? "Title (optional)" : "Title"}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
-        <InputArea
-          aria-label="Body"
-          className="h-32 w-full resize-y py-2 text-sm leading-relaxed"
-          placeholder="Body (Markdown, optional)"
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-        />
         {kind === "task" && (
-          <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3">
             <DateField label="Due date" className="w-full" value={dueDate} onChange={setDueDate} />
             <SelectField
               label="Priority"
@@ -190,72 +176,91 @@ export function QuickCreateModal({
                 icon: <PriorityIcon priority={p} size={12} />
               }))}
             />
-            <SelectField
-              label="Repeat"
-              className="w-full"
-              value={repeat}
-              onChange={setRepeat}
-              options={[
-                { value: "none", label: "Does not repeat" },
-                ...RECURRENCE_PRESETS.map((preset) => ({
-                  value: preset,
-                  label: RECURRENCE_LABEL[preset]
-                }))
-              ]}
-            />
-            {repeat !== "none" && (
-              <>
-                <div className="grid min-w-0 gap-2 sm:col-start-2">
-                  <label
-                    id={`${intervalId}-label`}
-                    htmlFor={intervalId}
-                    className="text-base font-medium text-kumo-default"
-                  >
-                    Every
-                  </label>
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Input
-                      id={intervalId}
-                      aria-labelledby={`${intervalId}-label`}
-                      type="number"
-                      min={1}
-                      max={999}
-                      className="w-16"
-                      value={repeatInterval}
-                      onChange={(e) => setRepeatInterval(Math.max(1, Number(e.target.value) || 1))}
-                    />
-                    <span className="truncate text-sm text-kumo-subtle">
-                      {RECURRENCE_UNIT[repeat]}
-                      {repeatInterval === 1 ? "" : "s"}
-                    </span>
-                  </div>
-                </div>
-                <SelectField
-                  label="Counted from"
-                  className="w-full"
-                  value={repeatAnchor}
-                  onChange={setRepeatAnchor}
-                  options={[
-                    { value: "scheduled", label: "Due date" },
-                    { value: "completion", label: "Completion" }
-                  ]}
-                />
-                {!dueDate && (
-                  <div className="col-span-full text-xs text-kumo-subtle">
-                    A repeating task needs a due date for its first occurrence.
-                  </div>
-                )}
-              </>
-            )}
           </div>
         )}
-        <Input
-          aria-label="Tags"
-          className="w-full"
-          placeholder="Tags (comma-separated, optional)"
-          value={tagsStr}
-          onChange={(e) => setTagsStr(e.target.value)}
+        <InputArea
+          label={isNote ? "Memory" : "Description (optional)"}
+          rows={2}
+          className="min-h-16 max-h-60 w-full field-sizing-content resize-y py-2 text-sm leading-relaxed"
+          placeholder="Markdown supported"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
         />
+        <details className="space-y-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            More options
+            {kind === "task" && repeat !== "none" && (
+              <span className="ml-2 text-xs text-kumo-subtle">{RECURRENCE_LABEL[repeat]}</span>
+            )}
+          </summary>
+          {kind === "task" && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <SelectField
+                label="Repeat"
+                className="w-full"
+                value={repeat}
+                onChange={setRepeat}
+                options={[
+                  { value: "none", label: "Does not repeat" },
+                  ...RECURRENCE_PRESETS.map((preset) => ({
+                    value: preset,
+                    label: RECURRENCE_LABEL[preset]
+                  }))
+                ]}
+              />
+              {repeat !== "none" && (
+                <>
+                  <div className="grid min-w-0 gap-2 sm:col-start-2">
+                    <label
+                      id={`${intervalId}-label`}
+                      htmlFor={intervalId}
+                      className="text-base font-medium text-kumo-default"
+                    >
+                      Every
+                    </label>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Input
+                        id={intervalId}
+                        aria-labelledby={`${intervalId}-label`}
+                        type="number"
+                        min={1}
+                        max={999}
+                        className="w-16"
+                        value={repeatInterval}
+                        onChange={(e) => setRepeatInterval(Math.max(1, Number(e.target.value) || 1))}
+                      />
+                      <span className="truncate text-sm text-kumo-subtle">
+                        {RECURRENCE_UNIT[repeat]}
+                        {repeatInterval === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                  </div>
+                  <SelectField
+                    label="Counted from"
+                    className="w-full"
+                    value={repeatAnchor}
+                    onChange={setRepeatAnchor}
+                    options={[
+                      { value: "scheduled", label: "Due date" },
+                      { value: "completion", label: "Completion" }
+                    ]}
+                  />
+                </>
+              )}
+            </div>
+          )}
+          <Input
+            aria-label="Tags"
+            label="Tags"
+            className="w-full"
+            placeholder="Separate with commas"
+            value={tagsStr}
+            onChange={(e) => setTagsStr(e.target.value)}
+          />
+        </details>
+        {!isNote && repeat !== "none" && !dueDate && (
+          <p className="text-xs text-kumo-danger">Choose a due date for the first occurrence.</p>
+        )}
         {isNote && (
           <Checkbox
             label="Pin to project — include in every agent's opening brief"
@@ -292,9 +297,7 @@ export function QuickCreateModal({
             </Button>
           </div>
         </div>
-        {write.error && (
-          <div className="text-xs text-kumo-danger">{(write.error as Error).message}</div>
-        )}
+        {write.error && <div className="text-xs text-kumo-danger">{(write.error as Error).message}</div>}
       </form>
     </ModalShell>
   );

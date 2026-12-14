@@ -10,6 +10,7 @@ import {
   SidebarSimpleIcon,
   SignOutIcon,
   SunIcon,
+  UserCircleIcon,
   type Icon
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
@@ -48,7 +49,7 @@ export function TopBar() {
   }
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-kumo-line bg-kumo-base px-3">
+    <header className="app-toolbar flex h-12 shrink-0 items-center justify-between gap-2 border-b border-kumo-line bg-kumo-base px-2 sm:px-3">
       <div className="flex min-w-0 items-center gap-2">
         {isMobile ? (
           <span className="relative">
@@ -87,24 +88,23 @@ export function TopBar() {
         <Button
           size="sm"
           icon={<MagnifyingGlassIcon size={14} className="text-kumo-subtle" />}
-          className="md:min-w-[220px]"
+          className="max-sm:justify-center md:min-w-[220px]"
           onClick={() => open({ kind: "search" })}
         >
-          <span className="sr-only sm:not-sr-only sm:flex-1 sm:text-left sm:text-kumo-subtle">
-            Search…
-          </span>
+          <span className="sr-only sm:not-sr-only sm:flex-1 sm:text-left sm:text-kumo-subtle">Search…</span>
           <kbd className="hidden md:inline-flex">{MOD_KEY}K</kbd>
         </Button>
         <Button
           variant="primary"
           size="sm"
           icon={<PlusIcon size={14} weight="bold" />}
+          className="max-sm:justify-center"
           onClick={() => open({ kind: "quick-create" })}
         >
           <span className="sr-only sm:not-sr-only">New</span>
         </Button>
-        <ColorModeMenu />
-        {hasSession && (
+        <ColorModeMenu mobile={isMobile} logout={hasSession ? onLogout : undefined} />
+        {!isMobile && hasSession && (
           <Button
             variant="ghost"
             size="sm"
@@ -120,7 +120,8 @@ export function TopBar() {
   );
 }
 
-function ColorModeMenu() {
+function ColorModeMenu({ mobile, logout }: { mobile: boolean; logout?: () => void }) {
+  const navigate = useNavigate();
   const [mode, setMode] = useColorMode();
   const CurrentIcon = COLOR_MODE_OPTIONS[mode].icon;
   return (
@@ -131,13 +132,19 @@ function ColorModeMenu() {
             variant="ghost"
             size="sm"
             shape="square"
-            icon={<CurrentIcon size={16} />}
-            aria-label={`Theme: ${COLOR_MODE_OPTIONS[mode].label}`}
+            icon={mobile ? <UserCircleIcon size={21} /> : <CurrentIcon size={16} />}
+            aria-label={mobile ? "Account and theme" : `Theme: ${COLOR_MODE_OPTIONS[mode].label}`}
             className="text-kumo-subtle"
           />
         }
       />
-      <DropdownMenu.Content align="end" className="w-36">
+      <DropdownMenu.Content align="end" className="w-44">
+        {mobile && (
+          <>
+            <DropdownMenu.Item onClick={() => navigate("/settings/account")}>Account</DropdownMenu.Item>
+            <DropdownMenu.Separator />
+          </>
+        )}
         <DropdownMenu.RadioGroup value={mode} onValueChange={(v) => setMode(v as ColorMode)}>
           {COLOR_MODES.map((m) => {
             const { label, icon: ModeIcon } = COLOR_MODE_OPTIONS[m];
@@ -150,6 +157,12 @@ function ColorModeMenu() {
             );
           })}
         </DropdownMenu.RadioGroup>
+        {mobile && logout && (
+          <>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onClick={logout}>Log out</DropdownMenu.Item>
+          </>
+        )}
       </DropdownMenu.Content>
     </DropdownMenu>
   );
