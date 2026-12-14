@@ -66,6 +66,7 @@ export function DateField({
       <Popover.Content align="start" sideOffset={4} className="p-2">
         <DatePicker
           mode="single"
+          weekStartsOn={1}
           autoFocus
           selected={selected}
           defaultMonth={selected}

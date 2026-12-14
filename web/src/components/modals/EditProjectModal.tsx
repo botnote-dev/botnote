@@ -91,13 +91,13 @@ export function EditProjectModal({ projectId }: { projectId: string }) {
           onChange={(e) => setName(e.target.value)}
         />
         <Input
-          label="Description"
+          label="Description (optional)"
           className="w-full"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="e.g. Marketing site for the bakery, repo acme/site"
+          placeholder="What is this project about?"
           maxLength={300}
-          description="One line on what this project is. Agents use it to pick the right project."
+          description="Helps agents pick the right project."
         />
         <IconColorPicker
           icon={icon}

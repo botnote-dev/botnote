@@ -257,7 +257,7 @@ function KanbanCard({ task, project }: { task: Entity; project: Project }) {
         )}
         {task.subtasks && <SubtaskProgress counts={task.subtasks} />}
         {task.tags.slice(0, 2).map((t) => (
-          <TagChip key={t} tag={t} className="py-0 text-[10px]" />
+          <TagChip key={t} tag={t} className="py-0" />
         ))}
         <AssigneeButton task={task} size={16} className="ml-auto" />
       </div>

@@ -94,7 +94,7 @@ function Section({
   return (
     <section className="mb-6">
       <div className="px-4 py-1.5 flex items-baseline gap-2 sticky top-0 bg-kumo-canvas z-10">
-        <h2 className={`text-xs font-semibold ${accent}`}>{title}</h2>
+        <h2 className={`text-lg font-semibold ${accent}`}>{title}</h2>
         <span className="text-xxs text-kumo-subtle tabular-nums">{count}</span>
       </div>
       {tasks.length === 0 ? (

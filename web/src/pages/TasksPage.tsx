@@ -86,7 +86,7 @@ export function TasksPage() {
         sort={sort}
         setSort={setSort}
       />
-      <div className="flex-1 min-h-0 flex">
+      <div className="relative flex min-h-0 flex-1">
         <div className="flex-1 min-w-0 overflow-hidden bg-kumo-canvas">
           {effectiveView === "day" && <DayView anchor={anchor} projectIds={projectIds} sort={sort} />}
           {effectiveView === "week" && <WeekView anchor={anchor} projectIds={projectIds} sort={sort} onOpenDay={openDay} />}

@@ -45,29 +45,34 @@ export function NewProjectModal() {
         }}
         className="p-4 space-y-4"
       >
+        <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
+          <Input
+            autoFocus
+            label="Key"
+            className="w-full font-mono placeholder:font-sans"
+            value={key}
+            onChange={(e) => setKey(e.target.value.toUpperCase())}
+            placeholder="e.g. BOT"
+            maxLength={20}
+          />
+          <Input
+            label="Name"
+            className="w-full"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Marketing site"
+          />
+        </div>
         <Input
-          autoFocus
-          label="Key"
-          className="w-full font-mono placeholder:font-sans"
-          value={key}
-          onChange={(e) => setKey(e.target.value.toUpperCase())}
-          placeholder="e.g. BOT"
-          maxLength={20}
-          description="Short uppercase prefix for task ids, like BOT-12."
-        />
-        <Input
-          label="Name"
+          label="Description (optional)"
           className="w-full"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Marketing site"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="What is this project about?"
+          maxLength={300}
+          description="Helps agents pick the right project."
         />
-        <IconColorPicker
-          icon={icon}
-          color={color}
-          onIconChange={setIcon}
-          onColorChange={setColor}
-        />
+        <IconColorPicker icon={icon} color={color} onIconChange={setIcon} onColorChange={setColor} />
         <SelectField
           label="Status"
           className="w-full"
@@ -82,15 +87,6 @@ export function NewProjectModal() {
           onChange={setVisibility}
           options={projectVisibilityOptions("only you and your agents")}
         />
-        <Input
-          label="Description (optional)"
-          className="w-full"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="e.g. Marketing site for the bakery, repo acme/site"
-          maxLength={300}
-          description="One line on what this project is. Agents use it to pick the right project."
-        />
         <div className="flex justify-end gap-2 pt-1">
           <Button type="button" onClick={close}>
             Cancel
@@ -99,9 +95,7 @@ export function NewProjectModal() {
             {create.isPending ? "Creating…" : "Create project"}
           </Button>
         </div>
-        {create.error && (
-          <div className="text-xs text-kumo-danger">{(create.error as Error).message}</div>
-        )}
+        {create.error && <div className="text-xs text-kumo-danger">{(create.error as Error).message}</div>}
       </form>
     </ModalShell>
   );

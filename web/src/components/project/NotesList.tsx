@@ -105,11 +105,11 @@ export function NotesList({ project }: { project: Project }) {
                   )}
                 </button>
                 <div className="flex-1 min-w-0">
-                  <div className="truncate text-sm text-kumo-default">{displayTitle(n)}</div>
+                  <div className="truncate text-sm font-medium text-kumo-default">{displayTitle(n)}</div>
                   {bodyPreview(n) && (
-                    <div className="mt-0.5 truncate text-xs text-kumo-subtle">{bodyPreview(n)}</div>
+                    <div className="mt-1 max-w-[85ch] truncate text-xs text-kumo-subtle">{bodyPreview(n)}</div>
                   )}
-                  <div className="text-xxs text-kumo-placeholder mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <div className="text-xxs text-kumo-subtle mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                     <Timestamp value={n.createdAt} className="whitespace-nowrap" />
                     <span>·</span>
                     <span>{actorText(n)}</span>
@@ -117,8 +117,9 @@ export function NotesList({ project }: { project: Project }) {
                       <>
                         <span>·</span>
                         {n.tags.slice(0, 3).map((t) => (
-                          <TagChip key={t} tag={t} className="py-0 text-[10px]" />
+                          <TagChip key={t} tag={t} className="py-0" />
                         ))}
+                        {n.tags.length > 3 && <span title={n.tags.slice(3).join(", ")}>+{n.tags.length - 3}</span>}
                       </>
                     )}
                   </div>

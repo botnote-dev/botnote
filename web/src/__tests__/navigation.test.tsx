@@ -87,9 +87,15 @@ describe("settings sections", () => {
     renderApp("/settings/tokens");
     expect(await screen.findByRole("heading", { level: 1, name: "API tokens" })).toBeTruthy();
     expect(document.title).toBe("Settings · API tokens · botnote");
-    fireEvent.click(screen.getByRole("link", { name: "About" }));
-    await waitFor(() => expect(location()).toBe("/settings/about"));
-    expect(document.title).toBe("Settings · About · botnote");
+    fireEvent.click(screen.getByRole("link", { name: "Connect" }));
+    await waitFor(() => expect(location()).toBe("/settings/connect"));
+    expect(document.title).toBe("Settings · Connect · botnote");
+  });
+
+  it("opens the right manual setup instructions from an old MCP link", async () => {
+    renderApp("/settings/mcp");
+    await waitFor(() => expect(location()).toBe("/settings/connect?client=mcp"));
+    expect(await screen.findByText(/~\/\.codex\/config\.toml/)).toBeTruthy();
   });
 
   it("sends an unknown section to the first one", async () => {
@@ -187,7 +193,7 @@ describe("keyboard shortcuts", () => {
     await userEvent.click(await screen.findByRole("combobox", { name: "Project" }));
     await userEvent.click(await screen.findByRole("option", { name: /botnote/ }));
     await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "From the keyboard");
-    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "details{Meta>}{Enter}{/Meta}");
+    await userEvent.type(screen.getByRole("textbox", { name: "Description (optional)" }), "details{Meta>}{Enter}{/Meta}");
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]).toMatchObject({ title: "From the keyboard", body: "details" });
     await waitFor(() => expect(dialogs()).toBe(0));

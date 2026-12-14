@@ -67,12 +67,11 @@ export function InboxPage() {
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="mx-auto max-w-3xl space-y-4 px-3 py-4 sm:px-6 sm:py-6">
+      <div className="page-frame max-w-3xl space-y-4">
         <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <TrayArrowDownIcon size={18} className="text-kumo-brand" />
-          <h1 className="text-lg font-semibold">Inbox</h1>
-          <span className="text-xs text-kumo-subtle">What changed on your tasks</span>
-          <div className="ml-auto flex items-center gap-2">
+          <h1 className="text-xl font-semibold">Inbox</h1>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <Tabs
               variant="segmented"
               size="sm"
@@ -106,7 +105,7 @@ export function InboxPage() {
             </div>
             <p className="mx-auto mt-1 max-w-sm text-xs text-kumo-subtle">
               {filter === "unread"
-                ? "New items appear when someone assigns you a task, changes one of yours, or your agent needs a decision."
+                ? "You’ll see updates when someone assigns you a task or changes its status."
                 : "Items are kept for 30 days after you read them."}
             </p>
           </div>
@@ -236,21 +235,24 @@ function InboxRow({
         </div>
         <div className="flex min-w-0 items-baseline gap-1.5 text-xs text-kumo-subtle">
           <span className="shrink-0 font-mono text-xxs tabular-nums">{item.entity.ref}</span>
-          <span className="min-w-0 truncate">{item.entity.title || "Untitled task"}</span>
+          <span className="min-w-0 line-clamp-2 wrap-anywhere">{item.entity.title || "Untitled task"}</span>
         </div>
+        <Timestamp value={item.lastEventAt} className="mt-1 block text-xxs text-kumo-subtle sm:hidden" />
         {item.excerpt && (
           <div className="mt-1 line-clamp-2 text-xs text-kumo-placeholder">{item.excerpt}</div>
         )}
       </button>
-      <div className="relative z-10 flex shrink-0 flex-col items-end gap-1">
-        <Timestamp value={item.lastEventAt} className="text-xxs tabular-nums text-kumo-placeholder" />
+      <div className="relative z-10 flex shrink-0 flex-col items-end gap-1 max-sm:empty:hidden">
+        <Timestamp value={item.lastEventAt} className="hidden text-xxs tabular-nums text-kumo-subtle sm:block" />
         {!item.read && (
           <button
             type="button"
-            className="rounded px-1 text-xxs text-kumo-subtle opacity-100 hover:text-kumo-default sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+            className="grid size-8 place-items-center rounded text-xxs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default sm:h-auto sm:w-auto sm:px-1 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+            title="Mark read"
             onClick={onMarkRead}
           >
-            Mark read
+            <CheckIcon size={16} className="sm:hidden" />
+            <span className="sr-only sm:not-sr-only">Mark read</span>
           </button>
         )}
       </div>

@@ -36,7 +36,7 @@ export function FirstRunGuide({ firstRun }: { firstRun: boolean }) {
       <div className="mx-auto max-w-2xl space-y-5 px-4 py-8 md:px-6 md:py-14">
         {!firstRun && (
           <Link
-            to="/settings/account"
+            to="/settings/connect"
             className="inline-flex items-center gap-1 text-xs text-kumo-subtle hover:text-kumo-default"
           >
             <ArrowLeftIcon size={12} />
@@ -46,38 +46,32 @@ export function FirstRunGuide({ firstRun }: { firstRun: boolean }) {
         <header className="space-y-2">
           <div className="flex items-center gap-2.5">
             <PlugsConnectedIcon size={20} className="shrink-0 text-kumo-brand" />
-            <h1 className="text-lg font-semibold text-kumo-default">Connect your agent</h1>
+            <h1 className="text-xl font-semibold text-kumo-default">Connect your agent</h1>
           </div>
-          <p className="max-w-xl text-sm leading-relaxed text-kumo-subtle">
-            You don't fill botnote in by hand. Your coding agent creates the projects and tasks and
-            keeps them up to date as it works; you follow along here.
-          </p>
         </header>
 
         <ol className="space-y-3">
           <Step n={1} title="Tell your agent" done={connected}>
-            <p className="text-xs leading-relaxed text-kumo-subtle">
-              Paste this into Claude Code, Codex or Cursor, in the repository you are working on.
-            </p>
-            <CopyLine text={`Read ${origin}/setup.md and set up botnote`} label="Copy the sentence for your agent" primary />
-            <div className="space-y-1.5 pt-1">
-              <p className="text-xs text-kumo-subtle">Or run it yourself in a terminal:</p>
+            <AgentPrompt status={status} />
+            <details>
+              <summary className="mb-2 cursor-pointer text-sm text-kumo-subtle">
+                Use a terminal instead
+              </summary>
               <CopyLine text={`npx botnote setup --url ${origin}`} label="Copy the setup command" />
-            </div>
-            <ConnectionStatus status={status} />
+            </details>
           </Step>
 
-          <Step n={2} title="Say what to track">
-            <p className="text-xs leading-relaxed text-kumo-subtle">
-              Once it is connected, say this in the same repository. The agent asks what to call
-              the project and creates the first task.
-            </p>
-            <CopyLine text={TRACK_SENTENCE} label="Copy the sentence that starts tracking" primary />
-            <p className="text-xs leading-relaxed text-kumo-subtle">
-              {firstRun
-                ? "This page becomes your task calendar as soon as the first project or task arrives."
-                : "New projects and tasks appear in the sidebar and on the calendar within a few seconds."}
-            </p>
+          <Step n={2} title="Say what to track" active={connected}>
+            <CopyLine
+              text={TRACK_SENTENCE}
+              label="Copy the sentence that starts tracking"
+              primary={connected}
+            />
+            {firstRun && (
+              <p className="text-sm text-kumo-subtle">
+                Your calendar opens when the first project or task arrives.
+              </p>
+            )}
           </Step>
         </ol>
 
@@ -97,19 +91,37 @@ export function FirstRunGuide({ firstRun }: { firstRun: boolean }) {
   );
 }
 
+export function AgentPrompt({ status }: { status?: SetupStatus }) {
+  return (
+    <>
+      <p className="text-sm text-kumo-subtle">
+        Paste this into your coding agent in the project you want to track.
+      </p>
+      <CopyLine
+        text={`Read ${window.location.origin}/setup.md and set up botnote`}
+        label="Copy the sentence for your agent"
+        primary={!status?.agentSeenAt}
+      />
+      <ConnectionStatus status={status} />
+    </>
+  );
+}
+
 function Step({
   n,
   title,
   done,
+  active,
   children
 }: {
   n: number;
   title: string;
   done?: boolean;
+  active?: boolean;
   children: ReactNode;
 }) {
   return (
-    <li className={cn(CARD, "px-4 py-4 md:px-5")}>
+    <li className={cn(CARD, "px-4 py-4 md:px-5", active && "border-kumo-brand")}>
       <div className="flex items-center gap-2.5">
         <span
           className={cn(
@@ -119,7 +131,7 @@ function Step({
         >
           {done ? <CheckIcon size={11} weight="bold" aria-label={`Step ${n} done`} /> : n}
         </span>
-        <h2 className="text-sm font-semibold text-kumo-default">{title}</h2>
+        <h2 className="text-lg font-semibold text-kumo-default">{title}</h2>
       </div>
       <div className="mt-3 space-y-3 md:pl-[30px]">{children}</div>
     </li>
@@ -128,7 +140,7 @@ function Step({
 
 /** One line of text to copy whole. If the clipboard is unavailable (plain
  *  http on a LAN address) the line is selected instead, ready for Ctrl+C. */
-function CopyLine({ text, label, primary }: { text: string; label: string; primary?: boolean }) {
+export function CopyLine({ text, label, primary }: { text: string; label: string; primary?: boolean }) {
   const [state, setState] = useState<"idle" | "copied" | "selected">("idle");
   const textRef = useRef<HTMLElement>(null);
 
@@ -166,18 +178,27 @@ function CopyLine({ text, label, primary }: { text: string; label: string; prima
       <code
         ref={textRef}
         className={cn(
-          "min-w-0 flex-1 font-mono leading-relaxed break-words text-kumo-default",
+          "min-w-0 flex-1 font-mono leading-relaxed whitespace-pre-wrap wrap-anywhere text-kumo-default",
           primary ? "text-[13px]" : "text-xs"
         )}
       >
         {text}
       </code>
       {primary ? (
-        <Button variant="primary" size="sm" icon={icon} aria-label={label} onClick={copy} className="shrink-0 self-end sm:self-auto">
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          icon={icon}
+          aria-label={label}
+          onClick={copy}
+          className="shrink-0 self-end sm:self-auto"
+        >
           {state === "copied" ? "Copied" : state === "selected" ? "Selected" : "Copy"}
         </Button>
       ) : (
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           shape="square"

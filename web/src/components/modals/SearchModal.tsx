@@ -72,7 +72,7 @@ export function SearchModal() {
       <CommandPalette.Input
         placeholder="Search tasks, memory, worklogs…"
         aria-label="Search"
-        trailing={isFetching ? <Loader size={14} /> : <kbd>esc</kbd>}
+        trailing={isFetching ? <Loader size={14} /> : <kbd className="max-sm:hidden pointer-coarse:hidden">esc</kbd>}
       />
       <CommandPalette.List className="scrollbar-thin">
         <CommandPalette.Results className="space-y-0.5">
@@ -95,11 +95,9 @@ export function SearchModal() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-baseline gap-2">
-                    {idLabel && (
-                      <span className="shrink-0 font-mono text-xxs text-kumo-subtle tabular-nums">
-                        {idLabel}
-                      </span>
-                    )}
+                    <span className="shrink-0 text-xxs text-kumo-subtle">
+                      {kind.label} {idLabel ?? projectKey}
+                    </span>
                     <span className="truncate text-sm text-kumo-default">
                       <Highlight text={displayTitle(h.entity)} query={debounced} />
                     </span>
@@ -110,10 +108,6 @@ export function SearchModal() {
                       <Highlight text={snippet.text} query={debounced} />
                     </div>
                   )}
-                  <div className="mt-0.5 flex gap-1.5 text-xxs text-kumo-placeholder">
-                    <span>{kind.label}</span>
-                    {projectKey && !idLabel && <span>· {projectKey}</span>}
-                  </div>
                 </div>
                 <ArrowRightIcon
                   size={14}
@@ -125,7 +119,7 @@ export function SearchModal() {
         </CommandPalette.Results>
         <CommandPalette.Empty>
           {!debounced
-            ? "Hybrid search over BM25, vectors and recency."
+            ? "Search by title, task ID or keyword."
             : isFetching
               ? "Searching…"
               : "No matches."}
@@ -134,10 +128,10 @@ export function SearchModal() {
       <CommandPalette.Footer>
         <span>
           {data && debounced
-            ? `${data.hits.length} result(s) · embedding ${data.embeddingUsed ? "on" : "off (BM25-only)"}`
+            ? `${data.hits.length} ${data.hits.length === 1 ? "result" : "results"}`
             : null}
         </span>
-        <span className="flex items-center gap-3">
+        <span className="hidden items-center gap-3 sm:flex pointer-coarse:hidden">
           <span className="flex items-center gap-1">
             <kbd>↑</kbd>
             <kbd>↓</kbd>

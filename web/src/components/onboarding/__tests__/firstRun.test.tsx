@@ -135,7 +135,7 @@ describe("first-run guide", () => {
     renderApp("/setup");
     expect(await heading()).toBeTruthy();
     await waitFor(() => expect(connection().textContent).toContain("An API token was used"));
-    expect(screen.getByRole("link", { name: "Back to Settings" }).getAttribute("href")).toBe("/settings/account");
+    expect(screen.getByRole("link", { name: "Back to Settings" }).getAttribute("href")).toBe("/settings/connect");
   });
 });
 

@@ -28,11 +28,11 @@ export function TrashPage() {
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="max-w-3xl mx-auto px-6 py-8 space-y-5">
+      <div className="page-frame max-w-3xl space-y-5">
         <header className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="text-xl font-semibold text-kumo-default flex items-center gap-2">
-              <TrashIcon size={18} className="text-kumo-subtle" /> Trash
+            <h1 className="text-xl font-semibold text-kumo-default flex items-center gap-3">
+              <TrashIcon size={18} className="text-kumo-brand" /> Trash
             </h1>
             <p className="text-sm text-kumo-subtle mt-1">
               Deleted items land here and are purged automatically after 30 days.

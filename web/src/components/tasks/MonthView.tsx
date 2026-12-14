@@ -56,19 +56,13 @@ export function MonthView({
     () => groupTasksByDay(sortTasks(tasksData?.scheduled ?? [], sort, projectMap)),
     [tasksData, sort, projectMap]
   );
-  const virtualsByDay = useMemo(
-    () => groupVirtualsByDay(tasksData?.virtualOccurrences ?? []),
-    [tasksData]
-  );
+  const virtualsByDay = useMemo(() => groupVirtualsByDay(tasksData?.virtualOccurrences ?? []), [tasksData]);
 
   return (
     <div className="h-full flex flex-col">
       <div className="grid grid-cols-7 border-b border-kumo-line bg-kumo-tint">
         {WEEKDAYS.map((d) => (
-          <div
-            key={d}
-            className="px-2 py-1 text-xxs uppercase tracking-wider text-kumo-subtle text-center"
-          >
+          <div key={d} className="px-2 py-1 text-xxs uppercase tracking-wider text-kumo-subtle text-center">
             {d}
           </div>
         ))}
@@ -114,7 +108,8 @@ function DayCell({
   const { open: openModal } = useModals();
   const update = useUpdateEntity();
   const [hovered, setHovered] = useState(false);
-  const [bodyRef, { height }] = useElementSize<HTMLDivElement>();
+  const [bodyRef, { height, width }] = useElementSize<HTMLDivElement>();
+  const narrow = width > 0 && width < 120;
 
   // Closed tasks only count toward the progress bar; the chips are the work
   // still left on that day.
@@ -137,9 +132,7 @@ function DayCell({
 
   return (
     <div
-      className={`group min-h-0 p-1 flex flex-col transition-colors ${
-        outOfMonth ? "opacity-50" : ""
-      } ${
+      className={`group min-h-0 p-1 flex flex-col transition-colors ${outOfMonth ? "opacity-50" : ""} ${
         hovered
           ? "ring-2 ring-kumo-brand ring-inset bg-kumo-brand-tint"
           : today
@@ -164,7 +157,7 @@ function DayCell({
         >
           {format(day, "d")}
         </button>
-        {progress.planned > 0 && (
+        {!narrow && progress.planned > 0 && (
           <span
             className={`truncate text-xxs tabular-nums ${
               progress.complete ? "text-kumo-success font-medium" : "text-kumo-placeholder"
@@ -175,57 +168,80 @@ function DayCell({
           </span>
         )}
         {virtuals.length > 0 && <RecurringBadge virtuals={virtuals} />}
-        <Button
-          variant="ghost"
-          size="xs"
-          shape="square"
-          icon={<PlusIcon size={12} />}
-          aria-label={`Add task on ${format(day, "EEEE, MMMM d")}`}
-          title="Add task"
-          className="ml-auto size-5 text-kumo-subtle opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-kumo-brand"
-          onClick={() => openModal({ kind: "quick-create" })}
-        />
+        {!narrow && (
+          <Button
+            variant="ghost"
+            size="xs"
+            shape="square"
+            icon={<PlusIcon size={12} />}
+            aria-label={`Add task on ${format(day, "EEEE, MMMM d")}`}
+            title="Add task"
+            className="ml-auto size-5 text-kumo-subtle opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-kumo-brand"
+            onClick={() => openModal({ kind: "quick-create" })}
+          />
+        )}
       </div>
       <DayProgress
-        total={tasks.length}
-        closed={closed.length}
+        total={progress.planned}
+        closed={progress.done}
         inProgress={inProgress}
         className="mx-1 mt-0.5 mb-1"
       />
       <div ref={bodyRef} className="flex-1 min-h-0 overflow-hidden space-y-0.5">
-        {open.slice(0, shown).map((t) => (
-          <TaskChip
-            key={t.id}
-            task={t}
-            project={t.projectId ? projectMap.get(t.projectId) : undefined}
-            compact
-          />
-        ))}
-        {hidden > 0 && (
+        {narrow ? (
           <button
             type="button"
             onClick={() => onOpenDay(day)}
-            className="w-full h-5 px-1.5 rounded text-left text-xxs text-kumo-subtle hover:bg-kumo-fill hover:text-kumo-link transition-colors"
+            aria-label={`Open ${format(day, "MMMM d")}: ${progress.detail}`}
+            className="flex size-full flex-col items-start gap-1 rounded px-1 py-1 text-xxs tabular-nums text-kumo-subtle hover:bg-kumo-tint"
           >
-            +{hidden} more
+            {tasks.length > 0 && (
+              <>
+                <span className="font-medium text-kumo-default">{open.length} open</span>
+                {progress.done > 0 && <span>{progress.done} done</span>}
+                {progress.cancelled > 0 && <span>{progress.cancelled} cancelled</span>}
+              </>
+            )}
           </button>
-        )}
-        {open.length === 0 && closed.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onOpenDay(day)}
-            className="w-full h-5 px-1.5 flex items-center gap-1 rounded text-xxs text-kumo-subtle hover:bg-kumo-fill hover:text-kumo-default transition-colors"
-          >
-            <CheckCircleIcon size={11} weight="fill" className="shrink-0 text-kumo-success" />
-            <span className="tabular-nums">{closed.length} done</span>
-          </button>
+        ) : (
+          <>
+            {open.slice(0, shown).map((t) => (
+              <TaskChip
+                key={t.id}
+                task={t}
+                project={t.projectId ? projectMap.get(t.projectId) : undefined}
+                compact
+              />
+            ))}
+            {hidden > 0 && (
+              <button
+                type="button"
+                onClick={() => onOpenDay(day)}
+                className="w-full h-5 px-1.5 rounded text-left text-xxs text-kumo-subtle hover:bg-kumo-fill hover:text-kumo-link transition-colors"
+              >
+                +{hidden} more
+              </button>
+            )}
+            {open.length === 0 && closed.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onOpenDay(day)}
+                className="w-full h-5 px-1.5 flex items-center gap-1 rounded text-xxs text-kumo-subtle hover:bg-kumo-fill hover:text-kumo-default transition-colors"
+              >
+                <CheckCircleIcon size={11} weight="fill" className="shrink-0 text-kumo-success" />
+                <span className="tabular-nums">
+                  {closed.length} {progress.cancelled ? "closed" : "done"}
+                </span>
+              </button>
+            )}
+          </>
         )}
       </div>
     </div>
   );
 }
 
-/** Thin closed/in-progress bar under the day header; an empty day keeps the space. */
+/** Thin completion/in-progress bar under the day header; an empty day keeps the space. */
 function DayProgress({
   total,
   closed,

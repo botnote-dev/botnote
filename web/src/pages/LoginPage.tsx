@@ -4,6 +4,7 @@ import { SignInIcon, UserPlusIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, type AuthStatus } from "../api/client";
+import { AuthHeader } from "../components/BrandLink";
 import { usePageTitle } from "../lib/pageTitle";
 
 const PASSWORD_MIN_LENGTH = 8;
@@ -112,17 +113,7 @@ export function LoginPage() {
         onSubmit={onSubmit}
         className="w-full max-w-sm bg-kumo-base border border-kumo-line rounded-lg shadow-xs p-6 space-y-5"
       >
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-md bg-kumo-brand flex items-center justify-center text-white text-sm font-bold">
-            b
-          </div>
-          <div>
-            <div className="text-sm font-semibold text-kumo-default leading-tight">botnote</div>
-            <div className="text-xxs text-kumo-subtle">
-              {setup ? "Create the owner account" : "Sign in to continue"}
-            </div>
-          </div>
-        </div>
+        <AuthHeader title={setup ? "Create the owner account" : "Sign in to botnote"} />
 
         {mode === "loading" && <p className="text-xs text-kumo-subtle">Loading…</p>}
 
@@ -206,7 +197,7 @@ export function LoginPage() {
           <Button
             type="submit"
             variant="primary"
-            className="w-full"
+            className="w-full justify-center"
             loading={busy}
             icon={setup ? <UserPlusIcon size={14} /> : <SignInIcon size={14} />}
             disabled={!ready || busy}
@@ -236,7 +227,7 @@ export function LoginPage() {
 
         {(mode === "email" || mode === "password") && (
           <p className="text-xxs text-kumo-subtle text-center pt-1">
-            You stay signed in on this browser for 30 days. Agents use API tokens.
+            You stay signed in on this browser for 30 days.
           </p>
         )}
       </form>

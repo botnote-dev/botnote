@@ -4,6 +4,7 @@ import { ArrowLineRightIcon, TrayIcon } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { useProjects, useTasksRange, useUpdateEntity } from "../../api/hooks";
 import type { Entity, Project } from "../../api/types";
+import { ProjectKey } from "../ProjectIcon";
 import { TaskRow } from "./TaskRow";
 import { sortTasks, type TaskSort } from "./sorting";
 import { projectLookup } from "./utils";
@@ -83,7 +84,7 @@ export function BacklogRail({
       >
         <TrayIcon size={16} className="text-kumo-subtle group-hover:text-kumo-default" />
         {backlogTasks.length > 0 && (
-          <Badge variant="outline" className="px-1.5 py-0 text-[10px] tabular-nums">
+          <Badge variant="outline" className="px-1.5 py-0 text-xxs tabular-nums">
             {backlogTasks.length}
           </Badge>
         )}
@@ -94,7 +95,7 @@ export function BacklogRail({
   return (
     <aside
       aria-label="Backlog"
-      className={`shrink-0 w-72 border-l border-kumo-line flex flex-col transition-colors ${
+      className={`shrink-0 w-72 border-l border-kumo-line flex flex-col transition-colors max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-20 max-md:shadow-lg ${
         dropTarget ? "bg-kumo-brand-tint ring-2 ring-inset ring-kumo-brand" : "bg-kumo-base"
       }`}
       {...dropProps}
@@ -102,7 +103,7 @@ export function BacklogRail({
       <div className="px-3 h-9 flex items-center justify-between border-b border-kumo-hairline">
         <div className="flex items-center gap-2 text-kumo-subtle">
           <TrayIcon size={14} />
-          <h2 className="text-xs font-semibold text-kumo-default">Backlog</h2>
+          <h2 className="text-sm font-semibold text-kumo-default">Backlog</h2>
           <span
             className="text-xxs text-kumo-subtle tabular-nums"
             title={`${backlogTasks.length} tasks without a due date`}
@@ -123,19 +124,13 @@ export function BacklogRail({
       <div className="flex-1 overflow-y-auto scrollbar-thin">
         {backlogTasks.length === 0 ? (
           <div className="text-xs text-kumo-subtle text-center py-8 px-4">
-            No tasks without due date.
-            <div className="text-kumo-placeholder mt-1">Tasks without due date appear here.</div>
+            No tasks without a due date.
           </div>
         ) : (
           groups.map(({ project, tasks }) => (
             <div key={project?.id ?? "none"}>
               <div className="sticky top-0 z-10 flex items-center gap-1.5 px-3 py-1 bg-kumo-tint border-b border-kumo-hairline">
-                <span
-                  className="font-mono text-xxs font-medium tabular-nums"
-                  style={project ? { color: project.color } : undefined}
-                >
-                  {project?.key ?? "—"}
-                </span>
+                {project && <ProjectKey project={project} className="shrink-0 text-xxs font-medium" />}
                 <span className="text-xxs text-kumo-subtle truncate">
                   {project?.name ?? "No project"}
                 </span>

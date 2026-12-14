@@ -101,7 +101,7 @@ tailnet, until an account is created.
 
 ### Adding people
 
-Under Settings → Members, create an invite link and send it yourself; there is
+Under Settings → Workspace → Members, create an invite link and send it yourself; there is
 no email to configure. The link works once and expires in 7 days. The person
 sets their own password and creates their own API tokens.
 
@@ -114,7 +114,7 @@ sets their own password and creates their own API tokens.
   agent starts each session with its own person's tasks.
 - What an agent writes is signed with its person's name, not the name of the
   API token it used.
-- Settings → Account → Content language sets the language agents write tasks
+- Settings → Workspace → Content language sets the language agents write tasks
   and memories in, for everyone. It applies to new content only.
 - No role sees another person's private project in the app, the owner
   included. The owner can still export the whole instance as a backup, and
