@@ -1,0 +1,92 @@
+---
+title: How botnote works
+description: Understand the botnote daemon and Postgres store, the surfaces people and agents share, the session loop, and visibility rules.
+---
+
+botnote is one small daemon on Postgres that holds your projects, tasks,
+worklog and memory. Your coding agents read and update it over MCP while they
+work, and you follow along, reprioritize and step in from a web app.
+
+## The pieces
+
+The **daemon** (`botnote-server`) stores everything in Postgres, using full-text
+search (`tsvector`) and optional vector embeddings (`pgvector`). It serves three
+surfaces over the same data and the same permission rules:
+
+| Surface | Who uses it | Endpoint |
+|---|---|---|
+| [Web app](./app/index.mdx) | People — view lists, boards, calendar, Inbox and settings | `https://notes.example.com` |
+| [MCP server](./reference/mcp.mdx) | Coding agents — Claude Code, Codex, Cursor and other MCP clients | `https://notes.example.com/mcp` |
+| [CLI](./reference/cli.mdx) and [REST API](./reference/rest-api.mdx) | Terminal commands and scripts | `https://notes.example.com/v1/*` |
+
+`/mcp` is a stateless Streamable HTTP endpoint built into the daemon. Agents
+connect to it directly over HTTP without running a local MCP server process.
+Every write records whether a person, an agent, or the system made it.
+
+## What lives in botnote
+
+- **[Projects](./concepts/projects.mdx)** group work by repository or area. Each
+  has a short uppercase key such as `OPS` and a one-line description that agents
+  match against the repository they are in.
+- **[Tasks](./concepts/tasks.mdx)** are focused work items (`OPS-12`) with a
+  status (`open`, `in_progress`, `done`, or cancelled), optional priority, due
+  date, subtasks, blockers, and [recurring schedules](./concepts/recurring-tasks.mdx).
+- **[Worklog](./concepts/worklog.mdx)** is an append-only progress log on a task:
+  what was done, what is next, and what is blocking.
+- **[Memory](./concepts/memory.mdx)** holds lasting conclusions to apply again:
+  decisions with reasons, gotchas, preferences and conventions. Pinned memories
+  appear in every session's opening brief.
+- **[OKRs](./concepts/okrs.mdx)** add optional quarterly objectives, key results
+  and weekly Top 5 reviews.
+- **[Search](./concepts/search.mdx)** finds tasks, memories and worklog entries
+  by keyword, meaning (when embeddings are enabled) and recency.
+
+## The session loop
+
+A coding session follows five steps:
+
+1. **Read the [opening brief](./concepts/opening-brief.mdx).** At session start,
+   the agent fetches the workspace brief to find the right project, then loads
+   that project's brief: its description, in-progress tasks with their latest
+   worklog entry, open tasks, pinned memories and recent activity.
+2. **Claim or create a task.** Before starting work, the agent marks an existing
+   task `in_progress` or creates a new one (`OPS-12`) and reports the key in one
+   line.
+3. **Log progress while working.** At checkpoints or when pausing, the agent
+   appends a [worklog](./concepts/worklog.mdx) entry to the task. Out-of-scope
+   follow-ups become separate tasks linked to the current one.
+4. **Close the task.** When the work is finished, the agent marks the task
+   `done`, writes a closing worklog entry and files any remaining follow-ups.
+5. **Save lasting conclusions as [memory](./concepts/memory.mdx).** Whenever a
+   decision, gotcha or convention emerges, the agent records it as memory rather
+   than burying it in a worklog entry.
+
+Meanwhile, you watch progress, change priorities or add tasks in the
+[web app](./app/index.mdx). The next session — in the same agent or a different
+one — starts from the opening brief and picks up where the last session stopped.
+
+## Who sees what
+
+- Before any account exists on a self-hosted instance, everything is open on
+  localhost for one person.
+- Once accounts exist, every project is either **private** (visible only to its
+  owner and their agents) or **shared** (visible to every member of the
+  instance). New projects start private, and only the owner can change
+  visibility.
+- Content outside a project belongs to its author and is never shared.
+- Each API token belongs to the person who created it, so an agent using that
+  token sees and acts as that person.
+
+For multi-user rules, roles and assignees, see
+[Sharing and visibility](./teams/sharing.mdx). For how credentials and localhost
+trust are enforced on a self-hosted server, see
+[Authentication and security](./self-hosting/security.mdx).
+
+## Next steps
+
+- [Quickstart](./quickstart.mdx): start an instance and file your first task in
+  five minutes.
+- [Connect an agent](./agents/index.mdx): wire up Claude Code, Codex, Cursor or
+  another MCP client.
+- [Working with agents](./agents/working-with-agents.mdx): what your agent does
+  automatically and what to say to it day to day.

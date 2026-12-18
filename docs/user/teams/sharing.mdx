@@ -1,0 +1,114 @@
+---
+title: Sharing and visibility
+description: Decide which projects are private or shared, understand what coding agents see, and coordinate work with assignees and a shared content language.
+---
+
+botnote uses a simple visibility rule across the web app, REST API, and MCP: every [project](../concepts/projects.mdx) is either private to its owner or shared with every member on the instance, and anything outside a project belongs only to its author.
+
+## Private and shared projects
+
+Every project has one owner and a **Who can see it** setting:
+
+- **Private** (default for new projects) — visible only to the project's owner and the owner's agents.
+- **Shared** — visible to every member on the instance and their agents.
+
+To change visibility, open the project, click the sliders icon (**Project settings**), and change **Who can see it** between **Private** and **Shared**. Only the project's owner can make this change.
+
+{/* screenshot: Edit project modal showing the Who can see it selector set to Private or Shared */}
+
+Inside a **Shared** project:
+
+- Every member can read and edit every [task](../concepts/tasks.mdx), [memory](../concepts/memory.mdx), [worklog](../concepts/worklog.mdx) entry, and quarterly [objective](../concepts/okrs.mdx) in the project.
+- Any member can update the project's name, description, status, icon, and colour.
+- Shared projects display a people icon in the sidebar.
+
+When a **Shared** project is switched back to **Private**:
+
+- Other members lose access immediately.
+- Tasks in the project assigned to other members are reassigned to the project owner.
+- Other members' [Inbox](../app/inbox.mdx) notifications for tasks in that project are deleted so re-sharing later does not surface old events.
+
+> [!NOTE]
+> Project keys (such as `OPS`) are unique across the whole instance, including private projects belonging to other members. If another member already owns a private project with key `OPS`, creating `OPS` fails with an "already in use" error without naming who owns it.
+
+## Content outside a project
+
+Items with no project belong to their author and are never shared:
+
+- Loose tasks and loose memories (workspace scope, no project).
+- Weekly and monthly [OKR reviews](../concepts/okrs.mdx).
+- Product feedback filed by agents.
+
+Put personal agent preferences (for example, how you want your own agent to format replies) outside any project so they do not steer a teammate's agent. To share a memory or task with the team, place it in a **Shared** project.
+
+If you move a task or memory out of a shared project to workspace scope, it becomes yours; other members lose sight of it, including worklog entries they wrote on it.
+
+## What agents see
+
+Every API token belongs to the person who created it in **Settings → API tokens** ([Settings](../app/settings.mdx#api-tokens)). An agent using that token acts as that person and sees the exact same projects, tasks, memories, search results, tags, links, trash, edit history, and [opening brief](../concepts/opening-brief.mdx).
+
+- Trying to read or edit an entity in someone else's private project returns "not found", never its title or contents.
+- On a self-hosted machine, a direct local connection without a token (trusted loopback) acts as the workspace owner. See [Authentication and security](../self-hosting/security.mdx).
+
+## Attribution
+
+Every task, memory, worklog entry, and edit revision records the person behind the write — whether they used the web app or an API token.
+
+- In the web app and the opening brief, entries are signed with the **person's display name** (set in **Settings → Account**), not the token name. One person may use several tokens across laptops and editors, so attribution always points to the accountable person.
+- The REST API still includes whether an agent made the write and which token was used.
+- On an instance with no accounts yet, attribution falls back to the token name (or actor kind).
+
+## Assignment
+
+Each task has one assignee or none.
+
+- **Default assignee:** a new task is assigned to whoever created it (the signed-in person, or the owner of the agent's token).
+- **Access is unchanged:** assignment says whose task it is, not who may open it. Everyone in a shared project can still view and edit every task.
+- **Visibility rule:** an assignee must be able to see the task's location — any member in a shared project, only the owner in a private project, and only the author outside a project. If a task moves somewhere its assignee cannot follow, it is reassigned to whoever moved it.
+
+### Assign a task
+
+In the web app (once the instance has two or more members), click the avatar on any task row, board card, or inside the entity drawer and pick a member or **Unassigned**.
+
+Through your coding agent:
+
+```text
+Assign OPS-12 to Alex.
+```
+
+```text
+Create a task in OPS for Sam to rotate the staging certs by Friday.
+```
+
+Agents pass `assignee` as `me`, `none`, or a member's name, email, or user ID when creating or updating a task. Assigning a task to someone else — or changing the status of someone else's task — sends a notification to their [Inbox](../app/inbox.mdx).
+
+### Filtering by assignee
+
+- **Web app:** on instances with more than one member, **Today**, **Tasks**, **Backlog**, and shared project pages share one assignee filter (**My tasks**, **Everyone**, each member, **Unassigned**). It defaults to **My tasks** and is remembered per browser.
+- **Agents:** the [opening brief](../concepts/opening-brief.mdx) and `list_tasks` default to the caller's tasks plus unassigned tasks in visible projects. Ask your agent to check everyone's work when needed:
+
+```text
+Show everyone's open tasks in OPS.
+```
+
+## What the owner can and cannot see
+
+| Area | Can the workspace owner see it? |
+|---|---|
+| Another member's **Private** projects | **No** — hidden across the web app, search, MCP, and REST |
+| Another member's tasks, memories, or OKR reviews outside a project | **No** |
+| Another member's **Inbox** | **No** |
+| Another member's API token list (names, prefixes, last used) | **Yes** — and can revoke them, never view secrets |
+| Projects of a **removed** member | **Yes** — ownership transfers to the workspace owner on removal |
+| Full workspace export (`botnote export` / `GET /v1/export`) | **Yes** — owner-only backup includes every member's rows |
+
+> [!NOTE]
+> Workspace export is a full backup, like a Postgres dump: it includes every member's data, private or not, and only the workspace owner can run it. Likewise, anyone with direct access to the server or Postgres database can read all stored rows. See [Backups and moving data](../self-hosting/backups.mdx).
+
+## Content language
+
+When people on one instance work in different languages, set a single **Content language** under **Settings → Workspace** (owner or admin).
+
+- Pick **Agent decides** (unset, the default) or one of nine languages: English, Simplified Chinese (`简体中文`), Traditional Chinese (`繁體中文`), Japanese (`日本語`), Korean (`한국어`), Spanish (`Español`), French (`Français`), German (`Deutsch`), or Portuguese (`Português`).
+- botnote includes the language instruction in every agent's [opening brief](../concepts/opening-brief.mdx) and `/v1/context` response so agents write new task titles, descriptions, worklog entries, and memories in that language while leaving code, commands, file paths, and identifiers as-is.
+- The setting is instance-wide so shared projects stay readable by everyone. It does not translate existing items and does not change the web app's interface language.

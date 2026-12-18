@@ -1,0 +1,103 @@
+---
+title: Updating the plugin
+description: Spot when your botnote plugin falls behind the server, run the update commands in each client, and reload active sessions.
+---
+
+MCP tools, tool descriptions and server instructions live on the botnote daemon
+and update automatically when you [upgrade the server](../self-hosting/upgrading.mdx).
+Skills, Claude Code session hooks and the curator subagent ship inside the
+client-side plugin and stay at the version you installed until you update them.
+Third-party marketplaces do not auto-update plugins.
+
+## How botnote warns you
+
+The Claude Code plugin (both `.mcp.json` and `session-hook.mjs`) and the Cursor
+plugin (`.cursor-plugin/plugin.json`) send their installed version on every
+request in the `X-Botnote-Plugin-Version` header.
+
+When the daemon handles an opening brief request and that version is **at least
+one minor version behind the daemon within the same major version** (for
+example plugin `0.4.x` against server `0.5.x`), it prepends a one-line notice
+naming both versions in three places:
+
+- the `opening_brief` MCP tool output,
+- `POST /v1/opening-brief` and `POST /v1/projects/:id/opening-brief` (at the
+  top of `markdown` and in the `pluginNotice` JSON field), and
+- the Claude Code `SessionStart` hook output.
+
+A patch-level difference (`0.5.9` vs `0.5.10`), a newer plugin, a different
+major version, or a request without the header produces no notice.
+
+## Check what is outdated
+
+```bash
+npx botnote@latest setup --check
+```
+
+`--check` compares each installed plugin against the CLI version and reports
+`installed`, `outdated` or `not installed` without changing anything.
+
+## Update commands
+
+### All detected agents at once
+
+```bash
+npx botnote@latest setup
+```
+
+`botnote setup` updates any outdated Claude Code or Codex plugin it finds and
+leaves current configurations untouched.
+
+### Claude Code
+
+```bash
+claude plugin marketplace update botnote
+claude plugin update botnote@botnote
+```
+
+Or open `/plugin` inside Claude Code and update `botnote@botnote`.
+
+### Codex
+
+```bash
+codex plugin marketplace upgrade botnote-plugins
+codex plugin remove botnote@botnote-plugins
+codex plugin add botnote@botnote-plugins
+```
+
+### Cursor
+
+Open **Plugins** in Cursor and update the **botnote** plugin.
+
+### Standalone skills (`skills` CLI)
+
+If you installed skills without a plugin:
+
+```bash
+npx skills update
+```
+
+Run `npx skills list` to see where skills are installed. If you copied files
+from `plugins/botnote/skills/` by hand, replace them from the repository.
+
+## Restart active sessions after updating
+
+> [!WARNING]
+> Start a new session in your agent after updating the plugin.
+
+Claude Code, Codex and Cursor cache each plugin in a version-numbered directory
+and remove the old directory when you update. Any session that was already open
+keeps pointing at the removed path, so its skills or hooks fail to load until
+you start a fresh session.
+
+## Installs that never show an update notice
+
+Two setups do not send `X-Botnote-Plugin-Version`, so the opening brief stays
+silent even if they fall behind. Update them whenever you upgrade the daemon:
+
+- **Codex:** the Codex plugin holds workflow skills only and has no MCP
+  configuration of its own. The MCP server entry in `~/.codex/config.toml`
+  sends no plugin version header.
+- **Standalone skills:** `npx skills add botnote-dev/botnote` (or manual
+  copies) installs plain `SKILL.md` files with no MCP configuration or version
+  header.

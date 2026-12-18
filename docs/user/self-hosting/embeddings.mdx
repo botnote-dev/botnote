@@ -1,0 +1,77 @@
+---
+title: Semantic search
+description: Configure OpenAI or OpenAI-compatible embeddings for hybrid search, check index coverage, and backfill existing items.
+---
+
+Embeddings are optional. Without an embedding provider configured, botnote falls back to BM25 keyword search automatically and never fails queries. When embeddings are active, search merges BM25 keyword matches with vector cosine similarity (see [Search](../concepts/search.mdx) for how results are ranked).
+
+You can configure embeddings either with an environment variable or in the web app.
+
+## Option 1: Environment variable (OpenAI)
+
+Set `OPENAI_API_KEY` in `.env` (for Docker Compose) or in the daemon's environment:
+
+```dotenv
+OPENAI_API_KEY=sk-...
+```
+
+Restart the daemon (`docker compose up -d` for Compose). On boot, botnote enables semantic search automatically using OpenAI's `text-embedding-3-small` model at 384 dimensions and queues any existing tasks and memories that do not yet have vectors.
+
+## Option 2: Web app (**Settings → Search**)
+
+Owners and admins can configure embeddings at runtime without restarting the daemon under **Settings → Search** (also accessible via `PATCH /v1/settings/embedding`):
+
+{/* screenshot: Settings -> Search showing Semantic search toggle, Provider, Model, API key, and Search index coverage meter */}
+
+1. Turn **Semantic search** on.
+2. Choose a **Provider**:
+   - **OpenAI** — uses the standard OpenAI embeddings API.
+   - **OpenAI-compatible** — sends requests to a custom **Base URL** (for example `https://api.example.com/v1` for Ollama, LiteLLM, OpenRouter, or a self-hosted embedding gateway).
+3. Set **Model** (default `text-embedding-3-small`; `text-embedding-3-large` is also suggested, or enter any model your provider serves).
+4. If you chose **OpenAI-compatible**, enter **Base URL** (required).
+5. Enter your **API key** and click **Save changes**.
+
+An API key saved in **Settings → Search** is stored in Postgres (never displayed again in full) and takes precedence over `OPENAI_API_KEY`. To fall back to `OPENAI_API_KEY` (or remove the key), check **Clear stored key** and click **Save changes**.
+
+## 384-dimension requirement
+
+Postgres stores vectors in a fixed `vector(384)` column. For every embedding request, botnote passes `dimensions: 384` to the provider and verifies the returned vector length. If a provider ignores `dimensions` and returns a different length, the daemon logs an error (`embedding provider returned <N> dimensions; expected 384`) and does not store the vector.
+
+> [!NOTE]
+> Changing **Model** or **Provider** applies to newly embedded items and queries only. It does not clear or regenerate vectors that were already stored. If you switch to a different model family, clear `body_vec` in Postgres (`UPDATE entities SET body_vec = NULL WHERE kind IN ('task', 'note');`) and run a backfill so stored vectors match query vectors.
+
+## Backfill and background indexing
+
+New and edited tasks and memories (`kind` `task` or `note`) are embedded asynchronously in the background:
+
+- Requests are batched up to 100 items or 200,000 characters per API call.
+- If a batch fails, each item is retried individually up to 3 times with exponential backoff so one bad entry cannot block the rest.
+- On startup and every 10 minutes, the daemon automatically sweeps tasks and memories whose `body_vec` is `NULL` and queues them — so items created during a restart or provider outage catch up on their own.
+
+To trigger a backfill right away after enabling embeddings or importing data:
+
+- Open **Settings → Search** and click **Backfill all missing** in the **Search index** card, or
+- Call `POST /v1/settings/embedding/backfill` (owner or admin).
+
+## Checking status and fallback behavior
+
+Check embedding status in two places:
+
+- **Settings → Search** shows `Active` or a status reason (`Disabled`, `Needs API key`, `Needs base URL`), along with the **Search index** meter (`indexed`, `missing`, and `queued` counts).
+- `GET /health` includes an `embedding` object:
+
+```json
+{
+  "ok": true,
+  "version": "0.5.16",
+  "embedding": {
+    "enabled": true,
+    "provider": "openai",
+    "model": "text-embedding-3-small",
+    "dimensions": 384,
+    "reason": "ready"
+  }
+}
+```
+
+If an embedding request fails during a search (for example due to a provider outage, bad key, or wrong dimensions), the daemon logs `embedding: query embed failed: ...` and answers the search using BM25 keyword matching instead of returning an error.

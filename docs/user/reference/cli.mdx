@@ -1,0 +1,496 @@
+---
+title: CLI
+description: Look up every botnote command and flag, the identifier forms it accepts, its environment variables, config file and exit codes.
+---
+
+The `botnote` command reads and writes the same projects, tasks, worklog and
+memory your agents use, from a terminal or a script. It talks to a botnote
+instance over the [REST API](./rest-api.mdx). Your coding agent does the same
+work through [MCP tools](./mcp.mdx); the CLI is for you, for scripts, and for
+connecting agents with `botnote setup`.
+
+```bash
+npm i -g botnote        # or run any command with npx botnote ...
+botnote --version
+```
+
+The CLI needs Node 20 or later. It is the MIT-licensed `botnote` npm package;
+the server is a separate package, see [`botnote-server`](#botnote-server).
+
+## Commands at a glance
+
+| Group | Commands |
+|---|---|
+| [Account and connection](#account-and-connection) | `login`, `logout`, `whoami`, `version`, `help` |
+| [Setup and server](#setup-and-server) | `setup`, `serve` |
+| [Read](#read) | `projects`, `today`, `tasks`, `show`, `search` |
+| [Write](#write) | `task`, `remember` (alias `note`), `update`, `done`, `worklog`, `delete`, `restore`, `project archive`, `project restore` |
+| [Recurrence](#recurrence) | `recurrence`, `skip`, `stop-recurrence` |
+| [Data](#data) | `export`, `import` |
+
+## Conventions
+
+### Identifiers
+
+Every command that acts on one task or memory takes an `ID` in one of these
+forms:
+
+| Form | Example | Notes |
+|---|---|---|
+| `KEY-SEQ` | `OPS-12`, `ops-12` | The project key and sequence number shown everywhere. Case-insensitive. |
+| UUID | `467ccee9-0f3a-4c4e-9d6b-2f0f6a1c8e11` | The full 36-character id. |
+| UUID prefix | `467ccee9` | The first 8 to 32 hex characters, without dashes. Must match exactly one item. |
+
+A `--project` value is a project key (case-insensitive, for example `OPS`) or
+the project's full UUID.
+
+Task status values are `open`, `in_progress`, `done` and `cancelled`
+(`canceled` and the API value `rejected` work too). The CLI prints them as
+`open`, `in progress`, `done` and `cancelled`. Priority values are `urgent`,
+`high`, `medium`, `low` and `none`.
+
+A date-only `--due YYYY-MM-DD` is stored at 12:00 UTC, so it reads as the same
+day in every timezone. `--due none` (or `clear`) removes the date.
+
+### Output
+
+- Lists print one row per item: status, `KEY-SEQ`, title, then due date and
+  priority, for example `[in progress] OPS-12 Rotate the staging certs (due 2026-10-01 · high)`.
+- `projects`, `today`, `tasks`, `show` and `search` take `--json` and then
+  print the API objects instead, for scripts.
+- Write commands confirm with one line starting with `✓`. Errors go to stderr
+  as plain sentences, such as `OPS-999 not found`.
+- Colour is used only when stdout is a terminal, and never when `NO_COLOR` is
+  set.
+
+### Flags for every command
+
+| Flag | Effect |
+|---|---|
+| `--help`, `-h` | Print the usage text and exit, whatever else is on the line. |
+| `--verbose` | When a request fails, also print the raw request and response. |
+
+A flag value can follow the flag (`--project OPS`) or be joined with `=`
+(`--project=OPS`). An unknown flag, or a value flag with no value, is an error
+that lists the valid flags. `--` ends flag parsing: everything after it is
+positional.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success. |
+| `1` | The command failed: the server refused the request, could not be reached, answered 401, an identifier or project was not found, or a required argument was missing. For `delete` and `restore`, at least one identifier failed. |
+| `2` | The command line was wrong: unknown subcommand, unknown flag, a flag without its value, an invalid number, or `--project` together with `--no-project`. `setup` also exits `2` on an unknown option. |
+| `3` | `import` finished but reported conflicts. |
+
+## Account and connection
+
+### `botnote login`
+
+Asks for the instance URL and an API token, and saves both to the
+[config file](#config-file).
+
+```bash
+botnote login
+# Base URL [http://127.0.0.1:4280]: https://notes.example.com
+# Token (bn_..., empty for a trusted local daemon): bn_...
+```
+
+Press Enter at the URL prompt to keep the current value. Leave the token empty
+for a daemon on your own machine, which trusts loopback connections. A token
+must start with `bn_`; create one in **Settings → API tokens** (see
+[Settings](../app/settings.mdx)). `login` does not contact the server; run
+`botnote whoami` afterwards to check the token.
+
+### `botnote logout`
+
+Deletes the config file, URL and token together.
+
+```bash
+botnote logout
+```
+
+### `botnote whoami`
+
+Shows the instance URL, the start of the token in use and the server's name
+for it, and the member the CLI acts as.
+
+```bash
+botnote whoami
+# baseUrl: https://notes.example.com
+# token:   bn_1a2b3c4d… (CLI @ laptop)
+# member:  Ada (owner)
+# config:  /Users/ada/.config/botnote/config.json
+```
+
+`member` says `through a trusted connection without a token` when a local
+daemon let the request in without one.
+
+### `botnote version`
+
+Prints the CLI version. `-v` and `--version` do the same.
+
+### `botnote help`
+
+Prints the usage text. `botnote` with no arguments, `-h` and `--help` do the
+same.
+
+## Setup and server
+
+### `botnote setup`
+
+Connects the coding agents on this machine (Claude Code, Codex, Cursor) to a
+botnote instance: the MCP entry, skills and hooks. What it changes for each
+agent is described in [Connect an agent](../agents/index.mdx).
+
+```bash
+npx botnote setup --url https://notes.example.com
+```
+
+| Flag | Effect |
+|---|---|
+| `--url URL` | Instance to connect. Default: `BOTNOTE_URL`, then the URL in the config file, then `http://127.0.0.1:4280`. |
+| `--agent ID` | Only this agent: `claude-code`, `codex` or `cursor`. Repeat it, or pass a comma list, for several. A named agent is configured even when setup does not detect it. |
+| `--yes`, `-y` | Apply without asking. Required when no one is at the terminal. |
+| `--check` | Change nothing; report each agent as installed, not installed or outdated. Exits `1` when any is not installed. |
+| `--remove` | Undo what setup wrote. The token saved by `botnote login` is kept. |
+| `--token-stdin` | Read the API token from stdin instead of asking for browser approval. |
+
+For an instance that needs a token, setup uses `BOTNOTE_TOKEN` or a token saved
+for the same URL. Without one it prints a link and a code; you approve the
+machine in a browser where you are signed in, and setup saves the new token to
+the config file. `--check` cannot be combined with `--remove`, and
+`--token-stdin` cannot be combined with either. Setup records what it wrote in
+`setup.json` next to the config file.
+
+### `botnote serve`
+
+Runs the botnote daemon in the foreground: `botnote-server` if it is on your
+`PATH`, otherwise `npx -y botnote-server@<this CLI's version>`. The exit code
+is the daemon's. The daemon needs a Postgres database; see
+[Run without Docker](../self-hosting/without-docker.mdx).
+
+```bash
+DATABASE_URL=postgres://botnote:botnote@127.0.0.1:5432/botnote botnote serve
+```
+
+## Read
+
+### `botnote projects`
+
+Lists projects with key, status and name.
+
+```bash
+botnote projects --all
+```
+
+| Flag | Effect |
+|---|---|
+| `--all` | Include archived projects. |
+| `--json` | Print the project objects. |
+
+### `botnote today`
+
+Shows tasks due today (local time) and overdue unfinished tasks, in two
+sections.
+
+```bash
+botnote today --project OPS
+```
+
+| Flag | Effect |
+|---|---|
+| `--project KEY` | Only this project. |
+| `--json` | Print `{ "overdue": [...], "scheduled": [...] }`. |
+
+### `botnote tasks`
+
+Lists unfinished tasks, newest first.
+
+```bash
+botnote tasks --project OPS --status in_progress
+```
+
+| Flag | Effect |
+|---|---|
+| `--project KEY` | Only this project. |
+| `--status S` | Only this status (overrides `--all`). |
+| `--all` | Include done and cancelled tasks. |
+| `--limit N` | At most `N` rows. Default `50`. |
+| `--json` | Print the task objects. |
+
+When more tasks match than were printed, `tasks` says so (on stderr with
+`--json`). Without `--project` it scans at most the 5,000 most recent tasks.
+
+### `botnote show ID`
+
+Shows one task or memory: its fields, body, sub-tasks, related items and the
+latest worklog entries.
+
+```bash
+botnote show OPS-12 --worklog 20
+```
+
+| Flag | Effect |
+|---|---|
+| `--worklog N` | Show the latest `N` worklog entries. Default `5`; `0` hides them. |
+| `--json` | Print `{ "entity", "project", "parent", "children", "worklog" }`. |
+
+### `botnote search "QUERY"`
+
+Searches tasks, memories and worklog entries with the instance's hybrid search
+(see [Search](../concepts/search.mdx)).
+
+```bash
+botnote search "backup policy" --project OPS --limit 20
+```
+
+| Flag | Effect |
+|---|---|
+| `--project KEY` | Only this project. |
+| `--limit N` | At most `N` hits, up to `100`. Default `10`. |
+| `--json` | Print `{ "hits": [{ "entity", "score" }], "embeddingUsed" }`. |
+
+With `--verbose`, search also says when the instance matched keywords only
+because it has no embedding provider.
+
+## Write
+
+Write commands record you as the author (`actorKind: human`). New tasks and
+memories belong to a project: pass `--project KEY`, set `BOTNOTE_PROJECT` for
+a default, or pass `--no-project` to file the item outside any project on
+purpose. Without any of these, the command fails and lists the projects that
+exist.
+
+### `botnote task "TITLE"`
+
+Creates a task.
+
+```bash
+botnote task "Rotate the staging certs" --project OPS --due 2026-10-01 --priority high
+```
+
+| Flag | Effect |
+|---|---|
+| `--project KEY` | Project to file it in. Default: `BOTNOTE_PROJECT`. |
+| `--no-project` | File it outside any project. |
+| `--due YYYY-MM-DD` | Due date. |
+| `--priority P` | Priority. Default `none`. |
+
+To make the task repeat, add `--repeat` or `--rrule`. A repeating task needs
+`--due` (the first occurrence) or `--dtstart`. See
+[Recurring tasks](../concepts/recurring-tasks.mdx) for what the options mean.
+
+| Flag | Effect |
+|---|---|
+| `--repeat FREQ` | `hourly`, `daily`, `weekly`, `monthly` or `yearly`. |
+| `--rrule RULE` | A full RRULE instead of `--repeat`, for example `FREQ=WEEKLY;BYDAY=MO,TH`. |
+| `--interval N` | Every `N` periods. Default `1`. |
+| `--on DAYS` | Weekdays, comma-separated: `MO,TU,WE,TH,FR,SA,SU`. |
+| `--month-day DAYS` | Days of the month, comma-separated, `1`–`31`. |
+| `--month MONTHS` | Months, comma-separated, `1`–`12`. |
+| `--count N` | Stop after `N` occurrences. |
+| `--until YYYY-MM-DD` | Stop after this date. Use `--count` or `--until`, not both. |
+| `--dtstart ISO` | Start of the series, as an ISO datetime. |
+| `--timezone ZONE` | IANA timezone for the schedule. Default: the workspace's. |
+| `--anchor A` | `scheduled` (default): repeat on the calendar. `completion`: count from when the last occurrence was done. |
+
+```bash
+botnote task "Attend weekly lab meeting" --project LAB --due 2026-06-26 --repeat weekly --on FR
+```
+
+### `botnote remember "BODY"`
+
+Creates a memory. `botnote note` is the older name and still works.
+
+```bash
+botnote remember "Staging certs expire yearly on Oct 1" --project OPS --pin
+```
+
+| Flag | Effect |
+|---|---|
+| `--project KEY` | Project to file it in. Default: `BOTNOTE_PROJECT`. |
+| `--no-project` | File it outside any project. |
+| `--pin` | Pin it, so it appears in full in every [opening brief](../concepts/opening-brief.mdx) of the project. |
+
+### `botnote update ID`
+
+Changes fields on a task or memory. Pass at least one flag.
+
+```bash
+botnote update OPS-12 --status in_progress --priority high --due none
+```
+
+| Flag | Effect |
+|---|---|
+| `--status S` | New status. |
+| `--priority P` | New priority. |
+| `--due YYYY-MM-DD\|none` | New due date, or `none` to clear it. |
+| `--title "..."` | New title. |
+| `--project KEY` | Move to another project. The item gets a new `KEY-SEQ` there. |
+| `--tags a,b` | Replace the tags with this comma-separated list. |
+
+### `botnote done ID`
+
+Marks a task done, optionally with a closing worklog entry.
+
+```bash
+botnote done OPS-12 --worklog "Both environments renewed"
+```
+
+| Flag | Effect |
+|---|---|
+| `--worklog "..."` | Also append this worklog entry. |
+
+### `botnote worklog ID "BODY"`
+
+Appends a [worklog](../concepts/worklog.mdx) entry to a task or memory.
+
+```bash
+botnote worklog OPS-12 "Renewed staging, prod still pending"
+```
+
+### `botnote delete ID...`
+
+Moves one or more tasks or memories to the trash. The daemon empties the trash
+after 30 days by default.
+
+```bash
+botnote delete OPS-12 OPS-13
+```
+
+Each identifier is handled on its own: one that fails does not stop the rest,
+and the command exits `1` if any failed.
+
+### `botnote restore ID...`
+
+Brings tasks or memories back from the trash, under their old `KEY-SEQ`.
+
+```bash
+botnote restore OPS-12
+```
+
+### `botnote project archive|restore KEY`
+
+Archives a project, or makes an archived project active again. Takes a key or
+a project UUID.
+
+```bash
+botnote project archive OPS
+botnote project restore OPS
+```
+
+## Recurrence
+
+### `botnote recurrence ID`
+
+Shows the repeat rule of a task: whether it is enabled, the RRULE, the anchor
+and the next occurrence. Fails with `ID does not repeat` for a task without
+one.
+
+```bash
+botnote recurrence OPS-12
+```
+
+### `botnote skip ID`
+
+Skips the current occurrence of a repeating task without marking it done, and
+prints the next occurrence.
+
+```bash
+botnote skip OPS-12 --reason "holiday"
+```
+
+| Flag | Effect |
+|---|---|
+| `--reason "..."` | Why it was skipped. |
+
+### `botnote stop-recurrence ID`
+
+Stops the series. Existing occurrences stay.
+
+```bash
+botnote stop-recurrence OPS-12
+```
+
+| Flag | Effect |
+|---|---|
+| `--reason "..."` | Why it was stopped. |
+
+## Data
+
+Only the instance owner can export or import. The file format is described in
+[Export format](./export-format.mdx); when to use these commands is in
+[Backups and moving data](../self-hosting/backups.mdx).
+
+### `botnote export`
+
+Writes the whole workspace as JSON Lines, to stdout by default.
+
+```bash
+botnote export --out backup.jsonl
+```
+
+| Flag | Effect |
+|---|---|
+| `--out FILE` | Write to `FILE` and print the record count to stderr. |
+| `--vectors` | Include the search embeddings. Large; off by default. |
+
+### `botnote import FILE`
+
+Loads a dump into the instance the CLI points at, then prints counts per
+record type and any conflicts.
+
+```bash
+botnote import backup.jsonl
+```
+
+Records that already exist are skipped, so running it again is safe. The
+command exits `3` when the import finished with conflicts.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `BOTNOTE_URL` | Instance URL. Overrides the config file. Default `http://127.0.0.1:4280`. |
+| `BOTNOTE_TOKEN` | API token. Overrides the config file. Not needed for a trusted local daemon. |
+| `BOTNOTE_PROJECT` | Default project key for `task` and `remember`. Not used as a filter by `today`, `tasks` or `search`. |
+| `BOTNOTE_DEBUG` | `1` or `true` behaves like `--verbose`. |
+| `NO_COLOR` | Any value turns colour off. |
+| `XDG_CONFIG_HOME` | Moves the config directory to `$XDG_CONFIG_HOME/botnote`. |
+
+An empty variable counts as unset. `botnote setup` also reads
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` to find those agents' configuration.
+
+## Config file
+
+`botnote login` and `botnote setup` write `~/.config/botnote/config.json`
+(`$XDG_CONFIG_HOME/botnote/config.json` when that variable is set), readable
+only by you:
+
+```json
+{
+  "baseUrl": "https://notes.example.com",
+  "token": "bn_..."
+}
+```
+
+`BOTNOTE_URL` and `BOTNOTE_TOKEN` take precedence over the file. With neither
+set, the CLI uses the daemon on this machine at `http://127.0.0.1:4280`; it
+never falls back to any other host.
+
+## `botnote-server`
+
+`botnote-server` is the daemon itself: the REST API, the web app, `/mcp`, and
+the background jobs. It ships as its own npm package (AGPL-3.0) and as the
+Docker image. Installing and configuring it is covered in
+[Self-hosting](../self-hosting/index.mdx).
+
+| Command | Effect |
+|---|---|
+| `botnote-server` | Apply database migrations, then serve on `BOTNOTE_HOST:BOTNOTE_PORT` (default `127.0.0.1:4280`) until stopped. Settings come from environment variables; see [Configuration reference](../self-hosting/configuration.mdx). |
+| `botnote-server reset-password EMAIL` | Run on the server: set a new random password for that account, print it, and sign that person out everywhere. Exits `1` if there is no such account. See [Authentication and security](../self-hosting/security.mdx). |
+
+There is no `botnote-server mcp`: it exits `2` and says to point MCP clients at
+the daemon's `/mcp` endpoint.

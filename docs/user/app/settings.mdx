@@ -1,0 +1,95 @@
+---
+title: Settings
+description: Configure your account, workspace timezone and content language, agent connections, API tokens, and semantic search.
+---
+
+Open **Settings** from the bottom of the sidebar (`/settings`). Settings has five sections: **Account**, **Workspace**, **Connect**, **API tokens**, and **Search**.
+
+{/* screenshot: Settings navigation rail with Account, Workspace, Connect, API tokens, and Search */}
+
+## Who can change what
+
+Some settings belong to your account; others govern the whole instance.
+
+| Section / action | Member | Admin | Owner |
+|---|---|---|---|
+| **Account** (profile picture, name, password, log out) | Own | Own | Own |
+| **Workspace → Timezone** and **Content language** | Read only | Edit | Edit |
+| **Workspace → Members**: invite, revoke invites, remove `member` | View list | Yes | Yes |
+| **Workspace → Members**: **Make admin** / **Make member**, remove `admin` | No | No | **Owner only** |
+| **Connect** (agent setup instructions) | Yes | Yes | Yes |
+| **API tokens**: create and revoke own tokens | Yes | Yes | Yes |
+| **API tokens**: view and revoke other members' tokens | No | Yes | Yes |
+| **Search** (semantic search provider, key, backfill) | Read only | Edit | Edit |
+
+Exporting and importing the whole workspace are also **owner only** and run from the CLI or REST API rather than the Settings UI; see [Backups and moving data](../self-hosting/backups.mdx).
+
+## Account
+
+**Settings → Account** (`/settings/account`) manages your personal profile and sign-in:
+
+- **Profile picture** — click **Upload picture** (or **Change picture**) to pick a PNG, JPEG, or WebP image. The browser crops it to a 256px square before uploading; click **Remove** to fall back to your initials.
+- **Name** — update your display name and click **Save name**. This name appears next to tasks, memories, and worklog entries written by you or your agents.
+- **Change password** — expand to enter **Current password** and **New password** (at least 8 characters), then click **Save password**. Changing your password signs out your other browsers.
+- **Log out** — shown when signed in with a browser session cookie.
+
+Before any account exists on a self-hosted instance, **Settings → Account** explains how you accessed the instance and offers a **Create the owner account** button.
+
+## Workspace
+
+**Settings → Workspace** (`/settings/workspace`) holds instance-wide defaults and the member directory.
+
+### Timezone and content language (owner and admin)
+
+- **Timezone** — IANA timezone (defaults to `UTC`) used to schedule [recurring tasks](../concepts/recurring-tasks.mdx) and compute OKR periods. Before a timezone is saved, a **Use browser timezone** link suggests your browser's zone.
+- **Content language** — tells coding agents which language to use for new task titles, descriptions, worklog entries, and memories. Pick **Agent decides** (unset) or one of the nine supported languages: English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, or Português. This does not translate existing items or change the web app's interface language. See [Sharing and visibility](../teams/sharing.mdx#content-language).
+
+Click **Save changes** after updating either setting. Members without admin or owner permissions see these fields read-only.
+
+### Members
+
+Below the workspace form, **Members** lists everyone on the instance with their email and role badge:
+
+- **Owners and admins** can create single-use, 7-day invite links (**Limit invite to email (optional)** → **Create invite link**), revoke pending links under **Open invites**, and remove `member` accounts.
+- **Owner only**: click the `…` menu next to a member to **Make admin** or **Make member**, or to remove an `admin`.
+
+See [Members and accounts](../teams/index.mdx) for the full invite, role, and removal workflow.
+
+## Connect
+
+**Settings → Connect** (`/settings/connect`) gives you two ways to wire up a coding agent:
+
+- **Connect an agent** — copies a one-line prompt for your agent (showing live connection status) or links to **Open setup guide** (`/setup`).
+- **Manual setup** — pick **Claude Code**, **Codex**, **Cursor**, **MCP**, **CLI**, or **Skills CLI** for exact commands and config snippets pointing at your instance URL.
+
+See [Connect an agent](../agents/index.mdx) for step-by-step instructions per client.
+
+## API tokens
+
+**Settings → API tokens** (`/settings/tokens`) manages bearer tokens (`bn_...`) for the CLI, MCP clients, and REST scripts.
+
+1. Enter a **Token name** (for example `Claude Code on MacBook`) and click **Generate**.
+2. Copy the `bn_...` token from the confirmation box right away, then click **Done**. Only its hash is stored; it is never shown again.
+
+> [!IMPORTANT]
+> An API token acts as the person who created it, with that person's full permissions and visibility. If you lose a token or suspect it leaked, revoke it and generate a new one.
+
+Each row shows the token's name, prefix (`bn_...`), creation time, last used time (`never used` until its first request), and a trash icon to **Revoke** it immediately. Revoking a token cuts off any client using it on the next request.
+
+- **Members** see and manage only their own tokens.
+- **Owners and admins** see every member's tokens in the list and can revoke any of them, though they can never read a token's secret.
+- Approving a `botnote setup` request at `/device` also creates a token here under the name you entered.
+
+## Search
+
+**Settings → Search** (`/settings/search`) controls optional vector embeddings for [hybrid search](../concepts/search.mdx). All members can view the status; **owners and admins** can change settings and run backfills.
+
+- Toggle **Semantic search** on or off. The status next to the switch reads **Active**, **Disabled**, **Needs API key**, or **Needs base URL**.
+- Choose a **Provider** (**OpenAI** or **OpenAI-compatible**), set **Model** (default `text-embedding-3-small`; models must output 384 dimensions), add a **Base URL** for OpenAI-compatible endpoints, and paste an **API key** (stored on the server and never displayed again; check **Clear stored key** to remove a key saved in settings). Click **Save changes**.
+- When semantic search is active, **Search index** shows how many items are indexed, missing, or queued, with a **Backfill all missing** button to embed older items.
+
+Changing models does not regenerate existing vectors. For supported providers, environment variables, and re-indexing after a model change, see [Semantic search](../self-hosting/embeddings.mdx).
+
+## Version and API docs
+
+The footer of the Settings sidebar shows the running `botnote` version along with links to **Docs**, **API** ([REST API reference](../reference/rest-api.mdx)), and **GitHub**.

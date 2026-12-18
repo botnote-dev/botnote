@@ -241,6 +241,7 @@ Env:
   NO_COLOR        turn colour off (it is only used when the output is a terminal)
 
 Config: ${configPath()}
+Docs:   https://botnote.net/docs
 `;
 }
 

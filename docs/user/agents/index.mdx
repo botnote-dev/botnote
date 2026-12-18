@@ -1,0 +1,122 @@
+---
+title: Connect an agent
+description: Connect Claude Code, Codex, Cursor, or any other MCP client to your botnote instance automatically with botnote setup.
+---
+
+One command connects the coding agents on your machine to your botnote
+instance, or you can ask an agent to run it for you. You need Node 20 or newer
+on the machine where your agents run.
+
+## Connect with one sentence
+
+Open Claude Code, Codex or Cursor in any repository and paste:
+
+```text
+Read https://notes.example.com/setup.md and set up botnote
+```
+
+For a daemon running on the same machine, use `http://127.0.0.1:4280/setup.md`.
+The instance serves agent-facing instructions at `/setup.md` that tell the agent
+to run `npx botnote setup --url <origin>` and check the connection with the
+`opening_brief` tool.
+
+## Or run `botnote setup` yourself
+
+```bash
+npx botnote setup                                  # daemon on this machine (http://127.0.0.1:4280)
+npx botnote setup --url https://notes.example.com  # remote daemon
+```
+
+If you installed the CLI globally (`npm i -g botnote`), run `botnote setup`
+without `npx`.
+
+### What `botnote setup` does
+
+1. **Resolves the daemon URL** from `--url`, then `BOTNOTE_URL`, then the URL
+   saved by `botnote login` in `~/.config/botnote/config.json`, then
+   `http://127.0.0.1:4280`.
+2. **Detects installed agents** on your machine (Claude Code, Codex and Cursor)
+   and checks that `<url>/health` responds.
+3. **Gets a token when the daemon requires one.**
+   - Reuses `BOTNOTE_TOKEN` or a saved token from `~/.config/botnote/config.json`
+     if it matches the same URL. A token saved for one instance is never sent to
+     another.
+   - Needs no token when the daemon accepts unauthenticated requests from this
+     machine (for example a local daemon that trusts loopback).
+   - Otherwise starts a **device approval flow**: `setup` prints a link and a
+     code valid for 10 minutes. Open the link in a browser where you are signed
+     in to botnote, check that the code and machine name match, give the token a
+     name (such as `my laptop`), and click **Approve**. `setup` receives the new
+     API token and saves it to `~/.config/botnote/config.json` (`0600`).
+   - If the daemon does not offer device approval, an interactive terminal
+     prompts you to paste a token (`bn_...`) from **Settings → API tokens**.
+     In a non-interactive shell, pipe the token with `--token-stdin`, run
+     `botnote login` first, or set `BOTNOTE_TOKEN`.
+4. **Prints a plan and asks for confirmation** (`Apply these steps? [Y/n]`).
+   Nothing is changed until you confirm (or pass `--yes`).
+5. **Applies the changes safely.** Files that `setup` edits are merged in place
+   with the previous copy saved beside them as `<file>.bak`. `setup` refuses to
+   write a token into any file inside a git repository. It records what it
+   installed in `~/.config/botnote/setup.json` (or
+   `$XDG_CONFIG_HOME/botnote/setup.json`).
+
+> [!NOTE]
+> Start a new session in each agent after `botnote setup` finishes. Agents only
+> load MCP servers when a session starts.
+
+Running `botnote setup` again is safe: already-configured agents are left alone,
+and outdated plugins are updated.
+
+## What gets installed per agent
+
+| Agent | How it is detected | What `botnote setup` installs | Guide |
+|---|---|---|---|
+| **Claude Code** | `claude` on `PATH` or `~/.claude` (`$CLAUDE_CONFIG_DIR`) | Plugin `botnote@botnote` (MCP server, 7 skills, curator subagent, 4 session hooks) and plugin options for URL and token | [Claude Code](./claude-code.mdx) |
+| **Codex** | `codex` on `PATH` or `~/.codex` (`$CODEX_HOME`) | Skills plugin `botnote@botnote-plugins` from a sparse checkout, plus `[mcp_servers.botnote]` in `~/.codex/config.toml` (or `codex mcp add` when no token is needed) | [Codex](./codex.mdx) |
+| **Cursor** | `cursor` on `PATH` or `~/.cursor` | `mcpServers.botnote` in `~/.cursor/mcp.json`. If the Cursor plugin is already installed under `~/.cursor/plugins`, `setup` leaves MCP to the plugin and drops any duplicate entry it previously wrote | [Cursor](./cursor.mdx) |
+| **Other MCP clients** | Not auto-detected | Prints the `npx add-mcp` command for manual setup | [Other MCP clients](./other-clients.mdx) |
+
+## Useful flags
+
+```bash
+botnote setup --check                          # report installed / outdated / not installed per agent
+botnote setup --agent codex                    # only configure Codex (repeatable or comma-separated)
+botnote setup --yes                            # skip the confirmation prompt (required in non-interactive shells)
+botnote setup --remove                         # undo only what setup installed
+printf '%s' "$TOKEN" | botnote setup --url https://notes.example.com --token-stdin --yes
+```
+
+- `--agent` accepts `claude-code`, `codex` and `cursor`. Naming an agent with
+  `--agent` configures it even if it was not auto-detected.
+- `--check` changes nothing and exits `1` if any detected agent is missing or
+  outdated. It also warns if standalone copies of botnote skills sit next to a
+  plugin, or if Claude Code has a duplicate standalone `botnote` MCP server.
+- `--remove` undoes only what `setup` recorded in `~/.config/botnote/setup.json`.
+  Plugins you installed before running `setup` and the token saved by
+  `botnote login` are left alone.
+- `--token-stdin` cannot be combined with `--check` or `--remove`.
+
+## Plugin vs MCP-only
+
+Every client talks to the same `/mcp` endpoint on the daemon. You can connect
+with MCP alone or add the plugin on top:
+
+| | MCP-only | Plugin |
+|---|---|---|
+| [MCP tools](../reference/mcp.mdx) and server instructions | Yes | Yes |
+| Always current when the daemon upgrades | Yes | Tools yes; skills and hooks update with the plugin |
+| [Workflow skills](./skills.mdx) (`today`, `start-work`, `done`, …) | No (add separately with `npx skills add`) | Yes |
+| Curator subagent and session hooks | No | Claude Code only |
+
+Use the **plugin** when your client supports it (Claude Code, Codex, Cursor) so
+you get the workflow skills and, in Claude Code, automatic session briefs and
+snapshots. Use **MCP-only** for clients without a plugin system or when you want
+no client-side files to update.
+
+## Next steps
+
+- Client-specific setup and manual configuration:
+  [Claude Code](./claude-code.mdx), [Codex](./codex.mdx),
+  [Cursor](./cursor.mdx), [Other MCP clients](./other-clients.mdx).
+- Learn what the agent does each session:
+  [Working with agents](./working-with-agents.mdx).

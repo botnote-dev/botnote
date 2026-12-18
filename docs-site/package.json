@@ -1,0 +1,19 @@
+{
+  "name": "botnote-docs",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "dev": "blume dev",
+    "build": "blume build",
+    "preview": "blume preview",
+    "check": "blume validate --strict"
+  },
+  "dependencies": {
+    "blume": "2.3.1"
+  }
+}

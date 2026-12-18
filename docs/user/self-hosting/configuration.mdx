@@ -1,0 +1,69 @@
+---
+title: Configuration reference
+description: Reference for every environment variable read by the botnote daemon and Docker Compose stack, with defaults and behavior.
+---
+
+The daemon reads its settings from environment variables at startup. With Docker Compose, place them in a `.env` file next to `docker-compose.yml`.
+
+> [!NOTE]
+> `docker-compose.yml` forwards only seven daemon variables into the `botnote` container: `DATABASE_URL`, `BOTNOTE_PUBLIC_URL`, `BOTNOTE_PASSWORD`, `BOTNOTE_REQUIRE_AUTH`, `BOTNOTE_TRUST_PROXY`, `BOTNOTE_CLIENT_IP_HEADER`, and `OPENAI_API_KEY`. To set any other daemon variable under Compose (such as `BOTNOTE_LOG_LEVEL` or `BOTNOTE_TRASH_RETENTION_DAYS`), add it under `services.botnote.environment` in `docker-compose.yml` or a Compose override file.
+
+Empty values (such as `BOTNOTE_PASSWORD=` in `.env`) are treated the same as unset.
+
+## Server
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BOTNOTE_HOST` | `127.0.0.1` (`0.0.0.0` in Docker image) | Network interface the daemon binds to. |
+| `BOTNOTE_PORT` | `4280` | TCP port the daemon listens on. In Compose, `BOTNOTE_PORT` sets the published host port while the container stays on `4280`. |
+| `BOTNOTE_LOG_LEVEL` | `info` | Fastify / Pino log level: `fatal`, `error`, `warn`, `info`, `debug`, or `trace`. |
+| `NODE_ENV` | unset (`production` in Docker image) | When set to `production`, disables Swagger UI at `/docs` and `/docs/json`. |
+| `BOTNOTE_WEB_DIST` | auto-detected (`web/dist`) | Filesystem path to the built web UI directory containing `index.html`. |
+| `BOTNOTE_TRASH_RETENTION_DAYS` | `30` | Days before trashed items are permanently deleted by the daily purge job. Set to `0` to disable automatic purging. |
+| `BOTNOTE_RECURRENCE_MATERIALIZE_INTERVAL_MS` | `300000` (5 minutes) | Interval in milliseconds between background sweeps that materialize due recurring tasks. Set to `0` to disable the periodic sweep (the startup sweep still runs). |
+
+## URLs, CORS, and authentication
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BOTNOTE_PUBLIC_URL` | unset | Public `http://` or `https://` origin browsers and agents use (for example `https://notes.example.com`). When set to a non-loopback host, turns authentication on by default, adds the origin to CORS, marks session cookies `Secure` when `https://`, and sets the base URL for device-approval links and `/setup.md`. |
+| `BOTNOTE_CORS_ORIGINS` | unset | Comma-separated extra browser origins allowed to call the API with credentials, in addition to `http://127.0.0.1:<port>`, `http://localhost:<port>`, and `BOTNOTE_PUBLIC_URL`. |
+| `BOTNOTE_PASSWORD` | unset | Setup code required to create the first (owner) account. Before any account exists, setting it turns auth on and allows password sign-in. Unused once an owner account exists. |
+| `BOTNOTE_REQUIRE_AUTH` | unset | `"1"` enforces cookie/bearer auth before any account exists; `"0"` disables it until the first account is created. When unset, auth is enforced automatically if `BOTNOTE_PASSWORD` is set or `BOTNOTE_PUBLIC_URL` names a non-loopback host. Ignored once any account exists (auth is then always enforced). |
+| `BOTNOTE_TRUST_LOCALHOST` | `1` | Set to `0` to require a session cookie or API token from direct loopback connections as well. See [Loopback trust](./security.mdx#loopback-trust-and-containers). |
+
+## Proxy and rate limiting
+
+| Variable | Default (daemon) | Default (Compose) | Meaning |
+|---|---|---|---|
+| `BOTNOTE_TRUST_PROXY` | `loopback` | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | Comma-separated peers whose forwarded headers (`x-forwarded-for`, `x-forwarded-host`, `x-forwarded-proto`, `cf-connecting-ip`) are trusted. Accepts `loopback`, an IPv4/IPv6 address, or an IPv4 CIDR. |
+| `BOTNOTE_CLIENT_IP_HEADER` | `auto` | `x-forwarded-for` | Which header from a trusted proxy identifies the client IP: `x-forwarded-for` (reads the rightmost hop written by the proxy), `cf-connecting-ip` (Cloudflare), or `auto` (`cf-connecting-ip`, else the first `x-forwarded-for` hop). |
+
+## Database
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | required (Compose defaults to bundled Postgres) | Postgres 16+ connection string, for example `postgres://user:password@host:5432/botnote`. |
+
+## Embeddings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OPENAI_API_KEY` | unset | OpenAI API key for semantic search. When unset (and no key is saved in **Settings → Search**), search uses BM25 keyword search only. A key saved in **Settings → Search** takes precedence over `OPENAI_API_KEY`. See [Semantic search](./embeddings.mdx). |
+
+## Docker Compose only
+
+These variables are read by `docker-compose.yml` on the host, not by the daemon process directly:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BOTNOTE_VERSION` | `latest` | Docker image tag of `ghcr.io/botnote-dev/botnote-server` to run (for example `0.5.16`). |
+| `BOTNOTE_BIND` | `127.0.0.1` | Host IP address on which Docker publishes port `4280`. Keep `127.0.0.1` and place a reverse proxy in front instead of binding `0.0.0.0`. |
+| `BOTNOTE_PORT` | `4280` | Host port mapped to container port `4280`. |
+| `BOTNOTE_DOMAIN` | `localhost` | Domain name served by the bundled Caddy container (`--profile caddy`). |
+| `POSTGRES_PASSWORD` | `botnote` | Password for the bundled Postgres `botnote` user. Letters and digits only; must be set before the `pgdata` volume is initialized. |
+
+## Related configuration
+
+- **Backup script variables** (`BACKUP_DIR`, `BACKUP_KEEP`, `BACKUP_S3_URI`, `AWS_ENDPOINT_URL`, `BOTNOTE_COMPOSE`) are documented in [Backups and moving data](./backups.mdx).
+- **Client CLI variables** (`BOTNOTE_URL`, `BOTNOTE_TOKEN`, `BOTNOTE_PROJECT`, `BOTNOTE_DEBUG`, `NO_COLOR`) are documented in [CLI reference](../reference/cli.mdx).

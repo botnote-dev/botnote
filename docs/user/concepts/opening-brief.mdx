@@ -1,0 +1,76 @@
+---
+title: Opening brief
+description: See what botnote bundles at session start for a project or workspace, how size caps and version notices work, and how the brief reaches your agent.
+---
+
+The opening brief is a compact Markdown summary that gives a coding agent the context it needs at the start of a session: which [projects](./projects.mdx) exist, what work is already in progress, where the last session stopped, and which [memories](./memory.mdx) are pinned.
+
+## What is in a brief
+
+A brief comes in two forms depending on whether `projectId` is passed. Both start with a common header:
+
+- **Title** (`# Project: OPS — Operations` plus the project's one-line `description`, or `# Workspace`).
+- **Server time and workspace timezone**, so the agent resolves relative dates like "tomorrow" or "next Monday" accurately.
+- **Caller identity** (`Acting as: ...`), when authenticated as a member or API token.
+- **Content language rule**, if one is configured in [Settings](../app/settings.mdx).
+- **Decisions** (when any exist), placed first so any downstream truncation never drops an answer.
+
+### Workspace brief (no project specified)
+
+When called without a project, the brief covers the workspace index plus anything filed outside every project:
+
+1. **Projects** — every non-archived project you can see, showing its key, name, one-line `description`, and open task count, with instructions to match the session's work to a project and call `opening_brief` again with its key (or offer `create_project` if none fits).
+2. **OKR tiers and Top 5** (when recorded) — open objectives for the current quarter across non-archived projects sorted by tier, plus this week's Top 5 from the latest weekly review (noting when this week has no review yet). See [OKRs](./okrs.mdx).
+3. **In Progress and Open Tasks** — unfinished tasks filed outside any project (assigned to you or unassigned).
+4. **Pinned Notes** — pinned workspace-level memories.
+5. **Recent Activity** — newest non-deleted workspace-level entities.
+
+### Project brief (for one project)
+
+When called with a project key (such as `OPS`), the brief focuses exclusively on that project:
+
+1. **OKR — this month** (when recorded) — the project's open objectives for the current quarter and their key results for the current month, with due dates, scores, and statuses.
+2. **In Progress** — `in_progress` tasks in the project (assigned to you or unassigned in shared projects), with due/OVERDUE dates, priority, tags, and active blockers. Underneath each task:
+   - An excerpt of its latest [worklog](./worklog.mdx) entry with timestamp and author.
+   - A one-line summary of its auto-captured [session snapshot](./tasks.mdx#session-snapshots) (last assistant message and changed-file summary), included *only* when the snapshot is newer than the latest worklog entry.
+3. **Open Tasks** — remaining `open` tasks in the project (assigned to you or unassigned). Within both task sections, unblocked tasks sort ahead of blocked ones; overall selection favors `in_progress` first, then dated tasks by earliest due date, priority, and recency.
+4. **Pinned Notes** — the project's pinned memories, newest-updated first, with their Markdown bodies.
+5. **Recent Activity** — newest non-deleted entities in the project.
+
+Both briefs end with short operational reminders (create tasks for new work, refer to entities by `KEY-SEQ`, file botnote product feedback separately) and the generation timestamp.
+
+## Size caps
+
+Because the brief is injected at the start of every session, botnote bounds each section so it cannot crowd out the conversation:
+
+| Section | Cap | Behavior when exceeded |
+|---|---|---|
+| In Progress + Open Tasks | 10 tasks total | Tasks appear before pinned notes so truncation drops note text before active work. |
+| Pinned Notes | 20 notes, 2,000 chars per note, 8,000 chars total | Long notes are truncated and extra notes omit their bodies, each printing its reference so the agent can fetch the full note with `get_entity`. |
+| Latest worklog / session snapshot excerpt | 300 chars each | Truncated with `…`. |
+| Recent Activity | 10 items by default (REST accepts `recentLimit` 1–50; the `SessionStart` hook requests 5) | Older activity is omitted; use `recent` to page through history. |
+| Claude Code `SessionStart` hook output | 9,000 chars (excluding the plugin-version notice) | Cut with a footer telling the agent to call `opening_brief` for the rest. |
+
+## Plugin-version notice
+
+Plugin clients that send the `X-Botnote-Plugin-Version` header (Claude Code and Cursor) have their version checked against the server on every opening brief request.
+
+If the plugin is at least one minor version behind the daemon within the same major version (for example, plugin `0.3.x` against server `0.4.x`), the server prepends a one-line update notice to the Markdown brief (and includes it as `pluginNotice` in REST responses). Patch-level differences, newer plugins, and requests without the header add nothing. The Claude Code `SessionStart` hook keeps the notice outside its 9,000-character cap so it is never cut off. See [Updating the plugin](../agents/updating.mdx).
+
+## How the brief reaches your agent
+
+An agent can receive the opening brief in three ways:
+
+1. **`opening_brief` MCP tool** — available in every MCP client (see [MCP tools and resources](../reference/mcp.mdx)). Server instructions tell the agent to call it first without a project, match the repo or request to a project, and call it again with that project key. The tool also appends a task-capture reminder at the end.
+2. **`botnote://workspace` MCP resource** — a lightweight `text/markdown` overview containing the list of non-archived projects (`key — name [status]`) and the 20 most recent workspace-level entities, for MCP clients that auto-load resources when opening a session.
+3. **Claude Code `SessionStart` hook** — runs automatically on a new session, `/clear`, and compaction, calling `POST /v1/opening-brief` and injecting the brief into context before your first message. It loads the workspace brief by default; set `BOTNOTE_PROJECT=OPS` to load one project's brief directly, or `BOTNOTE_SESSION_BRIEF=0` to turn it off. See [Claude Code](../agents/claude-code.mdx).
+
+## Working with an agent
+
+```text
+Load the opening brief for OPS and summarize what is in progress and what is blocked.
+```
+
+## In the web app and CLI
+
+The opening brief is built for agents, so there is no separate opening-brief screen in the web app or CLI subcommand. In the web app, browse the same information across **Today**, **Overview**, and each project's **Tasks** and **Memory** tabs (see [Web app tour](../app/index.mdx)). To inspect the exact Markdown an agent receives, call `POST /v1/opening-brief` or `POST /v1/projects/:id/opening-brief` (see [REST API](../reference/rest-api.mdx)).

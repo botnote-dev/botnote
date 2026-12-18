@@ -131,10 +131,10 @@ export function SettingsPage() {
           <footer className="mt-auto space-y-2 border-t border-kumo-line p-3 text-xs text-kumo-subtle">
             <div>botnote {health && `v${health.version}`}</div>
             <div className="flex flex-wrap gap-x-3">
-              <Link href="https://github.com/botnote-dev/botnote#readme" target="_blank" rel="noreferrer">
+              <Link href="https://botnote.net/docs" target="_blank" rel="noreferrer">
                 Docs
               </Link>
-              <Link href="/docs" target="_blank" rel="noreferrer">
+              <Link href="https://botnote.net/docs/reference/rest-api" target="_blank" rel="noreferrer">
                 API
               </Link>
               <Link href="https://github.com/botnote-dev/botnote" target="_blank" rel="noreferrer">

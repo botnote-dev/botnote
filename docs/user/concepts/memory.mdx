@@ -1,0 +1,103 @@
+---
+title: Memory
+description: Store reusable decisions, conventions, preferences, and gotchas as project or workspace memories that agents retrieve and pin.
+---
+
+A memory (stored with `kind = note` in the REST API and MCP) is a Markdown entry holding a conclusion to apply again: a decision and its reason, a user preference, a gotcha, or a convention.
+
+## Worklog or memory?
+
+Ask one question: is this a record of what happened, or a conclusion about what to do next time?
+
+| | [Worklog](./worklog.mdx) | Memory |
+|---|---|---|
+| Is | A record: what happened | A conclusion: what to do next time |
+| Written as | Chronological events — "tried A, it failed, switched to B" | A rule you can apply directly — "use B here, because A…" |
+| Level | One task | A project, or the whole workspace |
+| Like | A diary, `git log` | A wiki, a README |
+| Example | "Added a Stop hook that forced a feedback turn; it interrupted sessions, removed in 358c6f9" | "botnote hooks only do side effects; they never block the model" |
+
+Memory is distilled from the worklog. A memory drawn while working on a task can cite that task as its `parentId`, but it applies beyond that single task.
+
+## Fields and rules
+
+| Field | Default | Notes |
+|---|---|---|
+| `body` | `""` | The conclusion and its reasoning, in Markdown. |
+| `title` | `null` | Optional (up to 500 chars). When omitted, the first non-empty line of `body` is used as the label. |
+| `projectId` | — | Project-level (recommended) or `null` for workspace-wide. Inherited from `parentId` when `parentId` is given without `projectId`. |
+| `pinned` | `false` | When `true`, included in every [opening brief](./opening-brief.mdx) for that project (or workspace). |
+| `tags` | `[]` | Short lowercase kebab-case tokens for grouping and filtering. |
+| `parentId` | `null` | Optional source task the memory came out of; shows the memory on that task. |
+| `supersedes` | `null` | Reference to an outdated memory this one replaces. |
+
+### Project vs workspace memory
+
+- **Project memory** belongs to one [project](./projects.mdx), receives a `KEY-SEQ` identifier (such as `OPS-14`), and follows the project's visibility (`private` or `shared`). Put repository conventions, architecture decisions, and service gotchas here.
+- **Workspace memory** (`projectId = null`) applies across every project—for example, personal coding or communication preferences. It has no `KEY-SEQ` (referenced as `note/<8-char-prefix>`), and on instances with accounts it is visible only to its author (see [Sharing and visibility](../teams/sharing.mdx)).
+
+### Pinned memory
+
+Pinning a memory (`pinned: true`) prints its body directly inside the [opening brief](./opening-brief.mdx) so every session reads it before acting.
+
+Use pinning sparingly for must-read rules (deploy steps, test commands, hard constraints). The opening brief includes at most 20 pinned memories and enforces a character budget of 2,000 characters per note and 8,000 characters total; anything past the cap is truncated or omitted with a reference to fetch manually.
+
+### Tags
+
+Tag memories with 2–4 short lowercase kebab-case tokens (such as `deploy`, `postgres`, `certs`). Agents can call `list_tags` first to reuse existing tag names instead of inventing near-duplicates, and filter by tag in `recent` and `stats`.
+
+### Superseding and duplicate detection
+
+When a fact changes, write the updated memory with `supersedes` pointing at the old one (or link them with `kind: "supersedes"`). The old memory stays readable for history, but [search](./search.mdx) multiplies its score by `0.3` so the current rule ranks ahead of it.
+
+Whenever you create a memory without `supersedes`, botnote checks for similar existing memories in the same project (or workspace level) using vector cosine similarity (≥ 0.6) or label token overlap (≥ 0.6) and returns up to 3 possible duplicates so the agent can update or supersede instead of keeping conflicting copies.
+
+### Edit history and trash
+
+Memories share the same 50-revision edit history (**Edits**) and 30-day trash retention as [tasks](./tasks.mdx).
+
+## Writing a good memory
+
+- **Lead with the rule, then the why.** "Always run migrations with `IF NOT EXISTS` because deploy retries re-run them" is actionable; "migration notes" is not.
+- **Keep one topic per memory.** Separate short memories retrieve more accurately in [search](./search.mdx) and are easier to supersede later than one catch-all document.
+- **File it in the right project.** Leave `projectId` empty only for preferences that apply across every project.
+- **Pin only what every session needs.** Unpinned memories are still found automatically by hybrid search.
+- **Supersede instead of contradicting.** When a convention changes, replace the old memory with `supersedes` or edit it directly.
+
+## Working with an agent
+
+```text
+Remember for OPS (pinned): staging certs expire yearly on Oct 1 and renew through dns-01, never http-01.
+```
+
+```text
+That deploy memory OPS-14 is outdated — supersede it with the new GitHub Actions workflow.
+```
+
+Agents manage memory through these tools (see [MCP tools and resources](../reference/mcp.mdx)):
+
+- `remember` — stores a memory (`kind = note`), with optional `pinned`, `tags`, `parentId`, and `supersedes`; returns near-duplicate hints.
+- `search` — finds memories by keyword and meaning (`kind: "note"` narrows to memories only).
+- `get_entity` / `get_entity_by_key` — reads a memory's full Markdown body and metadata.
+- `update_entity` — edits a memory's title, body, tags, project, or `pinned` flag.
+- `list_tags` — lists existing tags ordered by usage count.
+- `link` — adds a `supersedes` or `references` edge between memories or tasks.
+- `delete_entities` / `restore_entities` — moves memories to the trash or restores them.
+
+## In the web app
+
+Open a project's **Memory** tab to browse pinned memories at the top and all project memories below. Click the pin icon (**Pin to opening brief** / **Unpin**) to toggle pinning, click **New** in the top bar (or **Add memory** inside a task) to create one, and click any memory to edit it or inspect its **Edits** history. See [Web app tour](../app/index.mdx).
+
+{/* screenshot: project Memory tab showing pinned memories section and list of project memories */}
+
+## CLI
+
+```bash
+botnote remember "Staging certs expire yearly on Oct 1; use dns-01" --project OPS --pin
+botnote remember "Prefer concise PR descriptions" --no-project
+botnote show OPS-14
+botnote update OPS-14 --tags certs,tls
+botnote search "staging certs" --project OPS
+```
+
+`botnote note` is an alias for `botnote remember`. Set `BOTNOTE_PROJECT` to avoid repeating `--project`. See [CLI](../reference/cli.mdx) for all flags.

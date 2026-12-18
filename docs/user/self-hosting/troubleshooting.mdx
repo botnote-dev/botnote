@@ -1,0 +1,146 @@
+---
+title: Troubleshooting
+description: Diagnose and fix common startup, database, authentication, reverse proxy, embedding, and plugin errors in self-hosted botnote.
+---
+
+Start every investigation by checking the health endpoint and daemon logs:
+
+```bash
+curl -fsS http://127.0.0.1:4280/health
+docker compose ps
+docker compose logs --tail=100 botnote
+```
+
+## Startup errors
+
+### `Error: DATABASE_URL is required`
+
+The daemon cannot connect to Postgres because `DATABASE_URL` is unset or empty.
+
+- **Without Docker:** Pass `DATABASE_URL=postgres://user:password@host:5432/botnote` in the environment.
+- **With Docker Compose:** Make sure you have not set `DATABASE_URL=` to an empty string in `.env`, or if using `docker-compose.external-db.yml`, set a valid connection string.
+
+### `BOTNOTE_PUBLIC_URL is not a valid URL` or `must be an http(s) URL`
+
+`BOTNOTE_PUBLIC_URL` must be a full `http://` or `https://` origin, for example `https://notes.example.com`. Remove stray quotes, spaces, or missing schemes.
+
+### `BOTNOTE_CLIENT_IP_HEADER must be one of auto, x-forwarded-for, cf-connecting-ip`
+
+Fix the value of `BOTNOTE_CLIENT_IP_HEADER` in `.env` to one of those three options.
+
+### `extension "vector" is not available` or `permission denied to create extension "vector"`
+
+Migration `0001_init.sql` runs `CREATE EXTENSION IF NOT EXISTS vector;`.
+
+- If `vector` is not available: install `pgvector` for your Postgres version, or use the `pgvector/pgvector:pg17` Docker image.
+- If permission is denied (common on managed Postgres): enable the `vector` extension once as a superuser or in your database provider's dashboard (`CREATE EXTENSION IF NOT EXISTS vector;`), then restart botnote.
+
+### `password authentication failed for user "botnote"`
+
+This happens when `POSTGRES_PASSWORD` in `.env` is changed **after** the bundled Postgres container already initialized its `pgdata` volume, or when `POSTGRES_PASSWORD` contains special characters (`@`, `/`, `#`, `?`) that break URL interpolation.
+
+- Revert `POSTGRES_PASSWORD` to the original value, or update the role inside Postgres to match `.env`:
+
+```bash
+docker compose exec postgres psql -U botnote -d botnote \
+  -c "ALTER USER botnote WITH PASSWORD '<new-alphanumeric-password>';"
+docker compose restart botnote
+```
+
+### `EADDRINUSE` / `port is already allocated`
+
+Another process is already listening on port `4280`. Stop the conflicting process, or change `BOTNOTE_PORT` (for example `BOTNOTE_PORT=4281` in `.env`) and restart.
+
+### Warning: `listening on 0.0.0.0 with auth disabled`
+
+The daemon logs:
+
+```text
+listening on 0.0.0.0 with auth disabled: anyone who can reach port 4280 can read and write everything. Set BOTNOTE_PASSWORD (and create an API token) or BOTNOTE_REQUIRE_AUTH=1.
+```
+
+- **Harmless** in the default one-machine Docker Compose setup, because the container binds `0.0.0.0:4280` internally while Docker publishes it only on `127.0.0.1:4280` on the host.
+- **Action required** if port `4280` is reachable from your LAN or the internet: bind `127.0.0.1` behind HTTPS, set `BOTNOTE_PUBLIC_URL` and `BOTNOTE_PASSWORD`, and create the owner account.
+
+## Authentication and proxy issues
+
+### `401 unauthenticated` from agents or CLI
+
+MCP clients see:
+
+```text
+Send a botnote API token as 'Authorization: Bearer <token>'. Create one in Settings -> API tokens.
+```
+
+The CLI prints:
+
+```text
+401 unauthorized — run `botnote login` and paste a token from Settings → API tokens.
+```
+
+Common causes:
+
+- **Token missing, revoked, or member removed:** Generate a new token under **Settings → API tokens** and run `botnote login` or `npx botnote setup --url https://notes.example.com`.
+- **Expected loopback trust inside Docker:** Inside a container, connections arrive from a Docker bridge IP, not loopback, so once auth is enabled every client needs a token.
+- **Old password-mode session after creating accounts:** Creating the owner account invalidates pre-account password sessions; sign in again with email and password.
+
+### `429 rate_limited` affecting all users behind a proxy
+
+If multiple users hit `Too many requests. Try again in ...s.` together, botnote is bucketing everyone under the proxy's IP instead of each visitor's IP:
+
+- Verify the proxy's TCP address matches `BOTNOTE_TRUST_PROXY` (Docker Compose trusts `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16`).
+- If Cloudflare sits in front of your proxy, set `BOTNOTE_CLIENT_IP_HEADER=cf-connecting-ip`.
+- Behind nginx, Caddy, or Traefik without Cloudflare, set `BOTNOTE_CLIENT_IP_HEADER=x-forwarded-for` and ensure the proxy forwards `X-Forwarded-For`.
+
+### `/docs` returns `404 not_found`
+
+Swagger UI at `/docs` and `/docs/json` is disabled whenever `NODE_ENV=production`, including in the official Docker image. This is expected in production; unset `NODE_ENV` (or run `pnpm dev` locally) if you want the interactive API explorer.
+
+### `web/dist not found; UI not served`
+
+Logged when running from a source checkout that has not built the frontend yet. Run `pnpm build` from the repository root, or set `BOTNOTE_WEB_DIST` to the built `web/dist` directory.
+
+## Embeddings and search
+
+### Semantic search is inactive
+
+Check `curl -fsS http://127.0.0.1:4280/health` and inspect `embedding.reason`:
+
+| `reason` | Cause and fix |
+|---|---|
+| `missing_api_key` | Neither `OPENAI_API_KEY` nor a key in **Settings → Search** is set. Add one. |
+| `missing_base_url` | Provider is `openai_compatible` without a **Base URL**. Set it in **Settings → Search**. |
+| `disabled` | **Semantic search** toggle is switched off in **Settings → Search**. Turn it on. |
+
+### `embedding provider returned <N> dimensions; expected 384`
+
+botnote requires 384-dimension vectors. Choose a model and provider that honor the `dimensions: 384` parameter (such as OpenAI `text-embedding-3-small` or `text-embedding-3-large`, or a 384-dim local model). Search continues working with BM25 in the meantime.
+
+### `embedding: giving up on <id> after 3 attempts`
+
+The embedding worker retried an item three times and moved on (for example during a temporary provider outage or rate limit). You do not need to intervene: the 10-minute background sweep automatically re-queues items with `body_vec IS NULL`, or you can click **Backfill all missing** under **Settings → Search** once the provider is healthy.
+
+## Agents and MCP
+
+### `There is no stdio MCP server`
+
+```text
+There is no stdio MCP server. Point your MCP client at the daemon's /mcp endpoint instead.
+```
+
+An older client config is invoking `botnote-server mcp` or `node dist/cli.js mcp`. Remove that stdio entry and connect to the daemon's Streamable HTTP endpoint at `<url>/mcp` (or run `npx botnote setup --url <url>`).
+
+### Plugin version notice at the top of the opening brief
+
+```text
+botnote plugin 0.4.x is older than this server (0.5.x), so its skills and hooks may be out of date.
+```
+
+The server was upgraded at least one minor version ahead of the editor plugin. Update the plugin in Claude Code, Codex, or Cursor and start a new agent session — see [Updating the plugin](../agents/updating.mdx).
+
+## Container health check failing
+
+If `docker compose ps` shows `botnote` as `unhealthy`:
+
+1. Inspect `docker compose logs --tail=100 botnote` and `docker compose logs --tail=50 postgres` for migration or connection errors.
+2. Check that you did not override `BOTNOTE_PORT` inside `services.botnote.environment` to something other than `4280`. In `docker-compose.yml`, `BOTNOTE_PORT` controls only the **host** port mapping (`${BOTNOTE_BIND:-127.0.0.1}:${BOTNOTE_PORT:-4280}:4280`); the container listens on `4280` and its built-in healthcheck probes `http://127.0.0.1:4280/health`.

@@ -1,0 +1,103 @@
+---
+title: Behind an existing proxy
+description: Run botnote behind nginx, Caddy, Traefik, Cloudflare Tunnel, Coolify, or Dokploy with correct client IP detection and HTTPS headers.
+---
+
+If you already run a reverse proxy or PaaS, skip the bundled `caddy` profile and forward traffic directly to the `botnote` service on port `4280`.
+
+## 1. Configure `.env` and start botnote
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/botnote-dev/botnote/main/.env.example -o .env
+```
+
+Set the public URL, setup code, and database password in `.env`:
+
+```dotenv
+BOTNOTE_VERSION=0.5.16
+BOTNOTE_PUBLIC_URL=https://notes.example.com
+BOTNOTE_PASSWORD=<long random setup code>
+POSTGRES_PASSWORD=<letters and digits only>
+```
+
+Start the daemon and Postgres without Caddy:
+
+```bash
+docker compose up -d
+```
+
+## 2. Point your proxy at port 4280
+
+### Proxy on the same host (nginx, Caddy, Cloudflare Tunnel)
+
+`docker-compose.yml` publishes the daemon on `http://127.0.0.1:4280`. Forward your domain to that address and preserve the `Host`, `X-Forwarded-For`, and `X-Forwarded-Proto` headers.
+
+**nginx:**
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name notes.example.com;
+
+    # ssl_certificate / ssl_certificate_key ...
+
+    client_max_body_size 100m;
+
+    location / {
+        proxy_pass http://127.0.0.1:4280;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+    }
+}
+```
+
+**Caddy:**
+
+```text
+notes.example.com {
+    reverse_proxy 127.0.0.1:4280
+}
+```
+
+**Cloudflare Tunnel (`cloudflared`):**
+
+Route `notes.example.com` to service `http://127.0.0.1:4280`.
+
+### Proxy on a Docker network (Traefik, Coolify, Dokploy)
+
+Route your domain to the `botnote` container on port `4280` over the shared Docker network:
+
+- **Coolify:** Add the stack as a Docker Compose resource and set the domain on the `botnote` service to `https://notes.example.com:4280`.
+- **Traefik / Dokploy:** Attach the `botnote` service to your proxy network and point the router at `botnote:4280`.
+
+> [!TIP]
+> `/v1/export` and `/v1/import` stream JSON Lines. If you import large workspace dumps through a proxy, raise the proxy's request body limit (for example `client_max_body_size 100m` in nginx) and disable response buffering so streaming exports are not held in memory.
+
+## 3. Configure trusted proxies and client IP header
+
+botnote uses the client IP for rate limiting and for showing the requesting address on device-approval screens. It only reads forwarded headers when the TCP peer matches `BOTNOTE_TRUST_PROXY`.
+
+`docker-compose.yml` already sets defaults that work for proxies on the same host or on a Docker network:
+
+```dotenv
+BOTNOTE_TRUST_PROXY=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+BOTNOTE_CLIENT_IP_HEADER=x-forwarded-for
+```
+
+Adjust these in two cases:
+
+- **Cloudflare in front of your proxy (orange cloud or Cloudflare Tunnel):** Set `BOTNOTE_CLIENT_IP_HEADER=cf-connecting-ip` in `.env` so rate limiting keys on each visitor's IP rather than Cloudflare's edge addresses.
+- **Proxy running on a different host with a public IP:** Add the proxy's IP or IPv4 CIDR to `BOTNOTE_TRUST_PROXY` (comma-separated, for example `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,203.0.113.10`).
+
+> [!WARNING]
+> Only set `BOTNOTE_CLIENT_IP_HEADER=cf-connecting-ip` when Cloudflare actually terminates incoming requests. Other proxies pass a client-supplied `cf-connecting-ip` header straight through, which lets a caller spoof its rate-limit bucket. With `x-forwarded-for`, botnote reads the rightmost entry (the one your proxy appended). See [Authentication and security](./security.mdx) for details.
+
+## How auth behaves inside a container
+
+Inside Docker, every request — including traffic forwarded from `127.0.0.1:4280` on the host — arrives from a private Docker bridge address, never from loopback. The "no token on the daemon's own machine" shortcut never applies to proxied container traffic: once auth is enforced (via `BOTNOTE_PUBLIC_URL`, `BOTNOTE_PASSWORD`, `BOTNOTE_REQUIRE_AUTH=1`, or an existing account), every request needs a session cookie or an API token.
+
+Open `https://notes.example.com` after starting the stack to create the owner account, just as in [Your own domain with HTTPS](./domain.mdx#3-create-the-owner-account).

@@ -1,0 +1,55 @@
+---
+title: botnote docs
+description: Learn how botnote keeps your projects, tasks, worklog and memory in one place that you and your coding agents share, and how to run it yourself.
+---
+
+botnote is a task and memory store for coding agents and the people who work
+with them. Your agent reads it at the start of every session, files and
+updates tasks while it works, writes down what it did, and records the
+decisions worth keeping. You follow the same projects in a web app, change
+priorities, and pick up where any agent left off.
+
+You rarely fill botnote in by hand. You run an instance, connect your agent,
+and tell it what to track.
+
+## Start here
+
+| If you want to | Read |
+|---|---|
+| Try it on your machine in five minutes | [Quickstart](./quickstart.mdx) |
+| Understand the pieces before you start | [How botnote works](./how-it-works.mdx) |
+| Connect Claude Code, Codex, Cursor or another MCP client | [Connect an agent](./agents/index.mdx) |
+| Learn what to say to your agent day to day | [Working with agents](./agents/working-with-agents.mdx) |
+| Put botnote on your own server or domain | [Self-hosting](./self-hosting/index.mdx) |
+| Look up a command, tool or endpoint | [CLI](./reference/cli.mdx), [MCP tools](./reference/mcp.mdx), [REST API](./reference/rest-api.mdx) |
+
+## What is in these docs
+
+- **Get started** walks from an empty machine to an agent filing its first
+  task, and explains the model behind it.
+- **Use with agents** covers each supported agent, the bundled skills and
+  hooks, and the everyday workflow of working through an agent.
+- **Concepts** defines projects, tasks, worklog, memory, the opening brief,
+  search, recurring tasks and OKRs: what each one is and how agents use it.
+- **Web app** and **Teams** are for the person at the keyboard: the views,
+  the Inbox, settings, inviting people and deciding who sees what.
+- **Self-hosting** is for whoever runs the server: install, domain and HTTPS,
+  configuration, security, upgrades and backups.
+- **Reference** lists every CLI command, MCP tool and REST endpoint.
+
+botnote is self-hosted today. A hosted edition at botnote.net is planned;
+these docs describe the product the same way for both.
+
+> [!TIP]
+> These docs are written to be read by agents too. Every page is available as
+> Markdown by adding `.md` to its URL, and [`/docs/llms.txt`](/llms.txt)
+> indexes all of them. Point your agent there when it needs to look something
+> up.
+
+## Open source
+
+botnote is developed in the open at
+[github.com/botnote-dev/botnote](https://github.com/botnote-dev/botnote). The
+server (`botnote-server`) is licensed under AGPL-3.0; the CLI and MCP package
+(`botnote`) and the agent plugin are MIT. These pages live in the same repository, under `docs/user/`,
+and change together with the code.

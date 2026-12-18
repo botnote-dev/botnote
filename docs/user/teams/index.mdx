@@ -1,0 +1,101 @@
+---
+title: Members and accounts
+description: Create the owner account, send single-use invite links, manage owner, admin, and member roles, remove accounts, and change passwords.
+---
+
+Several people can share one botnote instance, each with their own email, password, profile, and API tokens. Some [projects](../concepts/projects.mdx) stay private to one person while others are shared with everyone on the instance.
+
+## Create the owner account
+
+A new self-hosted instance starts with no accounts. The first person to create an account becomes the **owner**.
+
+1. Open `/login` (or click **Create the owner account** in **Settings → Account**).
+2. Enter your **Email**, a **Password** (at least 8 characters), and an optional **Name** (defaults to the part of your email before `@`).
+3. If the server was started with `BOTNOTE_PASSWORD`, enter it once as the **Instance password** setup code. It proves the instance is yours and is not used again after the owner account exists.
+4. Click **Create account**.
+
+Once the owner account is created:
+
+- People sign in with email and password; browser sessions stay signed in for 30 days.
+- All projects, tasks, memories, and API tokens that existed before accounts were created become the owner's. Existing projects keep their **Private** visibility until the owner shares them.
+- Any pre-account browser sessions are signed out so everyone signs in as a person.
+
+For authentication enforcement, loopback trust, and setup-code details on self-hosted instances, see [Authentication and security](../self-hosting/security.mdx).
+
+## Invite members
+
+botnote sends no email. Instead, an **owner** or **admin** creates a one-time invite link and sends it through any channel.
+
+1. Open **Settings → Workspace** and scroll to **Members**.
+2. Optionally enter an email address in **Limit invite to email (optional)**. Leave it blank to let anyone with the link join.
+3. Click **Create invite link**.
+4. Copy the link from the one-time box and click **Done**. Only a hash of the link is stored; it is not shown again.
+
+{/* screenshot: Settings → Workspace → Members card showing member list and Create invite link form */}
+
+Invite link rules:
+
+- Each link works **once** and expires after **7 days**.
+- Pending links appear under **Open invites** with a **Revoke** button.
+- When the invitee opens `https://notes.example.com/invite/<token>`, they see who invited them, enter their email (locked if you bound the invite to one), choose a password (at least 8 characters) and optional name, and click **Join**.
+- Invites created in the web app assign the **member** role. The owner can promote a member to **admin** afterwards.
+
+## Roles and permissions
+
+There are three workspace roles: **owner**, **admin**, and **member**.
+
+> [!IMPORTANT]
+> Roles govern the instance, not content. No role — including the owner — can see another person's private projects, loose content outside projects, or Inbox. See [Sharing and visibility](./sharing.mdx).
+
+| Action | Member | Admin | Owner |
+|---|---|---|---|
+| Read and edit own private projects and shared projects | Yes | Yes | Yes |
+| Change a project between **Private** and **Shared** | Project owner only | Project owner only | Project owner only |
+| Create and revoke own API tokens | Yes | Yes | Yes |
+| List and revoke other members' API tokens (never view secrets) | No | Yes | Yes |
+| Create and revoke invite links | No | Yes | Yes |
+| Edit workspace **Timezone**, **Content language**, and **Search** settings | No | Yes | Yes |
+| Remove a `member` | No | Yes | Yes |
+| Change a member's role (**Make admin** / **Make member**) | No | No | Yes |
+| Remove an `admin` | No | No | Yes |
+| Export and import the workspace (`botnote export` / `botnote import`) | No | No | Yes |
+
+### Change a member's role (owner only)
+
+1. Open **Settings → Workspace** and find the person under **Members**.
+2. Click the `…` menu next to their row.
+3. Choose **Make admin** or **Make member**.
+
+The owner's own role cannot be changed, and no user can remove themselves or the owner.
+
+## Remove a member
+
+An **owner** can remove any `member` or `admin`. An **admin** can remove a `member`, but not another `admin` or the `owner`.
+
+1. Open **Settings → Workspace** and find the person under **Members**.
+2. Click the `…` menu next to their row and choose **Remove member**, then confirm.
+
+What happens when a member is removed:
+
+- **Access stops immediately.** Their account is disabled, all browser sessions end, and all of their API tokens are deleted.
+- **Their Inbox is cleared.** Notifications addressed to them are deleted. Items they triggered in other people's Inboxes stay and keep showing their name.
+- **Tasks are unassigned.** Any task assigned to them becomes unassigned.
+- **Content stays.** Everything they wrote (tasks, memories, worklog entries) stays in place, still attributed to their name.
+- **Projects transfer to the owner.** Every project they owned — shared or private — passes to the workspace owner with the same visibility, so shared work is never orphaned.
+- **Loose content stays hidden.** Tasks, memories, and reviews they created outside any project remain authored by them and stay hidden from everyone else.
+
+To let a removed person back in later, send a new invite link to the same email address. Accepting it re-enables their account with a new password (their previous profile picture is cleared).
+
+## Change or reset a password
+
+### Change your own password
+
+1. Open **Settings → Account**.
+2. Expand **Change password**.
+3. Enter your **Current password** and **New password** (at least 8 characters), then click **Save password**.
+
+Changing your password immediately signs out all of your other browsers while keeping your current session signed in. Your API tokens keep working; revoke any token separately under **Settings → API tokens** if needed.
+
+### Forgotten password
+
+There is no email-based password reset. On a self-hosted instance, an operator with shell access resets the account's password from the server (which generates a random password and signs the user out everywhere). See [Authentication and security](../self-hosting/security.mdx) for the exact command.

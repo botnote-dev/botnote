@@ -4,6 +4,7 @@ import { AgentPrompt, CopyLine } from "./FirstRunGuide";
 import { useAgentStatus } from "./useFirstRun";
 
 const REPO = "https://github.com/botnote-dev/botnote";
+const DOCS = "https://botnote.net/docs";
 const CLIENTS = [
   { value: "claude", label: "Claude Code" },
   { value: "codex", label: "Codex" },
@@ -106,13 +107,13 @@ export function ConnectSection() {
           </div>
         )}
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-kumo-link">
-          <a href={`${REPO}#updating-the-plugin`} target="_blank" rel="noreferrer">
+          <a href={`${DOCS}/agents/updating`} target="_blank" rel="noreferrer">
             Plugin updates
           </a>
-          <a href={`${REPO}#cli-commands`} target="_blank" rel="noreferrer">
+          <a href={`${DOCS}/reference/cli`} target="_blank" rel="noreferrer">
             CLI reference
           </a>
-          <a href={`${REPO}#mcp`} target="_blank" rel="noreferrer">
+          <a href={`${DOCS}/agents`} target="_blank" rel="noreferrer">
             MCP guide
           </a>
         </div>

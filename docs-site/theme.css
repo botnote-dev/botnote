@@ -1,0 +1,78 @@
+/* Matches botnote.net's teal accent and quiet layout, keeping Blume's three-column docs rhythm. */
+:root {
+  --blume-accent: #0a7e83;
+  --blume-border: #e2e7e7;
+  --bn-frame: 82rem;
+  --bn-frame-inset: max(1.125rem, calc((100% - var(--bn-frame)) / 2 + 1.125rem));
+}
+
+:root[data-theme="dark"] {
+  --blume-background: #0b1213;
+  --blume-foreground: #edf2f2;
+  --blume-muted: #121d1e;
+  --blume-muted-foreground: #8fa1a2;
+  --blume-border: rgba(197, 211, 211, 0.12);
+  --blume-accent: #4ec4c8;
+  --blume-code-background: #0e1819;
+}
+
+/* Header hairline and aligned centered frame across header, grid, and footer. */
+[data-blume-header] {
+  border-bottom: 1px solid var(--blume-border);
+}
+
+[data-blume-doc-grid] {
+  max-width: var(--bn-frame);
+}
+
+@media (min-width: 64rem) {
+  [data-blume-header],
+  [data-blume-footer] {
+    padding-inline: var(--bn-frame-inset);
+  }
+}
+
+@media (min-width: 80rem) {
+  [data-blume-doc-grid]:has(> [data-blume-toc]) {
+    grid-template-columns: 17.5rem minmax(0, 1fr) 16.5rem;
+  }
+  [data-blume-doc-grid]:has(> [data-blume-toc]) > #blume-content {
+    padding-inline: 2.25rem;
+  }
+}
+
+/* Slightly gentler display tracking than Blume's -0.05em default. */
+#blume-content h1,
+#blume-content h2,
+#blume-content h3 {
+  letter-spacing: -0.025em;
+}
+
+/* Sidebar: full labels, vertical guide rail under group headings, and subtle active tint. */
+.blume-nav-link,
+.blume-nav-heading > span {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.blume-nav-link {
+  border-radius: 6px;
+}
+
+.blume-nav-link[aria-current="page"] {
+  background: rgba(10, 126, 131, 0.1);
+  color: #00686c;
+  font-weight: 500;
+}
+
+:root[data-theme="dark"] .blume-nav-link[aria-current="page"] {
+  background: rgba(78, 196, 200, 0.14);
+  color: #7fc4c7;
+}
+
+.blume-nav-heading + div {
+  margin-inline-start: 0.5rem;
+  padding-inline-start: 0.5rem;
+  border-inline-start: 1px solid var(--blume-border);
+}
