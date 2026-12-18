@@ -106,8 +106,6 @@ again with \`remember\`.
   than the setup. Start a new one.
 - Anything else: show the user the exact error and stop. Do not edit agent
   configuration files by hand and do not look for credentials elsewhere.
-
-Full documentation: https://botnote.net/docs (Markdown index: https://botnote.net/docs/llms.txt).
 `;
 }
 
