@@ -309,7 +309,7 @@ export function pluginUpdateNotice(pluginVersion: string | undefined, serverVers
   const plugin = majorMinor(pluginVersion);
   const server = majorMinor(serverVersion);
   if (!plugin || !server || plugin[0] !== server[0] || plugin[1] >= server[1]) return null;
-  return `botnote plugin ${pluginVersion!.trim()} is older than this server (${serverVersion}), so its skills and hooks may be out of date. Update the plugin and start a new session: see "Updating the plugin" in the botnote README, or run \`botnote setup\`.`;
+  return `botnote plugin ${pluginVersion!.trim()} is older than this server (${serverVersion}), so its skills and hooks may be out of date. Update the plugin and start a new session: see https://botnote.net/docs/agents/updating or run \`botnote setup\`.`;
 }
 
 function formatDecisions(decisions: BriefDecisions): string[] {

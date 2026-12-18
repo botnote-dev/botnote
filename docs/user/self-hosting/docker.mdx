@@ -1,0 +1,92 @@
+---
+title: Run on one machine
+description: Run botnote locally on one machine with Docker Compose bound to 127.0.0.1, with no domain, password, or API token required.
+---
+
+The default Docker Compose stack runs the botnote daemon and a bundled Postgres 17 database with `pgvector`, bound to `127.0.0.1:4280` so only processes on your machine can reach it.
+
+## 1. Start the stack
+
+Download `docker-compose.yml` into a directory of your choice and start it:
+
+```bash
+mkdir -p botnote && cd botnote
+curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-compose.yml
+docker compose up -d
+```
+
+Verify the daemon is healthy:
+
+```bash
+curl -fsS http://127.0.0.1:4280/health
+```
+
+You should get a JSON response with `"ok":true` and the running `version`.
+
+## 2. Connect your coding agent
+
+Open `http://127.0.0.1:4280` in your browser. An empty instance shows the first-run guide with one sentence to paste into Claude Code, Codex, or Cursor:
+
+```text
+Read http://127.0.0.1:4280/setup.md and set up botnote
+```
+
+The agent reads `/setup.md` from your instance and runs `npx botnote setup --url http://127.0.0.1:4280`, which registers the MCP server and plugin for the agents installed on your machine. You can run that command yourself instead.
+
+Once connected, tell your agent:
+
+```text
+Use botnote to manage work in this repository
+```
+
+The agent creates a project and your first task, and the web app switches to your task view. See [Connect an agent](../agents/index.mdx) for manual MCP client configuration.
+
+## How this setup is protected
+
+In `docker-compose.yml`, port `4280` is published on `127.0.0.1` only:
+
+```yaml
+ports:
+  - "${BOTNOTE_BIND:-127.0.0.1}:${BOTNOTE_PORT:-4280}:4280"
+```
+
+Nothing outside your machine can reach it. Because there are no accounts yet and `BOTNOTE_PUBLIC_URL` is unset, auth is not enforced and agents on the same machine connect with no API token.
+
+> [!CAUTION]
+> Do not set `BOTNOTE_BIND=0.0.0.0` without also enabling authentication and putting HTTPS in front. Anyone on your network would be able to read and modify everything in your instance. To access botnote from other devices, follow [Your own domain with HTTPS](./domain.mdx) or [Behind an existing proxy](./reverse-proxy.mdx).
+
+## Changing the host port
+
+If port `4280` is already in use on your machine, put `BOTNOTE_PORT` in a `.env` file next to `docker-compose.yml`:
+
+```dotenv
+BOTNOTE_PORT=4281
+```
+
+Then recreate the container:
+
+```bash
+docker compose up -d
+```
+
+The daemon still listens on `4280` inside the container; Docker publishes it on `http://127.0.0.1:4281` on your host.
+
+## Day-to-day commands
+
+Run these from the directory containing `docker-compose.yml`:
+
+```bash
+docker compose ps                  # container status and health
+docker compose logs -f botnote     # daemon logs
+docker compose stop                # stop without removing data
+docker compose up -d               # start again
+```
+
+> [!WARNING]
+> Do not run `docker compose down -v` unless you want to delete all data permanently. The `-v` flag removes the `pgdata` volume holding your Postgres database.
+
+## Next steps
+
+- Enable hybrid semantic search in [Semantic search](./embeddings.mdx).
+- Expose the same stack on your own domain in [Your own domain with HTTPS](./domain.mdx).
+- Schedule database backups in [Backups and moving data](./backups.mdx).

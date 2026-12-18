@@ -1,0 +1,150 @@
+---
+title: Skills
+description: See what each bundled botnote workflow skill and the curator subagent do, and how to install skills without a plugin.
+---
+
+The botnote plugin ships seven workflow skills (`plugins/botnote/skills/`) and,
+for Claude Code, a curator subagent (`plugins/botnote/agents/`). Every skill
+routes through the botnote [MCP tools](../reference/mcp.mdx); it adds repeatable
+habits on top of the tools without changing what the server stores.
+
+How you trigger a skill depends on your client:
+
+- **Claude Code:** slash command (`/botnote:start-work OPS-12`) or plain
+  language.
+- **Codex:** dollar command (`$start-work OPS-12`) or plain language.
+- **Cursor and other agents:** plain language or the client's skill picker.
+
+## Bundled skills
+
+| Skill | Purpose |
+|---|---|
+| `today` | Show the workspace opening brief and suggest what to open next. |
+| `show-todo` | Show your current task and context summary across the workspace. |
+| `start-work` | Pick up a task (or orient in a project) with full project context and worklog. |
+| `add-task` | Capture a small, well-scoped task without starting it. |
+| `done` | Close a task, write a closing worklog entry, save conclusions and file follow-ups. |
+| `remember` | Store a lasting conclusion (decision, preference, gotcha, convention) as memory. |
+| `recall` | Run hybrid search across tasks and memories and list ranked hits. |
+
+### `today`
+
+Calls `opening_brief` with no project and prints the returned Markdown verbatim
+(projects, pinned notes, open tasks and recent activity). Ends with one line
+suggesting `/start-work <TASK-KEY>` or `/start-work <PROJECT-KEY>`, and stops
+there until you follow up.
+
+### `show-todo`
+
+Calls `opening_brief` with no project to answer "what's on my plate?" and prints
+the workspace summary verbatim, ending with a `$start-work` hint for picking up
+a task or loading a project.
+
+### `start-work`
+
+Takes a task key (`OPS-12`) or a project key (`OPS`). Task-first starts are
+preferred; project-only starts orient you before picking a task.
+
+- **With a task key:** loads the task and its project's `opening_brief`. If the
+  task is `open`, marks it `in_progress`. If it is already `in_progress`, leaves
+  the status alone and reads `list_worklog` to summarize where the last session
+  stopped. If it is `done` or cancelled, asks before reopening. Prints a
+  focused summary (key, status, due date, priority, recurrence cadence, next
+  action).
+- **With a project key:** loads that project's `opening_brief` and asks which
+  task to start without auto-picking one.
+- **While working:** instructs the agent to search prior context, store
+  conclusions with `remember` (citing the task via `parentId`), log checkpoints
+  with `add_worklog`, file out-of-scope discoveries as subtasks right away, and
+  split oversized work into smaller subtasks.
+
+### `add-task`
+
+Captures an `open` task without starting it.
+
+- Resolves a named project key or proposes the best matching project and asks
+  you to confirm instead of dumping every project.
+- Enforces single-session scope (roughly an hour or less): if you describe
+  multi-hour or multi-deliverable work, it proposes splitting into smaller tasks
+  first.
+- Infers an executable verb-phrase title, priority (`urgent` / `high` / `medium`
+  / `low` / `none`), 2–4 kebab-case tags, and `dueAt` (noon UTC for date-only
+  intents, checking visible daily workload first).
+- Configures a [recurring task](../concepts/recurring-tasks.mdx) (`scheduled` vs
+  `completion`, with an RRULE and first `dueAt`) only when you explicitly ask
+  for a repeating schedule.
+- Confirms in one line with the new key (for example `Added OPS-12: "..."`).
+
+### `done`
+
+Marks finished work as `done`.
+
+- Finds the matching task by key, search or active context. If you finished
+  unplanned work that was never captured, creates a completed task directly so
+  the record is not lost (and says it was newly captured).
+- Supports backdating `completedAt` when you say you finished earlier (for
+  example "finished it yesterday").
+- For recurring tasks, checks the next occurrence after completion and reports
+  the next due date.
+- Appends a closing `add_worklog` entry (what was done and how it was verified),
+  stores any lasting conclusion with `remember` (linked via `parentId`), and
+  creates child tasks for any remaining bugs or deferred follow-ups.
+
+### `remember`
+
+Stores a [memory](../concepts/memory.mdx) — a conclusion to apply again, not a
+task progress log. Calls `remember` with Markdown body, optional title (skipped
+when the first line is already clear), 2–4 kebab-case tags, inferred project,
+optional source task (`parentId`), and `pinned: true` only when you explicitly
+ask to pin it. If you list several distinct facts in one message, it asks
+whether to combine them or store one memory per item.
+
+### `recall`
+
+Strips filler words from your question, calls hybrid `search` (narrowing `kind`
+to `"task"` or `"note"` when you ask for tasks or memories; limit 10, or 20
+when you ask for all or more), and renders a numbered list with score,
+reference (`OPS-12` or `note/xxxxxxxx`), title and one-line excerpt.
+
+## The `botnote-curator` subagent
+
+The Claude Code plugin also bundles a subagent defined in
+`plugins/botnote/agents/botnote-curator.md` (`sonnet`, high effort, up to 25
+turns). Invoke it at the end of a focused work session to catch durable
+knowledge before you close the chat:
+
+```text
+Run botnote-curator to review this session for memories worth keeping
+```
+
+It scans the conversation in priority order for decisions with rationale, hidden
+gotchas, architecture choices, recurring workflows and new personal preferences
+— skipping progress logs (those belong in worklog), facts already in
+`CLAUDE.md`/`AGENTS.md`/pinned notes, generic programming knowledge and details
+already in commits. It searches botnote to deduplicate each candidate, shows
+you a numbered list of 3–8 items, asks which ones to save (numbers, `all` or
+`none`), and stores only what you approve.
+
+## Install skills without a plugin (`skills` CLI)
+
+For agents without a plugin system, install the seven `SKILL.md` files with the
+[skills CLI](https://github.com/vercel-labs/skills):
+
+```bash
+npx skills add botnote-dev/botnote   # install all 7 skills
+npx skills update                    # update them later
+npx skills list                      # show where skills are installed
+```
+
+> [!WARNING]
+> - `npx skills add` installs `SKILL.md` files only. Connect your agent to
+>   `<url>/mcp` separately ([Other MCP clients](./other-clients.mdx)); the skills
+>   depend on those MCP tools.
+> - It does not install the Claude Code session hooks or `botnote-curator`.
+> - Do not install standalone skills alongside the Claude Code or Codex plugin:
+>   your agent will see duplicate copies and the standalone files will go stale.
+>   `botnote setup --check` warns if it finds duplicates in `~/.claude/skills`,
+>   `~/.codex/skills` or `~/.agents/skills`.
+> - Standalone skill copies do not report a version header to the daemon, so
+>   run `npx skills update` whenever you upgrade botnote (see
+>   [Updating the plugin](./updating.mdx)).

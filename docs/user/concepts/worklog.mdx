@@ -1,0 +1,64 @@
+---
+title: Worklog
+description: Record append-only progress entries on tasks so the next agent session or teammate can pick up where work stopped.
+---
+
+A worklog entry (`kind = worklog`) is a chronological progress note attached to a [task](./tasks.mdx): what was done, what is next, and what is blocking. Agents write worklog entries at checkpoints and when pausing or finishing work, so the next session resumes without re-reading git history or chat logs.
+
+## Worklog or memory?
+
+Ask one question: is this a record of what happened, or a conclusion about what to do next time?
+
+| | Worklog | [Memory](./memory.mdx) |
+|---|---|---|
+| Is | A record: what happened | A conclusion: what to do next time |
+| Written as | Chronological events — "tried A, it failed, switched to B" | A rule you can apply directly — "use B here, because A…" |
+| Level | One task | A project, or the whole workspace |
+| Like | A diary, `git log` | A wiki, a README |
+| Example | "Added a Stop hook that forced a feedback turn; it interrupted sessions, removed in 358c6f9" | "botnote hooks only do side effects; they never block the model" |
+
+Memory is distilled from the worklog. Worklog entries stay searchable so "how was this done before?" can be answered from them; when the same lesson comes up again, record it once as a [memory](./memory.mdx) citing the task as its source.
+
+## Rules and behavior
+
+- **Append-only.** Worklog entries cannot be edited after they are written. To correct or extend an earlier entry, append a new one; if an entry was filed by mistake, move it to the trash.
+- **No `KEY-SEQ`, no nesting.** Worklog entries do not consume a project's sequence counter (they carry a `worklog/<uuid-prefix>` reference) and cannot be nested under another worklog entry.
+- **Follows its parent's project.** Each entry inherits its parent's project so project-scoped [search](./search.mdx) and `recent` include it. If the parent task moves to another project, its worklog entries move with it.
+- **Surfaced in the opening brief.** For every `in_progress` task, the [opening brief](./opening-brief.mdx) prints the latest worklog entry (up to 300 characters) with its timestamp and author.
+- **Never notifies the Inbox.** Writing a worklog entry never creates an [Inbox](../app/inbox.mdx) notification, so frequent agent checkpoints do not drown out task assignments and status changes.
+- **Follow-up nudges.** When an agent writes a worklog entry mentioning untracked remaining work (such as a TODO, blocker, or deferred item without naming another `KEY-SEQ`), `add_worklog` reminds the agent to create follow-up tasks under the current task.
+- **Separate from session snapshots.** Automatic [session snapshots](./tasks.mdx#session-snapshots) from client hooks are stored on the task's metadata, not as worklog entries, so mechanical captures never crowd out written worklog history.
+
+> [!NOTE]
+> The REST API and MCP tools also accept worklog entries on notes, though in day-to-day use worklogs live on tasks and the web app composer appears on tasks only.
+
+## Working with an agent
+
+```text
+Log our progress on OPS-12 — what we finished, what is left, and that prod certs wait on DNS propagation.
+```
+
+```text
+Read the worklog on OPS-12 and pick up where the last session stopped.
+```
+
+Agents use two worklog tools (see [MCP tools and resources](../reference/mcp.mdx)):
+
+- `add_worklog` — appends a Markdown progress entry to a task (accepts `id`, `entityId`, or `parentId`).
+- `list_worklog` — reads all worklog entries on a task, oldest first.
+
+In [Claude Code](../agents/claude-code.mdx), the plugin's `UserPromptSubmit` hook adds a one-line reminder to log progress if an active task goes 8 prompts and 30 minutes without a worklog entry.
+
+## In the web app
+
+Open any task to read its **Worklog** section in chronological order and append an entry from the composer underneath. See [Web app tour](../app/index.mdx).
+
+## CLI
+
+```bash
+botnote worklog OPS-12 "Renewed staging; waiting on DNS propagation for prod"
+botnote done OPS-12 --worklog "Prod certs renewed and verified"
+botnote show OPS-12 --worklog 20   # default prints the latest 5 entries
+```
+
+See [CLI](../reference/cli.mdx) for all flags.

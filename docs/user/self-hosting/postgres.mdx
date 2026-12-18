@@ -1,0 +1,59 @@
+---
+title: External Postgres
+description: Run botnote against your own or a managed Postgres 16+ database with pgvector instead of the bundled Postgres container.
+---
+
+Any Postgres 16 or newer with the `pgvector` extension works with botnote, including managed databases (Neon, Supabase, RDS, Cloud SQL, Render, and others).
+
+## Requirements
+
+- **Postgres 16 or newer**
+- **`pgvector` installed** on the server so the `vector` extension is available
+- **Permission to run migrations:** On first start, the daemon creates the `vector` extension, tables, indexes, and triggers automatically. If your database role does not have permission to run `CREATE EXTENSION IF NOT EXISTS vector`, enable the extension once as a superuser or through your provider's dashboard before starting botnote:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+## Run with Docker Compose
+
+Download the override file `docker-compose.external-db.yml` next to `docker-compose.yml`. It moves the bundled `postgres` service onto the `bundled-db` profile so Compose does not start it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-compose.external-db.yml
+```
+
+Set `DATABASE_URL` in `.env`:
+
+```dotenv
+BOTNOTE_VERSION=0.5.16
+DATABASE_URL=postgres://user:password@db.example.com:5432/botnote
+```
+
+If your managed database requires TLS, include the SSL parameter in the connection string (for example `?sslmode=require`).
+
+Start botnote with both Compose files:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d
+```
+
+If you also use the bundled Caddy reverse proxy, include `--profile caddy`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.external-db.yml --profile caddy up -d
+```
+
+> [!TIP]
+> To avoid passing `-f` on every command, set `COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml` in `.env`.
+
+## Migrations, pooling, and multiple daemons
+
+- **Automatic migrations:** Every time `botnote-server` starts, it checks the `_migrations` table and applies any unapplied SQL files in order, each inside a transaction. All migrations are idempotent.
+- **Connection pool:** The daemon opens a `pg` connection pool with a maximum of 10 connections (`max: 10`).
+- **Background job locking:** Periodic background jobs (recurring task materialization, trash purge, session pruning, notification pruning) acquire Postgres advisory locks, so multiple daemon instances pointed at one database will not run the same maintenance pass twice.
+
+## Backups with an external database
+
+`scripts/backup.sh` and `scripts/restore.sh` expect the bundled `postgres` container. With an external database, rely on your database provider's automated snapshots or run `pg_dump` directly against `DATABASE_URL`. See [Backups and moving data](./backups.mdx).

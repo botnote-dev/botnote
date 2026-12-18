@@ -1,0 +1,86 @@
+---
+title: Cursor
+description: Connect Cursor to your botnote instance through ~/.cursor/mcp.json or install the Cursor plugin for bundled MCP and skills.
+---
+
+You can connect Cursor to botnote either by adding the MCP endpoint to
+`~/.cursor/mcp.json` or by installing the Cursor plugin, which bundles both the
+MCP server and all seven workflow skills. Use one of the two — not both at the
+same time, or Cursor will register botnote twice.
+
+## Option 1: MCP entry with `botnote setup`
+
+For the quickest setup (MCP tools and server instructions, no plugin
+marketplace step):
+
+```bash
+npx botnote setup --agent cursor --url https://notes.example.com
+```
+
+For a daemon on the same machine, omit `--url`. `botnote setup` merges
+`mcpServers.botnote` into `~/.cursor/mcp.json` (keeping a backup at
+`~/.cursor/mcp.json.bak` and setting mode `0600` when writing a token).
+
+To write `~/.cursor/mcp.json` by hand instead:
+
+```json
+{
+  "mcpServers": {
+    "botnote": {
+      "url": "https://notes.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer bn_..."
+      }
+    }
+  }
+}
+```
+
+For a local daemon that trusts loopback, use `http://127.0.0.1:4280/mcp` and
+omit `headers`. Start a new Cursor session after saving.
+
+## Option 2: Cursor plugin (MCP + skills)
+
+The Cursor marketplace manifest lives in `.cursor-plugin/marketplace.json` and
+points at `plugins/botnote`.
+
+1. In Cursor's plugin marketplace, add the repository URL:
+
+   ```text
+   https://github.com/botnote-dev/botnote
+   ```
+
+2. Install the **botnote** plugin.
+3. Open **Plugins → Configure** and set both variables:
+   - `BOTNOTE_URL` — base URL of your daemon without a trailing slash, such as
+     `https://notes.example.com`.
+   - `BOTNOTE_TOKEN` — API bearer token (`bn_...`) from
+     **Settings → API tokens**.
+
+> [!NOTE]
+> The Cursor plugin manifest (`plugins/botnote/.cursor-plugin/plugin.json`)
+> marks both `BOTNOTE_URL` and `BOTNOTE_TOKEN` as required with no default. On
+> a local daemon without accounts or tokens yet, use `~/.cursor/mcp.json`
+> (Option 1) instead, and optionally add skills with
+> `npx skills add botnote-dev/botnote`.
+
+### Switching from `mcp.json` to the plugin
+
+If you ran `botnote setup` first and install the Cursor plugin later, run
+`botnote setup --agent cursor` again. It detects the plugin under
+`~/.cursor/plugins` and removes the duplicate `mcpServers.botnote` entry it
+wrote to `~/.cursor/mcp.json`. If you added the `mcp.json` entry by hand,
+remove it yourself.
+
+## Updating
+
+The Cursor plugin sends `X-Botnote-Plugin-Version` on every MCP request, so the
+opening brief warns when the plugin is at least one minor version behind the
+daemon. Update the plugin under **Plugins** and start a new session — see
+[Updating the plugin](./updating.mdx).
+
+## Differences from Claude Code
+
+The Cursor plugin includes the MCP server and all seven
+[workflow skills](./skills.mdx). It does not include Claude Code's session hooks
+or curator subagent.

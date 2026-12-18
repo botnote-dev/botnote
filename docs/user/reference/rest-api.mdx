@@ -1,0 +1,338 @@
+---
+title: REST API
+description: Authenticate against the botnote HTTP API, follow its error, idempotency and pagination rules, and look up every route.
+---
+
+The botnote daemon exposes a JSON REST API under `/v1/*`, plus `/health`,
+`/setup.md` and `/mcp`. Both the [CLI](./cli.mdx) and the
+[MCP server](./mcp.mdx) call this same API over the shared service layer.
+
+For interactive request and response schemas, open `/docs` (Swagger UI) or
+fetch `/docs/json` (OpenAPI 3) on a local or development instance.
+
+> [!NOTE]
+> Swagger UI (`/docs`) and `/docs/json` are mounted only when `NODE_ENV` is not
+> `production`. Production deployments disable them and answer `404`.
+
+## Base URL
+
+Use your instance's origin, for example `https://notes.example.com` (or
+`http://127.0.0.1:4280` on a local self-hosted daemon). Requests and responses
+use `application/json` except `/setup.md` (`text/markdown`),
+`/v1/users/:id/avatar` (image bytes), and `/v1/export` and `/v1/import`
+(`application/x-ndjson`).
+
+## Authentication
+
+Every `/v1/*` and `/mcp` route runs through the same `onRequest` auth gate,
+except the sign-in and device-start endpoints marked **Open** in the tables
+below.
+
+1. **Bearer token:** send `Authorization: Bearer bn_...`. Create tokens in
+   **Settings → API tokens** (see [Settings](../app/settings.mdx)) or via
+   `POST /v1/tokens`. Once accounts exist, each token acts as the member who
+   created it.
+2. **Session cookie:** `POST /v1/auth/login`, `POST /v1/auth/setup` and
+   `POST /v1/auth/invite/accept` set an `httpOnly` `botnote_session` cookie
+   valid for 30 days. Browser-only endpoints (changing your password, profile
+   or avatar, and approving or denying device logins) require this cookie and
+   refuse bearer tokens with `403`.
+3. **Trusted loopback (self-hosted):** a direct connection from the daemon's
+   own machine needs no credential while `BOTNOTE_TRUST_LOCALHOST` is enabled.
+   Once accounts exist, trusted loopback requests act as the workspace owner.
+   See [Authentication and security](../self-hosting/security.mdx).
+
+### Rate limits
+
+By default the daemon allows **1,000 requests per minute** per client IP
+(`/health` and `/assets/*` are exempt). Tighter limits apply to sensitive
+routes:
+
+- `10 / minute`: `POST /v1/auth/setup`, `POST /v1/auth/login`,
+  `POST /v1/auth/password`, `POST /v1/auth/invite/accept`, `POST /v1/auth/device`
+- `20 / minute`: `POST /v1/auth/invite/lookup`, `GET/POST /v1/auth/device/:userCode*`
+- `30 / minute`: `POST /v1/auth/device/token`
+- `60 / minute`: `GET /v1/auth/status`
+- `30 / hour`: `PATCH /v1/settings/*`, `PATCH /v1/auth/profile`, `PUT /v1/auth/avatar`,
+  `PATCH/DELETE /v1/members/:userId`, `POST/DELETE /v1/invites*`, `POST/DELETE /v1/tokens*`
+- `20 / hour`: `POST /v1/settings/embedding/backfill`
+
+## Errors and status codes
+
+Errors return JSON without stack traces.
+
+| Status | Shape / meaning |
+|---|---|
+| `200` | Success with JSON (or Markdown / NDJSON / image) body. |
+| `204` | Success with no response body (delete and revoke routes). |
+| `400` | Validation or input error. Schema failures return `{ "error": "validation_error", "message": "...", "details": [{ "path", "message" }] }`. Domain input errors return `{ "error": "client_error", "message": "..." }` (or a specific code such as `device_auth_unavailable` or `authorization_pending`). |
+| `401` | `{ "error": "unauthenticated" }` (or `invalid_credentials` / `invalid_password` on login). |
+| `403` | Authenticated caller lacks permission (for example non-owner calling owner-only route, or bearer token calling a session-only route). |
+| `404` | Resource not found or not visible to the caller (`{ "error": "not_found" }`). |
+| `405` | Unsupported method (for example `GET` or `DELETE` on `/mcp`). |
+| `409` | State conflict (duplicate project key, editing a trashed entity, skipping a closed occurrence, setup already completed, email already registered). |
+| `413` | Payload too large (for example avatar image exceeds size limit). |
+| `415` | Unsupported media type (`POST /v1/import` without `content-type: application/x-ndjson`). |
+| `429` | `{ "error": "rate_limited", "message": "...", "retryAfter": <seconds> }`. |
+| `500` | `{ "error": "server_error" }`. |
+
+## Conventions
+
+### `actorKind` and attribution
+
+Write endpoints accept `actorKind` (`human`, `agent` or `system`), defaulting
+to `human` on task, memory, worklog, OKR and skip routes, `agent` on
+`POST /v1/feedback`, and `system` on `PUT /v1/tasks/:ref/session-snapshot`.
+
+On every `/v1/*` response, the daemon attaches:
+
+- `actor: { kind, label, user?, token? }` — resolved from the author account,
+  then the API token name, then `actorKind`.
+- `assignee: { id, name, me } | null` — on tasks, when an assignee is present.
+
+Internal search columns (`bodyVec` and `bodyTsv`) are stripped from REST
+responses.
+
+### `idempotencyKey`
+
+Entity write routes (`POST /v1/tasks`, `POST /v1/notes`,
+`POST /v1/entities/:id/worklog`, `POST /v1/feedback`, `POST /v1/okr/objectives`,
+`POST /v1/okr/key-results`, `POST /v1/okr/reviews`,
+`PUT /v1/tasks/:ref/session-snapshot`) accept an optional `idempotencyKey`
+(1–200 characters, unique per workspace). Sending a second write with the same
+key returns the existing record unchanged.
+
+### Identifiers and status values
+
+- `/v1/entities/:id*` accepts either a full UUID or a unique UUID prefix of at
+  least 8 hex characters (except `/v1/entities/:id/links`, which requires a
+  full UUID).
+- `/v1/projects/by-key/:key/entities/by-seq/:seq` looks up an item by project
+  key and sequence number (for example `OPS` and `12`).
+- `/v1/tasks/:ref/session-snapshot` accepts a UUID, prefix or `KEY-SEQ`.
+- Task status values are `open`, `in_progress`, `done` and `rejected` (shown as
+  "cancelled" in the UI and CLI). Legacy `delayed` and `archived` inputs
+  normalize to `done`.
+- Project status values are `planned`, `active`, `watching`, `paused` and
+  `archived`.
+
+### Pagination
+
+- `POST /v1/recent`: offset pagination with `limit` (1–100, default `20`) and
+  `offset` (`0`–`100000`).
+- `GET /v1/notifications`: cursor pagination with `limit` (1–200, default `50`)
+  and `before` (ISO timestamp).
+- `GET /v1/trash` (`limit` 1–500, default `100`),
+  `GET /v1/entities/:id/worklog` (`limit` 1–500, default `50`),
+  `GET /v1/feedback` (`limit` 1–100, default `20`),
+  `GET /v1/okr/reviews` (`limit` 1–100, default `20`),
+  `POST /v1/search` (`limit` 1–100, default `10`) and
+  `POST /v1/stats` (`limit` 1–500 groups, default `100`) cap result size via
+  `limit`.
+
+## Walkthrough
+
+Create a project, add a task with an idempotency key, log progress, and search:
+
+```bash
+BASE="https://notes.example.com"
+AUTH="Authorization: Bearer bn_..."
+
+# 1. Create a project
+PID=$(curl -fsS -X POST "$BASE/v1/projects" \
+  -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"key":"OPS","name":"Operations","description":"Production ops and runbooks"}' \
+  | jq -r .id)
+
+# 2. Create a task
+TID=$(curl -fsS -X POST "$BASE/v1/tasks" \
+  -H "$AUTH" -H "Content-Type: application/json" \
+  -d "{\"projectId\":\"$PID\",\"title\":\"Rotate staging certs\",\"priority\":\"high\",\"actorKind\":\"human\",\"idempotencyKey\":\"ops-rotate-2026\"}" \
+  | jq -r .id)
+
+# 3. Append a worklog entry
+curl -fsS -X POST "$BASE/v1/entities/$TID/worklog" \
+  -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"body":"Generated new CSR; waiting on CA approval.","actorKind":"human"}'
+
+# 4. Search across tasks, memories and worklogs
+curl -fsS -X POST "$BASE/v1/search" \
+  -H "$AUTH" -H "Content-Type: application/json" \
+  -d "{\"query\":\"staging certs\",\"projectId\":\"$PID\"}"
+```
+
+On a trusted local daemon (`http://127.0.0.1:4280`), you can omit the
+`Authorization` header.
+
+## Routes
+
+### System, setup and MCP
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `GET` | `/health` | Open | Health check: `ok`, `version`, and `embedding` runtime status. |
+| `GET` | `/setup.md` | Open | Agent-readable Markdown setup instructions for this instance's origin. |
+| `GET` | `/v1/setup/status` | Auth | Last time an agent reached the instance for the caller (`agentSeenAt`, `via`). |
+| `POST` | `/mcp` | Auth | Stateless Streamable HTTP MCP endpoint (`GET` and `DELETE` return `405`). See [MCP tools and resources](./mcp.mdx). |
+| `GET` | `/docs` | Dev only | Swagger UI (disabled when `NODE_ENV=production`). |
+| `GET` | `/docs/json` | Dev only | OpenAPI 3 JSON document (disabled when `NODE_ENV=production`). |
+
+### Context
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `GET` | `/v1/context` | Auth | Current server time (`now`), `timezone`, `contentLanguage`, `contentLanguageRule`, `version`, `identity`, `identityLine`, and non-archived `projects`. |
+
+### Projects
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `POST` | `/v1/projects` | Auth | Create a project (`key`, `name`, optional `status`, `color`, `icon`, `description`, `visibility`). |
+| `GET` | `/v1/projects` | Auth | List visible projects (`?includeArchived=true` includes archived projects). |
+| `GET` | `/v1/projects/:id` | Auth | Fetch one project by UUID. |
+| `PATCH` | `/v1/projects/:id` | Auth | Update project fields; changing `visibility` (`private` \| `shared`) is owner-only. |
+| `GET` | `/v1/projects/by-key/:key` | Auth | Fetch one project by key (for example `OPS`). |
+| `GET` | `/v1/projects/:id/tasks` | Auth | List every task in a project (all statuses, newest first) with hierarchy metadata. |
+
+### Opening brief
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `POST` | `/v1/opening-brief` | Auth | Workspace-wide or project-scoped [opening brief](../concepts/opening-brief.mdx) (`projectId?`, `recentLimit?`). Honors `X-Botnote-Plugin-Version`. |
+| `POST` | `/v1/projects/:id/opening-brief` | Auth | Opening brief for the project UUID in the path (`recentLimit?`). Honors `X-Botnote-Plugin-Version`. |
+
+### Entities, worklog, trash and links
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `POST` | `/v1/tasks` | Auth | Create a task (`kind: task`). |
+| `POST` | `/v1/notes` | Auth | Create a memory (`kind: note`). Supports `pinned` and `supersedes`; returns near-duplicate hints in `similar`. |
+| `GET` | `/v1/entities/:id` | Auth | Fetch an entity by UUID or unique prefix. Bumps `accessCount` and `lastAccessedAt`. |
+| `GET` | `/v1/projects/by-key/:key/entities/by-seq/:seq` | Auth | Fetch an entity by `KEY-SEQ` (for example `OPS` and `12`). Bumps access stats. |
+| `PATCH` | `/v1/entities/:id` | Auth | Update fields on a task or memory (`body` and `bodyAppend` are mutually exclusive). Worklog entries cannot be patched. |
+| `DELETE` | `/v1/entities/:id` | Auth | Soft-delete an entity to the trash (`204`). Pass `?purge=true` to permanently delete an already-trashed entity. |
+| `POST` | `/v1/entities/:id/restore` | Auth | Restore a trashed entity. |
+| `GET` | `/v1/trash` | Auth | List trashed entities, most recently deleted first (`?limit=100`, max `500`). |
+| `GET` | `/v1/entities/:id/revisions` | Auth | Content history for an entity, newest first. |
+| `GET` | `/v1/entities/:id/related` | Auth | List entities whose `parentId` is `:id`. |
+| `GET` | `/v1/entities/:id/children` | Auth | List child tasks and memories via `parentId` or `parent_of` edges (worklog entries excluded). |
+| `POST` | `/v1/entities/:id/worklog` | Auth | Append a worklog entry to a task or memory. Deprecated alias: `POST /v1/entities/:id/comments`. |
+| `GET` | `/v1/entities/:id/worklog` | Auth | List worklog entries for an entity, oldest first (`?limit=50`, max `500`). Deprecated alias: `GET /v1/entities/:id/comments`. |
+| `PUT` | `/v1/tasks/:ref/session-snapshot` | Auth | Replace the auto-captured coding-agent session snapshot on a task (`:ref` is a UUID, prefix or `KEY-SEQ`). |
+| `POST` | `/v1/entities/:id/links` | Auth | Create a typed directed edge (`blocks`, `references`, `parent_of`, `supersedes`). Requires full UUID `:id`. |
+| `GET` | `/v1/entities/:id/links` | Auth | List typed edges for an entity (`?kind=blocks\|references\|parent_of`, `?direction=outgoing\|incoming\|both`). Requires full UUID `:id`. |
+| `GET` | `/v1/tags` | Auth | List distinct tags with usage counts (`?projectId=<uuid>`). |
+
+### Search, queries and counts
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `POST` | `/v1/search` | Auth | [Hybrid search](../concepts/search.mdx) (BM25 + cosine + time decay via RRF). Returns `{ hits, embeddingUsed }`. |
+| `POST` | `/v1/tasks/range` | Auth | Tasks split into `scheduled`, `overdue`, `backlog` and optional `virtualOccurrences` for `[from, to)`. |
+| `POST` | `/v1/recent` | Auth | Recent entities newest first, filterable by `projectId`, `since`, `kinds`, `tags`, `hasParent`, with `limit` and `offset`. |
+| `POST` | `/v1/stats` | Auth | Count entities, optionally grouped by `project`, `kind`, `status`, `tag` or `month`. |
+
+### Recurrence
+
+See [Recurring tasks](../concepts/recurring-tasks.mdx) for rule semantics.
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `POST` | `/v1/tasks/:id/recurrence` | Auth | Attach a recurrence rule (`rrule` or `preset`) to a task. |
+| `GET` | `/v1/tasks/:id/recurrence` | Auth | Read a task's recurrence rule and `currentOccurrence`. |
+| `PATCH` | `/v1/recurrences/:id` | Auth | Update a recurrence rule. |
+| `POST` | `/v1/tasks/:id/skip-occurrence` | Auth | Skip the current recurring occurrence and generate the next one. |
+| `POST` | `/v1/recurrences/:id/stop` | Auth | Stop a recurrence series. |
+| `POST` | `/v1/recurrences/:id/split` | Auth | Fork a recurrence series at its current occurrence with a new cadence. |
+
+### OKRs and reviews
+
+See [OKRs](../concepts/okrs.mdx) for period formats and scoring rules.
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `GET` | `/v1/okr` | Auth | Objectives and key results for one quarter (`?quarter=2026Q4`, `?projectId=<uuid>`, `?includeClosed=true`). |
+| `GET` | `/v1/okr/current` | Auth | Current `quarter`, `month` and ISO `week` in the workspace timezone. |
+| `POST` | `/v1/okr/objectives` | Auth | Create a quarterly objective for a project. |
+| `PATCH` | `/v1/okr/objectives/:id` | Auth | Update an objective; changes are recorded in its change log. |
+| `POST` | `/v1/okr/key-results` | Auth | Create a key result under an objective. |
+| `PATCH` | `/v1/okr/key-results/:id` | Auth | Update a key result; changing title, body, month or due date requires `reason`. |
+| `POST` | `/v1/okr/key-results/:id/score` | Auth | Score a key result from `0` to `1` (`null` clears the score). |
+| `POST` | `/v1/okr/reviews` | Auth | Record a weekly review (with `top5`) or monthly check; replaces any existing review for the same period. |
+| `GET` | `/v1/okr/reviews` | Auth | List reviews newest period first (`?quarter=`, `?type=weekly\|monthly`, `?limit=20`). |
+| `GET` | `/v1/okr/reviews/:type/:period` | Auth | Fetch the review for one week (`2026-W44`) or month (`2026-11`). |
+
+### Inbox notifications
+
+See [Inbox](../app/inbox.mdx) for which events notify you.
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `GET` | `/v1/notifications` | Auth | Caller's Inbox items newest first (`?unread=true`, `?limit=50`, `?before=<ISO>`). |
+| `GET` | `/v1/notifications/count` | Auth | Count of unread Inbox items and waiting decisions. |
+| `POST` | `/v1/notifications/read` | Auth | Mark items read by `{ ids }`, `{ entityId }` or `{ all: true }`. |
+
+### Product feedback
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `POST` | `/v1/feedback` | Auth | File product feedback about botnote itself (`category`: `bug`, `feature`, `friction`, `idea`). |
+| `GET` | `/v1/feedback` | Auth | List feedback newest first (`?category=`, `?status=`, `?limit=20`). |
+
+### Authentication, profile and device authorization
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `GET` | `/v1/auth/status` | Open | Sign-in state for the web app (`setupRequired`, `setupCodeRequired`, `login`). |
+| `POST` | `/v1/auth/setup` | Open | Create the first (owner) account and start a session. Refused once an account exists; requires `setupCode` when `BOTNOTE_PASSWORD` is set. |
+| `POST` | `/v1/auth/login` | Open | Sign in with `email` and `password` (or `password` alone before any account exists). Sets `botnote_session`. |
+| `POST` | `/v1/auth/logout` | Open | Revoke the current session and clear `botnote_session`. |
+| `GET` | `/v1/auth/whoami` | Auth | Return `authenticated`, `via`, `origin`, `user` and `identity`. |
+| `POST` | `/v1/auth/password` | Session | Change your own password and sign out your other browsers. |
+| `PATCH` | `/v1/auth/profile` | Session | Update your own display name. |
+| `PUT` | `/v1/auth/avatar` | Session | Set your profile picture from a base64 PNG, JPEG or WebP data URL. |
+| `DELETE` | `/v1/auth/avatar` | Session | Remove your profile picture. |
+| `POST` | `/v1/auth/invite/lookup` | Open | Inspect an invite token before accepting it. |
+| `POST` | `/v1/auth/invite/accept` | Open | Create an account from an invite token and start a session. |
+| `POST` | `/v1/auth/device` | Open | Start a CLI device authorization (`clientName`, `hostname`); returns `deviceCode`, `userCode` and `verificationUri`. |
+| `POST` | `/v1/auth/device/token` | Open | Poll a device authorization with `deviceCode`; returns the new API token once after approval. |
+| `GET` | `/v1/auth/device/:userCode` | Session | Inspect a pending device authorization request. |
+| `POST` | `/v1/auth/device/:userCode/approve` | Session | Approve a device authorization and name the token it creates. |
+| `POST` | `/v1/auth/device/:userCode/deny` | Session | Deny a device authorization request. |
+
+### Members, invites and API tokens
+
+See [Members and accounts](../teams/index.mdx) and [Settings](../app/settings.mdx).
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `GET` | `/v1/members` | Auth | List workspace members. |
+| `PATCH` | `/v1/members/:userId` | Owner | Change a member's role (`member` or `admin`). |
+| `DELETE` | `/v1/members/:userId` | Admin / Owner | Remove a member, revoke their tokens and transfer their projects to the owner (`204`). Only the owner can remove an admin; the owner cannot be removed. |
+| `GET` | `/v1/users/:id/avatar` | Auth | Fetch a member's profile picture bytes. |
+| `GET` | `/v1/invites` | Admin / Owner | List active invite links. |
+| `POST` | `/v1/invites` | Admin / Owner | Create an invite link (`role`, optional `email`); returns the invite `token` once. |
+| `DELETE` | `/v1/invites/:id` | Admin / Owner | Revoke an invite link (`204`). |
+| `GET` | `/v1/tokens` | Auth | List your API tokens (owners and admins also see other members' tokens). |
+| `POST` | `/v1/tokens` | Auth | Create a named API token; returns `plaintext` once. |
+| `DELETE` | `/v1/tokens/:id` | Auth | Revoke an API token (`204`). |
+
+### Settings
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `GET` | `/v1/settings/workspace` | Auth | Read workspace `timezone`, `timezoneSet` and `contentLanguage`. |
+| `PATCH` | `/v1/settings/workspace` | Admin / Owner | Update workspace `timezone` or `contentLanguage`. |
+| `GET` | `/v1/settings/embedding` | Auth | Read embedding provider, model, API key status, pending queue count and vector coverage. |
+| `PATCH` | `/v1/settings/embedding` | Admin / Owner | Update embedding `enabled`, `provider`, `model`, `baseUrl` or `apiKey`. |
+| `POST` | `/v1/settings/embedding/backfill` | Admin / Owner | Enqueue missing embeddings for existing entities (`limit?`). |
+
+### Export and import
+
+See [Export format](./export-format.mdx) for the JSON Lines schema and conflict
+rules.
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `GET` | `/v1/export` | Owner | Stream the workspace as `application/x-ndjson` (`?vectors=1` includes search embeddings). |
+| `POST` | `/v1/import` | Owner | Stream a JSON Lines dump (`content-type: application/x-ndjson`) into the workspace and return an import report. |

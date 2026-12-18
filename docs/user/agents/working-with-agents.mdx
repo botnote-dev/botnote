@@ -1,0 +1,247 @@
+---
+title: Working with agents
+description: Know what your coding agent does in botnote automatically each session, and use ready-to-paste prompts for everyday work.
+---
+
+Once an agent is connected, you rarely need to open botnote to enter tasks or
+notes by hand. Every MCP connection receives server-level instructions from the
+daemon, and plugins add skills and hooks on top. You talk to your agent in
+plain sentences and check the web app when you want the big picture.
+
+## What the agent does on its own
+
+### At session start
+
+1. **Reads the [opening brief](../concepts/opening-brief.mdx).** Server
+   instructions tell every connected agent to call `opening_brief` before doing
+   anything else. Without a project key, the brief returns the list of projects
+   you can see (key, name, one-line description and open task count).
+2. **Picks the right project.** The agent matches your repository or request to
+   a project's name and description, then calls `opening_brief` again with that
+   project's key. That loads the project description, any active
+   [OKRs](../concepts/okrs.mdx), in-progress tasks with their latest worklog
+   entry, open tasks, pinned memories and recent activity. If no project fits,
+   the agent asks or offers to create one instead of filing work at workspace
+   level.
+3. **In Claude Code with the plugin**, the `SessionStart` hook pre-loads the
+   opening brief into context automatically on new sessions, `/clear` and
+   compaction (up to 9,000 characters), so the agent starts oriented before its
+   first tool call. Set `BOTNOTE_PROJECT=OPS` to pre-load a specific project.
+
+### While working
+
+- **Tracks work before starting.** Before building, fixing, changing or
+  investigating something non-trivial, the agent checks for a matching task or
+  calls `create_task` and tells you in one line (`Added OPS-12: ...`). Trivial
+  asks finished in the same turn are skipped.
+- **Updates status as it goes.** Sets `in_progress` when work starts and `done`
+  when finished. Your client's internal todo list does not replace botnote
+  tasks.
+- **Keeps tasks small and captures follow-ups.** Splits multi-hour work into a
+  parent task plus smaller one-session subtasks, and files out-of-scope bugs or
+  deferred "later" items as separate tasks linked via `parentId`. Tool results
+  nudge the agent automatically if a worklog mentions untracked remaining work
+  or when a task is marked `done`.
+- **Stores conclusions as [memory](../concepts/memory.mdx).** When a decision
+  with its rationale, a preference, a gotcha or a convention comes up, the
+  agent calls `remember` (citing the active task via `parentId`) and supersedes
+  outdated memories instead of keeping duplicates. `remember` also flags
+  similar existing memories so duplicates get merged or superseded.
+- **Speaks in task keys.** Always refers to items by `KEY-SEQ` (such as
+  `OPS-12`), never raw UUIDs, and says "cancelled" for stored status `rejected`.
+- **In Claude Code with the plugin**, the `UserPromptSubmit` hook injects a
+  one-line reminder if the active task goes 8 prompts and 30 minutes without a
+  worklog entry.
+
+### When pausing or ending a session
+
+- **Writes a [worklog](../concepts/worklog.mdx) entry.** Before pausing,
+  switching tasks or finishing, the agent calls `add_worklog` with what was
+  done, what is next and any blockers. That latest entry appears under
+  **In Progress** in the next session's opening brief.
+- **In Claude Code with the plugin**, the `Stop` hook also records a background
+  session snapshot (the agent's last message and `git diff --stat`) on the
+  tracked task. The snapshot is not a worklog entry; the opening brief shows it
+  only when it is newer than the task's latest worklog, so even an abrupt
+  session exit leaves a breadcrumb.
+
+## What to say to your agent
+
+Below are the everyday sentences people type, what the agent does in response,
+and the skill or CLI equivalent when you prefer one.
+
+### Start tracking a repository
+
+```text
+Use botnote to manage work in this repository
+```
+
+The agent calls `list_projects` to check whether a project already exists. If
+not, it calls `create_project` with a short uppercase key (such as `OPS`), a
+name and a one-line description naming the repository so future sessions match
+it without asking. It then creates a first task for what you are working on
+now, or asks what you want to start with.
+
+### Plan work into tasks
+
+```text
+Plan the staging cert rotation under OPS — split it into one-session tasks
+```
+
+Because each task is meant to fit one focused session (about an hour or less),
+the agent proposes a parent task plus smaller executable subtasks, waits for
+your confirmation, and creates them linked with `parentId`.
+
+- **Skill:** `/botnote:add-task "..."` (Claude Code) or `$add-task "..."` (Codex)
+- **CLI:** `botnote task "Rotate the staging certs" --project OPS --due 2026-10-01`
+
+### Pick up or resume a task
+
+```text
+Pick up OPS-12
+```
+
+The agent fetches `OPS-12` (`get_entity_by_key`), loads the `OPS` opening brief
+(including pinned memories), and checks status:
+
+- If `open`, it marks `OPS-12` `in_progress`.
+- If already `in_progress`, it calls `list_worklog` and summarizes where the
+  previous session left off.
+- If `done` or cancelled, it asks before reopening.
+
+- **Skill:** `/botnote:start-work OPS-12` (Claude Code) or `$start-work OPS-12` (Codex)
+- **CLI:** `botnote show OPS-12` and `botnote update OPS-12 --status in_progress`
+
+### Log progress and hand off
+
+```text
+Pause here — log where we got on OPS-12, what is left, and what to check next
+```
+
+The agent calls `add_worklog` on `OPS-12` and leaves the task `in_progress`.
+When you open a new session — in the same agent or a different one — the
+opening brief shows that latest worklog entry under **In Progress**, and the
+new session can pull the full history with `list_worklog`.
+
+- **CLI:** `botnote worklog OPS-12 "Renewed staging, prod still pending"`
+
+### Finish a task
+
+```text
+OPS-12 is done — staging certs are rotated and verified in CI
+```
+
+The agent marks `OPS-12` `done`, writes a closing worklog entry with what was
+done and how it was verified, files any remaining follow-ups as child tasks
+(`parentId`), and reports the next due date if the task is
+[recurring](../concepts/recurring-tasks.mdx).
+
+Two common shortcuts also work:
+
+- **Unplanned work:** `"Done — I fixed the flaky test in auth.test.ts"` creates
+  a completed task directly so the work is recorded.
+- **Backdating:** `"We actually finished OPS-12 yesterday"` sets `completedAt`
+  so the calendar shows the real completion day.
+
+- **Skill:** `/botnote:done` (Claude Code) or `$done` (Codex)
+- **CLI:** `botnote done OPS-12 --worklog "Verified in CI"`
+
+### Record a decision or gotcha as memory
+
+```text
+Remember for OPS that staging certs expire yearly on Oct 1 and renewal requires clearing the CDN cache
+```
+
+The agent calls `remember` with tags, the `OPS` project, and `parentId` set to
+the active task if one is open.
+
+If an earlier memory is now outdated, say so:
+
+```text
+Update our OPS memory: cert renewal now runs through certbot auto-renew, not the manual script
+```
+
+The agent stores the new memory with `supersedes` pointing at the old one, so
+search downweights the outdated entry while keeping its history readable.
+
+> [!TIP]
+> **Worklog or memory?** A [worklog](../concepts/worklog.mdx) entry records what
+> happened on one task ("tried A, failed, switched to B"). A
+> [memory](../concepts/memory.mdx) records a conclusion to apply next time ("use
+> B here because A fails under load"). In Claude Code, you can also run
+> `botnote-curator` at the end of a long session to review the chat and propose
+> memories worth keeping.
+
+- **Skill:** `/botnote:remember "..."` (Claude Code) or `$remember "..."` (Codex)
+- **CLI:** `botnote remember "Staging certs expire yearly on Oct 1" --project OPS`
+
+### Set project conventions as pinned memory
+
+```text
+Pin this in OPS: always run pnpm typecheck before committing; never run migrations without a backup
+```
+
+The agent calls `remember` with `pinned: true` (or pins an existing memory with
+`update_entity`). Pinned memories appear in full in every `opening_brief` for
+that project (up to 2,000 characters per memory and 8,000 characters total), so
+reserve pinning for rules every session must follow.
+
+- **CLI:** `botnote remember "..." --project OPS --pin`
+
+### Recall how something was done
+
+```text
+What did we decide about backup retention in OPS?
+```
+
+The agent runs hybrid `search` across tasks, memories and worklog entries
+(combining keyword BM25, vector cosine when embeddings are enabled, and time
+decay — see [Search](../concepts/search.mdx)) and opens matching items with
+`get_entity`.
+
+- **Skill:** `/botnote:recall "backup retention"` (Claude Code) or `$recall "backup retention"` (Codex)
+- **CLI:** `botnote search "backup retention" --project OPS`
+
+### Start-of-day or end-of-day status
+
+```text
+What is on my plate today?
+```
+
+```text
+Summarize what we finished in OPS this week and what is still in progress
+```
+
+For daily orientation the agent calls `opening_brief` or `list_tasks` (overdue,
+scheduled, backlog). For summaries and counts it uses `recent` and `stats`.
+
+- **Skill:** `/botnote:today` or `/botnote:show-todo`
+- **CLI:** `botnote today` or `botnote tasks --project OPS`
+
+### Several agents or sessions sharing one project
+
+Claude Code, Codex, Cursor, the CLI and the web app all read and write the same
+daemon. You can start a task in Claude Code, hand off via worklog, and finish
+it in Codex or Cursor.
+
+When running several sessions on the same project:
+
+- **One task per active session.** Give each parallel session its own
+  `in_progress` task so two sessions do not overwrite each other's status or
+  session snapshots.
+- **Log before switching.** Have a session append a worklog entry before you
+  close it so the next session sees the handoff in the opening brief.
+- **Shared team projects.** In a multi-user instance, each agent's opening
+  brief and default `list_tasks` show only its own person's tasks plus
+  unassigned ones. Ask `"Show everyone's open tasks in OPS"` (which passes
+  `assignee: "everyone"`) to include teammates' tasks. See
+  [Sharing and visibility](../teams/sharing.mdx).
+
+## Habits that keep botnote useful
+
+- **Write a clear one-line project description** mentioning the repository name
+  or purpose so agents match the project on their own.
+- **Pin sparingly.** Keep pinned memories to short, must-read conventions; let
+  search handle everything else.
+- **Say when not to track.** If you are just exploring or asking a one-off
+  question, say `"Don't track this in botnote"`.

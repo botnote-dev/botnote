@@ -1,0 +1,160 @@
+---
+title: Run without Docker
+description: Run botnote-server directly with Node.js 20+ and your own Postgres 16+ database, and keep it running with systemd or launchd.
+---
+
+You can run the daemon directly on Linux or macOS without Docker using the `botnote-server` npm package and an existing Postgres database.
+
+## Requirements
+
+- **Node.js 20 or newer**
+- **Postgres 16 or newer** with the `pgvector` extension installed
+
+## 1. Create the database
+
+Create a database and enable the `vector` extension (if the database user cannot run `CREATE EXTENSION` itself):
+
+```bash
+createdb botnote
+psql -d botnote -c 'CREATE EXTENSION IF NOT EXISTS vector;'
+```
+
+## 2. Start the daemon
+
+Run the published package directly with `npx`:
+
+```bash
+DATABASE_URL=postgres://botnote:secret@127.0.0.1:5432/botnote \
+  npx botnote-server
+```
+
+Or install it globally so updates are explicit:
+
+```bash
+npm install -g botnote-server
+DATABASE_URL=postgres://botnote:secret@127.0.0.1:5432/botnote botnote-server
+```
+
+If you already installed the `botnote` CLI (`npm install -g botnote`), `botnote serve` launches `botnote-server` from `PATH`, or falls back to `npx -y botnote-server@<version>` matching the CLI version.
+
+On startup, `botnote-server` runs all pending database migrations automatically before opening the HTTP port, then listens on `http://127.0.0.1:4280` by default.
+
+> [!NOTE]
+> Bare-metal defaults differ slightly from the Docker image:
+> - `BOTNOTE_HOST` defaults to `127.0.0.1` (Docker sets `0.0.0.0`).
+> - `BOTNOTE_TRUST_PROXY` defaults to `loopback` (Compose sets private Docker CIDRs).
+> - `BOTNOTE_CLIENT_IP_HEADER` defaults to `auto` (Compose sets `x-forwarded-for`).
+> - `NODE_ENV` is unset, so Swagger UI is served at `/docs`. Set `NODE_ENV=production` to disable `/docs`.
+>
+> See [Configuration reference](./configuration.mdx) for every variable.
+
+Check that it is responding:
+
+```bash
+curl -fsS http://127.0.0.1:4280/health
+```
+
+## 3. Keep it running
+
+### Linux (systemd)
+
+Put your configuration in `/etc/botnote.env` (readable only by the service user, `chmod 600`):
+
+```dotenv
+NODE_ENV=production
+DATABASE_URL=postgres://botnote:secret@127.0.0.1:5432/botnote
+BOTNOTE_PUBLIC_URL=https://notes.example.com
+BOTNOTE_PASSWORD=<long random setup code>
+BOTNOTE_CLIENT_IP_HEADER=x-forwarded-for
+```
+
+Create `/etc/systemd/system/botnote.service`:
+
+```ini
+[Unit]
+Description=botnote daemon
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=botnote
+EnvironmentFile=/etc/botnote.env
+ExecStart=/usr/bin/env botnote-server
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable and start it:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now botnote
+sudo journalctl -u botnote -f
+```
+
+### macOS (launchd)
+
+Save a user agent at `~/Library/LaunchAgents/net.botnote.server.plist` (adjust the path to `botnote-server` from `which botnote-server`):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>net.botnote.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/botnote-server</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>NODE_ENV</key>
+    <string>production</string>
+    <key>DATABASE_URL</key>
+    <string>postgres://botnote:secret@127.0.0.1:5432/botnote</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/tmp/botnote.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/botnote.err.log</string>
+</dict>
+</plist>
+```
+
+Load it:
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/net.botnote.server.plist
+```
+
+## Password reset without Docker
+
+If you forget an account password, run the `reset-password` subcommand with `DATABASE_URL` set:
+
+```bash
+DATABASE_URL=postgres://botnote:secret@127.0.0.1:5432/botnote \
+  botnote-server reset-password you@example.com
+```
+
+It prints a new random password and signs that account out of all browsers. See [Authentication and security](./security.mdx#resetting-a-forgotten-password).
+
+## Building from source
+
+To run from a git checkout instead of npm (requires Node.js 20+ and pnpm):
+
+```bash
+git clone https://github.com/botnote-dev/botnote.git && cd botnote
+pnpm install && pnpm --dir web install
+pnpm build
+DATABASE_URL=postgres://botnote:secret@127.0.0.1:5432/botnote node dist/cli.js
+```

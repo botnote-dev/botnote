@@ -1,0 +1,76 @@
+---
+title: Search
+description: Find tasks, memories, worklogs, and other items using hybrid keyword and semantic search ranked with Reciprocal Rank Fusion.
+---
+
+Search finds items across your workspace by exact identifier, keywords, and—when an embedding provider is configured—semantic meaning.
+
+## What is searched
+
+By default, search queries every non-deleted entity you are allowed to see across non-archived [projects](./projects.mdx) and workspace-level items:
+
+- [Tasks](./tasks.mdx) (`task`)
+- [Memories](./memory.mdx) (`note`)
+- [Worklog](./worklog.mdx) entries (`worklog`)
+- Product feedback (`feedback`)
+- [Objectives, key results, and OKR reviews](./okrs.mdx) (`objective`, `key_result`, `okr_review`)
+
+Trashed items are never returned. Items inside archived projects are excluded from workspace-wide search, but are searched when you filter explicitly to that project. On instances with accounts, visibility rules apply automatically (see [Sharing and visibility](../teams/sharing.mdx)).
+
+## Filters
+
+| Filter | Where available | Effect |
+|---|---|---|
+| `projectId` / `--project KEY` | MCP, REST, CLI | Restrict results to one project (including an archived project). |
+| `kind` | MCP, REST, Web app | Restrict results to one kind (`task`, `note`, `worklog`, `feedback`, `objective`, `key_result`, `okr_review`). |
+| `limit` | MCP (1–50), REST & CLI (1–100) | Maximum number of hits returned (default `10`). |
+
+## How results are ranked
+
+Search runs up to three retrieval legs in parallel and merges them with Reciprocal Rank Fusion (RRF, `k = 60`):
+
+1. **Exact `KEY-SEQ` match.** If your query mentions one or more `KEY-SEQ` references (such as `OPS-12`), those exact entities score `1 / rank` and outrank every relevance-scored hit.
+2. **Lexical leg (BM25 + substring).** Postgres full-text search (`websearch_to_tsquery('simple', ...)` against `body_tsv`, where `title` has weight `A` and `body` has weight `B`) ranks matches with `ts_rank_cd`. For scripts written without spaces (Chinese, Japanese, Korean)—or whenever full-text finds zero matches—botnote also runs a case-insensitive substring match (`ILIKE`) across title and body.
+3. **Semantic leg (vector cosine).** When embeddings are enabled, botnote embeds the query and searches `body_vec` with pgvector HNSW cosine distance. Embeddings are generated asynchronously in the background (384 dimensions by default with OpenAI `text-embedding-3-small`, or an OpenAI-compatible provider).
+
+Lexical and semantic ranks combine via `1 / (60 + rank)` for each leg where an entity appears, followed by four small adjustments:
+
+- **Time decay:** An exponential freshness tie-breaker (90-day scale, capped at `0.00025`—smaller than the gap between RRF rank 1 and rank 2) breaks ties in favor of newer items without overriding relevance.
+- **Access boost:** Frequently opened entities (`GET` by ID or key) receive a small log-scaled boost (capped at `0.005`).
+- **Kind weighting:** Tasks get a slight upward nudge (`+0.0005`) while worklog entries and feedback get a slight downward nudge (`-0.001`), keeping tasks and memories ahead of raw log chatter on broad queries.
+- **Superseded penalty:** An entity targeted by a `supersedes` edge remains searchable for history, but its final score is multiplied by `0.3`.
+
+## BM25-only fallback
+
+Embeddings are optional. If no embedding API key is configured, embeddings are disabled, or the embedding provider fails during a query, search never throws an error: it falls back to `KEY-SEQ` + BM25 + substring matching and reports `embedding=off` in MCP output (`embeddingUsed: false` in REST).
+
+> [!TIP]
+> On a self-hosted instance, configure OpenAI or an OpenAI-compatible provider under **Settings** or via `OPENAI_API_KEY` to turn semantic search on. See [Semantic search](../self-hosting/embeddings.mdx).
+
+## Working with an agent
+
+```text
+Search OPS for anything we decided about TLS renewal or cert rotation.
+```
+
+Agents search and browse with three read-only tools (see [MCP tools and resources](../reference/mcp.mdx)):
+
+- `search` — hybrid retrieval across entities, optionally filtered by `projectId`, `kind`, and `limit`.
+- `recent` — chronological listing newest first, filterable by `projectId`, `kinds`, `tags`, `since`, `hasParent`, and `offset`.
+- `stats` — counts entities (total or grouped by `project`, `kind`, `status`, `tag`, or `month`) without listing them.
+
+## In the web app
+
+Press `⌘K` / `Ctrl+K` or click **Search…** in the top bar for instant search, or press Enter to open the full **Search** page with kind filter chips (**All**, **Task**, **Memory**, **Worklog**, **Feedback**, **Objective**, **Key result**, **Review**). See [Web app tour](../app/index.mdx).
+
+{/* screenshot: Search page with query bar, kind filter chips, and highlighted result snippets */}
+
+## CLI
+
+```bash
+botnote search "cert rotation"
+botnote search "cert rotation" --project OPS --limit 20
+botnote search "OPS-12" --json
+```
+
+Add `--verbose` to see a note when search ran in keyword-only mode without embeddings. See [CLI](../reference/cli.mdx) for all flags.

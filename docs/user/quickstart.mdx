@@ -1,0 +1,108 @@
+---
+title: Quickstart
+description: Start botnote on your machine with Docker Compose, connect your coding agent with one prompt, and file your first task in five minutes.
+---
+
+You start botnote with Docker, paste one sentence into your coding agent, and
+the agent connects itself and starts tracking work. You do not fill botnote in
+by hand. botnote is self-hosted today.
+
+You need:
+
+- Docker with Compose v2.20 or newer.
+- Node 20 or newer, so the agent can run `npx`.
+- Claude Code, Codex or Cursor on the same machine. Another MCP client works
+  too, with the manual steps in [Other MCP clients](agents/other-clients.mdx).
+
+## 1. Start botnote
+
+```bash
+mkdir botnote && cd botnote
+curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-compose.yml
+docker compose up -d
+```
+
+This starts the botnote daemon and a Postgres database. The web app, the REST
+API and the MCP endpoint are all on `http://127.0.0.1:4280`. The port is
+published on `127.0.0.1` only, so nothing outside this machine can reach it.
+
+Check that it is up:
+
+```bash
+curl http://127.0.0.1:4280/health      # {"ok":true,...}
+```
+
+## 2. Open the web app
+
+Open [http://127.0.0.1:4280](http://127.0.0.1:4280). An empty instance shows the **Connect your
+agent** page with two steps. A new instance on your own machine has no
+accounts, so it does not ask you to sign in.
+
+{/* screenshot: the "Connect your agent" first-run page, step 1 "Tell your agent" with the copy button and "Waiting for your agent…" */}
+
+## 3. Tell your agent
+
+Open your coding agent in the repository you want to track. Copy the sentence
+under **Tell your agent** and paste it into the agent:
+
+```text
+Read http://127.0.0.1:4280/setup.md and set up botnote
+```
+
+The agent reads the instructions the instance serves at `/setup.md` and runs:
+
+```bash
+npx botnote setup --url http://127.0.0.1:4280
+```
+
+`botnote setup` finds Claude Code, Codex and Cursor on the machine, lists what
+it will change, and asks you to confirm before changing anything. It installs
+the botnote plugin or MCP entry for each agent it finds.
+[Connect an agent](agents/index.mdx) covers exactly what it writes.
+
+The agent then calls the `opening_brief` tool to check the connection. The
+page in your browser changes from **Waiting for your agent…** to
+**Connected** on its own.
+
+To run the command yourself instead, expand **Use a terminal instead** on the
+same page and copy it from there.
+
+> [!NOTE]
+> An agent only loads MCP servers when a session starts. If the agent says it
+> has no botnote tools after setup, start a new session in that agent and
+> continue with step 4.
+
+## 4. Say what to track
+
+Copy the sentence under **Say what to track**:
+
+```text
+Use botnote to manage work in this repository
+```
+
+The agent creates a project for the repository, with a short uppercase key
+such as `WEB`, a name, and a one-line description. It then creates a first
+task for what you are working on now, asking you if it does not know, and
+tells you where to see it. As soon as the first project or task exists, the
+page turns into your task view.
+
+That is the setup. From now on the agent reads the
+[opening brief](concepts/opening-brief.mdx) at the start of every session,
+records progress in the [worklog](concepts/worklog.mdx), and stores lasting
+conclusions as [memory](concepts/memory.mdx), without being asked.
+
+> [!WARNING]
+> Creating an account turns sign-in on for the whole instance, and the Docker
+> container does not see your agents as local connections. After you create
+> the first account, run `npx botnote setup --url http://127.0.0.1:4280` again
+> and approve the request in your browser, so each agent gets an API token.
+
+No agent at hand? Click **Create a project by hand** at the bottom of the page.
+
+## Next steps
+
+- [Working with agents](agents/working-with-agents.mdx): what the agent does on
+  its own, and the sentences to say for planning, handing off and recalling.
+- [How botnote works](how-it-works.mdx): the pieces and the loop in one page.
+- [Your own domain with HTTPS](self-hosting/domain.mdx): reach the same
+  instance from your other devices and invite other people.

@@ -1,0 +1,185 @@
+---
+title: MCP tools and resources
+description: Connect to the /mcp Streamable HTTP endpoint, check its authentication and headers, and look up every botnote MCP tool, annotation, parameter and resource.
+---
+
+The botnote daemon serves an MCP server at `/mcp` so coding agents can read the
+[opening brief](../concepts/opening-brief.mdx), manage [projects](../concepts/projects.mdx)
+and [tasks](../concepts/tasks.mdx), append [worklog](../concepts/worklog.mdx)
+entries, store [memories](../concepts/memory.mdx), and track
+[OKRs](../concepts/okrs.mdx). To connect Claude Code, Codex, Cursor or another
+client, start with [Connect an agent](../agents/index.mdx).
+
+## Endpoint and transport
+
+- **URL:** `https://notes.example.com/mcp` (or `http://127.0.0.1:4280/mcp` on a
+  local self-hosted daemon).
+- **Transport:** MCP Streamable HTTP, stateless, returning plain JSON
+  responses (not SSE streams).
+- **HTTP method:** `POST` only. `GET` and `DELETE` return `405 Method Not
+  Allowed` with `Allow: POST` and JSON-RPC error code `-32000`, because a
+  stateless endpoint has no server-initiated stream to open or session to close.
+- **No stdio server:** `/mcp` is the only MCP transport. Clients that speak
+  stdio only can connect through `mcp-remote`; see
+  [Other MCP clients](../agents/other-clients.mdx).
+
+Tool definitions and server instructions are served by the daemon itself, so
+they update whenever the daemon is upgraded.
+
+## Authentication and headers
+
+`/mcp` sits behind the same authentication gate as the [REST API](./rest-api.mdx).
+Every REST call a tool makes is replayed in-process against the daemon with the
+caller's original identity headers and TCP peer address, so visibility rules
+and write attribution match the caller.
+
+- **Bearer token (recommended):** send `Authorization: Bearer bn_...`, using an
+  API token created in **Settings → API tokens** (see
+  [Settings](../app/settings.mdx)).
+- **Session cookie:** a valid `botnote_session` cookie is also accepted.
+- **Trusted loopback (self-hosted):** a direct connection from the daemon's own
+  machine needs no token while `BOTNOTE_TRUST_LOCALHOST` is enabled; see
+  [Authentication and security](../self-hosting/security.mdx).
+- **No OAuth:** botnote does not expose an OAuth flow (`/.well-known/*` returns
+  `404`).
+
+| Header | Required | Purpose |
+|---|---|---|
+| `Authorization` | When auth is enforced | `Bearer bn_...` API token. |
+| `Content-Type` | Yes | `application/json`. |
+| `Accept` | Yes | `application/json, text/event-stream` (standard Streamable HTTP; replies are `application/json`). |
+| `X-Botnote-Plugin-Version` | No | Installed plugin semver (sent by the Claude Code and Cursor plugins and session hooks). Replayed to `POST /v1/opening-brief`: if the plugin is at least one minor version behind the server within the same major version, the brief starts with an update notice. Patch differences, newer plugins and missing headers stay silent. See [Updating the plugin](../agents/updating.mdx). |
+
+## Server instructions
+
+At MCP `initialize`, the server sends concise behavioral instructions that MCP
+clients inject into the agent's context. They tell the agent to:
+
+1. **Start every session with `opening_brief`** — call it without a project to
+   see the project list, pick the matching project, then call `opening_brief`
+   again with its key.
+2. **File work under a project** — avoid workspace-level tasks or memories
+   unless they apply across projects; ask the user or offer `create_project` if
+   no project fits.
+3. **Track work as tasks before starting** — create a task before substantial
+   work, report it in one line using its `KEY-SEQ` (for example `OPS-12`), keep
+   each task to one focused session, file out-of-scope follow-ups with
+   `parentId`, and move status to `in_progress` and `done`.
+4. **Separate worklog from memory** — log what happened, what is next and
+   blockers with `add_worklog`; record reusable conclusions (decisions,
+   preferences, gotchas, conventions) with `remember` (`pinned: true` for
+   project-wide conventions, `supersedes` when replacing an outdated memory).
+5. **Speak in human references** — refer to items by `KEY-SEQ` (`OPS-12`), never
+   by UUID, and call status `rejected` "cancelled".
+6. **File botnote bugs as feedback** — use `submit_feedback` (after checking
+   `list_feedback`), not a task in the user's projects.
+
+## Identifiers, defaults and errors
+
+- **Entity references (`id`, `parentId`, `fromId`, `toId`, `taskId`, `supersedes`, `objectiveId`):**
+  accept `KEY-SEQ` (case-insensitive, e.g. `OPS-12`), `kind/prefix` (e.g.
+  `note/467ccee9`), a unique UUID prefix (8+ hex characters), or a full UUID.
+- **Project references (`projectId`, `project`):** accept a project key (e.g.
+  `OPS`) or the project's full UUID.
+- **Actor kind:** write tools accept `actorKind` (`agent`, `human`, `system`)
+  and default to `agent`.
+- **Errors:** tool failures return `isError: true` with a plain-text message.
+  Server errors (`5xx`) and unexpected failures include a reminder to file a
+  report with `submit_feedback`.
+
+## Tools
+
+All 33 tools carry MCP `2025-03-26` annotations and set `openWorldHint: false`.
+The **Annotations** column lists which of `readOnly`, `destructive` and
+`idempotent` are `true` (`—` means all four hints are `false`). Required
+parameters are listed in **bold**.
+
+### Session and context
+
+| Tool | Annotations | Purpose | Key parameters |
+|---|---|---|---|
+| `opening_brief` | `readOnly`, `idempotent` | Fetch the project brief (description, pinned memories, open tasks, latest worklog, OKR, decisions, recent activity) or the workspace project index when no project is passed. | `projectId` |
+| `context` | `readOnly`, `idempotent` | Return current server time, workspace timezone, version, acting member/token, content language rule and active project list. | *(none)* |
+
+### Projects
+
+| Tool | Annotations | Purpose | Key parameters |
+|---|---|---|---|
+| `list_projects` | `readOnly`, `idempotent` | List projects with key, status, visibility, icon, color and description. | `includeArchived` (default `false`) |
+| `get_project` | `readOnly`, `idempotent` | Fetch one project's full JSON record by UUID or key. | `projectId` or `key` |
+| `create_project` | — | Create a project; if the key already exists, reports it without overwriting. | **`key`**, **`name`**, `status` (`active`), `color` (`#5e6ad2`), `icon` (`circle`), `description`, `visibility` (`private` \| `shared`) |
+| `update_project` | `destructive`, `idempotent` | Update a project's metadata, status or visibility (visibility is owner-only). | **`projectId`**, `name`, `status`, `color`, `icon`, `description`, `visibility` |
+
+### Search, lists and counts
+
+| Tool | Annotations | Purpose | Key parameters |
+|---|---|---|---|
+| `search` | `readOnly`, `idempotent` | Hybrid search (BM25 + vector cosine + time decay via RRF); an exact `KEY-SEQ` in the query ranks first. | **`query`**, `projectId`, `kind`, `limit` (1–50, default `10`) |
+| `list_tasks` | `readOnly`, `idempotent` | List tasks split into Overdue, Scheduled, Backlog and optional virtual recurring occurrences. Cancelled (`rejected`) tasks are excluded. | `projectId`, `projectIds`, `from`, `to`, `includeBacklog` (`true`), `includeDone` (`false`), `includeVirtualRecurrences` (`false`), `assignee` (`mine` \| `everyone` \| `me` \| `unassigned` \| name/email) |
+| `recent` | `readOnly`, `idempotent` | List entities newest first with `offset` pagination. | `projectId`, `since`, `kinds`, `tags`, `hasParent`, `limit` (1–50, default `20`), `offset` (`0`) |
+| `stats` | `readOnly`, `idempotent` | Count entities as a total or grouped by `project`, `kind`, `status`, `tag` or `month`. | `groupBy`, `projectId` (or `null` for workspace-level), `kinds`, `tags`, `hasParent`, `status`, `since`, `until` |
+| `get_entity` | `readOnly`, `idempotent` | Fetch one task or memory as compact text (fields, repeat schedule, body and children). | **`id`** |
+| `get_entity_by_key` | `readOnly`, `idempotent` | Fetch one task or memory by human-readable `KEY-SEQ` (e.g. `OPS-12`). | `key` (or alias `id`, or split `projectKey` + `sequenceId`) |
+| `list_tags` | `readOnly`, `idempotent` | List distinct tags ordered by usage count, optionally scoped to one project. | `projectId` |
+
+### Tasks, memory and lifecycle
+
+| Tool | Annotations | Purpose | Key parameters |
+|---|---|---|---|
+| `create_task` | `idempotent` | Create a task, optionally with a repeat schedule (`recurrence` requires `dueAt`). | **`title`**, `projectId`, `body`, `tags`, `status` (`open`), `parentId`, `dueAt`, `priority` (`none`), `assignee`, `completedAt`, `recurrence` (`{ rrule, anchor?, timezone?, allDay? }`), `actorKind`, `idempotencyKey` |
+| `remember` | `idempotent` | Store a memory (`kind: note`), optionally pinned or superseding an older memory; returns near-duplicate hints. | `body`, `title`, `projectId`, `tags`, `parentId`, `pinned` (`false`), `supersedes`, `actorKind`, `idempotencyKey` |
+| `update_entity` | `destructive` | Patch fields on an existing task or memory, or set, change or stop `recurrence` (`null` stops the series). | **`id`**, `projectId` (or `null`), `title` (or `null`), `body` / `bodyAppend`, `tags`, `status`, `parentId` (or `null`), `dueAt` (or `null`), `priority`, `pinned`, `assignee`, `completedAt` (or `null`), `recurrenceScope` (`this` \| `future`), `recurrence` (or `null`) |
+| `update_entities` | `destructive` | Batch-patch 1–50 tasks or memories in one call with per-item partial success. | **`items`** (1–50 objects with **`id`** and the same patch fields as `update_entity`, except `recurrence`) |
+| `delete_entities` | `destructive`, `idempotent` | Move 1–50 tasks or memories to the trash (soft delete). | **`ids`** (1–50 entity refs) |
+| `restore_entities` | `idempotent` | Restore 1–50 trashed tasks or memories under their previous references. | **`ids`** (1–50 entity refs) |
+
+### Worklog
+
+Both worklog tools accept the target entity as `id`, `entityId` or `parentId`.
+
+| Tool | Annotations | Purpose | Key parameters |
+|---|---|---|---|
+| `add_worklog` | — | Append an immutable progress entry to a task or memory. | **`id`** (aliases `entityId`, `parentId`), **`body`**, `actorKind`, `idempotencyKey` |
+| `list_worklog` | `readOnly`, `idempotent` | List worklog entries on a task or memory, oldest first. | **`id`** (aliases `entityId`, `parentId`) |
+
+### Recurrence
+
+To create a repeating task, pass `recurrence` to `create_task`. To add, change
+or stop a repeat schedule on an existing task, pass `recurrence` (or
+`recurrence: null`) to `update_entity`.
+
+| Tool | Annotations | Purpose | Key parameters |
+|---|---|---|---|
+| `skip_occurrence` | `destructive` | Skip the current occurrence of a repeating task without marking it done and advance the series to the next occurrence. | **`taskId`**, `reason` |
+
+### Links and hierarchy
+
+| Tool | Annotations | Purpose | Key parameters |
+|---|---|---|---|
+| `related` | `readOnly`, `idempotent` | List entities whose `parentId` points to the given entity. | **`id`** |
+| `link` | `idempotent` | Create a typed directed edge between two entities (`blocks`, `references`, `parent_of`, `supersedes`). | **`fromId`**, **`toId`**, **`kind`** |
+| `get_links` | `readOnly`, `idempotent` | List typed edges attached to an entity. | **`id`**, `kind`, `direction` (`both` \| `outgoing` \| `incoming`) |
+
+### OKRs and reviews
+
+| Tool | Annotations | Purpose | Key parameters |
+|---|---|---|---|
+| `get_okr` | `readOnly`, `idempotent` | Read one quarter's objectives and key results sorted by tier. | `quarter` (e.g. `2026Q4`), `project`, `includeClosed` (`true`) |
+| `upsert_objective` | `destructive`, `idempotent` | Create a quarterly objective (omit `id`; requires `project`, `title`, `tier`) or update one (pass `id`). | `id`, `project`, `quarter`, `title`, `body`, `tier`, `tierRank`, `ownerId`, `status`, `reason`, `actorKind`, `idempotencyKey` |
+| `upsert_key_result` | `destructive`, `idempotent` | Create a key result under an objective (omit `id`; requires `objectiveId`, `title`) or update one (pass `id`; plan changes require `reason`). | `id`, `objectiveId`, `title`, `body`, `month` (e.g. `2026-11`), `dueAt`, `status`, `score` (create only), `reason`, `actorKind`, `idempotencyKey` |
+| `score_key_result` | `destructive`, `idempotent` | Score a key result from `0` to `1` (`null` clears the score) and record the change with an optional note. | **`id`**, **`score`**, `note`, `actorKind` |
+| `record_review` | `destructive`, `idempotent` | Record a weekly review (with up to 5 `top5` items) or monthly check; replaces any existing review for the same period. | **`type`** (`weekly` \| `monthly`), `period` (`2026-W44` or `2026-11`), `body`, `top5` (`[{ title, refs }]`), `actorKind`, `idempotencyKey` |
+| `list_reviews` | `readOnly`, `idempotent` | List recent weekly reviews and monthly checks, newest period first. | `quarter`, `type`, `limit` (1–50, default `5`) |
+
+### Product feedback
+
+| Tool | Annotations | Purpose | Key parameters |
+|---|---|---|---|
+| `submit_feedback` | `idempotent` | File product feedback about botnote itself (`bug`, `feature`, `friction`, `idea`). | **`category`**, **`title`**, `body`, `projectId`, `tool`, `actorKind`, `idempotencyKey` |
+| `list_feedback` | `readOnly`, `idempotent` | List filed botnote feedback for triage, newest first. | `category`, `status`, `limit` (1–100, default `20`) |
+
+## Resources
+
+| URI | Name | MIME type | Contents |
+|---|---|---|---|
+| `botnote://workspace` | `workspace_overview` | `text/markdown` | Non-archived project list plus the 20 most recent workspace-wide entities. |

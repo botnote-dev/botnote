@@ -1,0 +1,91 @@
+---
+title: Your own domain with HTTPS
+description: Expose botnote on your own domain with automatic Let's Encrypt certificates using the bundled Caddy reverse proxy.
+---
+
+To reach botnote from multiple devices or share it with a team, put it on a domain over HTTPS. The same `docker-compose.yml` includes a Caddy service behind the `caddy` profile that obtains and renews TLS certificates automatically.
+
+If you already run nginx, Caddy, Traefik, Cloudflare Tunnel, Coolify, or Dokploy, skip this page and read [Behind an existing proxy](./reverse-proxy.mdx).
+
+## Prerequisites
+
+- A server with Docker and Compose v2.20+
+- A DNS `A` or `AAAA` record pointing your domain (for example `notes.example.com`) at the server's public IP
+- Ports `80` (TCP) and `443` (TCP and UDP) open in the server's firewall
+
+## 1. Download the Compose file and `.env`
+
+```bash
+mkdir -p /opt/botnote && cd /opt/botnote
+curl -fsSLO https://raw.githubusercontent.com/botnote-dev/botnote/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/botnote-dev/botnote/main/.env.example -o .env
+```
+
+Edit `.env` and set at least the networked and database values:
+
+```dotenv
+# Pin a release tag from https://github.com/botnote-dev/botnote/releases
+BOTNOTE_VERSION=0.5.16
+
+BOTNOTE_PUBLIC_URL=https://notes.example.com
+BOTNOTE_DOMAIN=notes.example.com
+BOTNOTE_PASSWORD=<long random setup code>
+POSTGRES_PASSWORD=<letters and digits only>
+
+# Optional: enables semantic search (or configure later in Settings -> Search)
+OPENAI_API_KEY=
+```
+
+> [!IMPORTANT]
+> Use letters and digits only for `POSTGRES_PASSWORD`. Docker Compose interpolates it directly into `DATABASE_URL`, so symbols such as `@`, `/`, or `#` break the connection URL. Set it before the first start; changing it later does not update the password stored inside the existing `pgdata` volume.
+
+## 2. Start the stack with Caddy
+
+```bash
+docker compose --profile caddy up -d
+```
+
+Caddy proxies `https://notes.example.com` to `botnote:4280` and requests a certificate on first traffic. Check that all three containers (`botnote`, `postgres`, `caddy`) are running:
+
+```bash
+docker compose --profile caddy ps
+curl -fsS https://notes.example.com/health
+```
+
+## 3. Create the owner account
+
+Open `https://notes.example.com` in your browser. Because `BOTNOTE_PUBLIC_URL` names a public host, sign-in is turned on automatically and the page prompts you to **Create the owner account**:
+
+1. Enter your **Email** and a **Password** (at least 8 characters).
+2. Optionally set your **Name** (defaults to the part of your email before `@`).
+3. Enter `BOTNOTE_PASSWORD` in the **Instance password** field.
+4. Click **Create account**.
+
+`BOTNOTE_PASSWORD` is only a setup code that proves the server is yours. Once the owner account exists, the setup screen is closed permanently and `BOTNOTE_PASSWORD` is never used again. If you leave `BOTNOTE_PASSWORD` unset, whoever opens the URL first becomes the owner — so either set it or create the owner account right after starting the stack.
+
+> [!NOTE]
+> Setting `BOTNOTE_PUBLIC_URL` to a public address enforces authentication automatically. If you run botnote on a private network such as a tailnet and want to skip sign-in before creating accounts, set `BOTNOTE_REQUIRE_AUTH=0`. Once an account exists, sign-in is always enforced.
+
+## 4. Connect agents from other devices
+
+On any machine with Node.js 20+, tell your coding agent:
+
+```text
+Read https://notes.example.com/setup.md and set up botnote
+```
+
+Or run the setup command yourself:
+
+```bash
+npx botnote setup --url https://notes.example.com
+```
+
+`botnote setup` prints a verification URL and short code. Open that link in a browser where you are signed in to approve the device and name the API token; `setup` receives the token automatically.
+
+You can also create tokens manually under **Settings → API tokens** (each token is shown once when generated) and follow [Connect an agent](../agents/index.mdx) for any client.
+
+## Next steps
+
+- Invite teammates under **Settings → Workspace** — see [Members and accounts](../teams/index.mdx).
+- Review [Authentication and security](./security.mdx) for rate limits, proxy headers, and password resets.
+- Set up automated dumps in [Backups and moving data](./backups.mdx).

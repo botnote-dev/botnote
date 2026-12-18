@@ -1,0 +1,97 @@
+---
+title: Recurring tasks
+description: Schedule repeating tasks with scheduled or completion anchors, skip or split a series, and understand how occurrences are materialized.
+---
+
+A recurring task is a normal [task](./tasks.mdx) linked to a recurrence rule. Each occurrence is its own task row with a `KEY-SEQ` identifier, due date, status, [worklog](./worklog.mdx), and completion history. Future occurrences beyond the current one are not pre-created as rows.
+
+## Requirements
+
+- The task must have a first due date (`dueAt` on the task, or `dtstart` when attaching the rule, which also sets `dueAt`).
+- You cannot attach a recurrence rule to a task that is already `done` or `rejected` (cancelled).
+
+## Anchors: `scheduled` vs `completion`
+
+Every recurrence rule has an `anchor` that determines how the next due date is calculated:
+
+| Anchor | How next due date is calculated | Best for |
+|---|---|---|
+| `scheduled` (default) | Computed from the calendar rule (`dtstart` + RRULE). Completing Monday's meeting on Tuesday still schedules the next one for next Monday. If overdue by multiple intervals, completing advances to the first scheduled date after completion rather than creating catch-up rows. | Meetings, standups, weekly reviews, fixed calendar routines. |
+| `completion` | Computed relative to `completedAt`. Completing a monthly maintenance check two weeks late schedules the next one a month from the day you finished it. | Maintenance work, chores, periodic reviews that drift with actual completion. |
+
+## Rule fields
+
+Rules are stored as standard iCalendar RRULE strings (for example `FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE,FR`) plus botnote scheduling metadata:
+
+- **Frequency (`preset`):** `hourly`, `daily`, `weekly`, `monthly`, or `yearly` (or pass a raw `rrule` string directly).
+- **`interval`:** Positive integer from `1` to `999` (default `1`).
+- **Selectors:** `byWeekday` (`MO`, `TU`, `WE`, `TH`, `FR`, `SA`, `SU`), `byMonthDay` (`1`–`31`), `bySetPos` (`-5`–`5`), `byMonth` (`1`–`12`).
+- **End condition:** Either `count` (total occurrences, `1`–`10000`) or `until` (end date), not both. Omit both to repeat indefinitely.
+- **`timezone`:** IANA timezone name; defaults to the workspace timezone in [Settings](../app/settings.mdx).
+- **`allDay`:** `true` by default. All-day occurrences resolve the calendar date in the rule's timezone and store `dueAt` at noon UTC so the day stays consistent across timezones.
+
+## How occurrences are materialized
+
+botnote keeps at most one active occurrence ahead by default and creates new rows in two ways:
+
+1. **On completion (or skip):** Marking the current occurrence `done` generates the next occurrence idempotently using a deterministic key (`recurrence:<ruleId>:<dueAt>`), so retries never create duplicates or burn `KEY-SEQ` numbers. Once `count` or `until` is reached, the rule disables itself and sets `endedAt`.
+2. **Background materialization for `scheduled` rules:** At startup and every 5 minutes by default, the daemon materializes any active `scheduled`-anchor occurrences due through the end of today (`23:59:59.999`). Daily tasks and fixed meetings appear even when nobody checks off the previous one or opens the calendar first. On a self-hosted instance, `BOTNOTE_RECURRENCE_MATERIALIZE_INTERVAL_MS` tunes this interval (`0` disables the timer; see [Configuration reference](../self-hosting/configuration.mdx)).
+
+Future occurrences beyond today are never pre-created as database rows. Calendar views and `list_tasks` with `includeVirtualRecurrences: true` compute ephemeral virtual previews for upcoming `scheduled` dates without assigning `KEY-SEQ` numbers.
+
+## Editing, skipping, splitting, and stopping
+
+- **Editing fields on an occurrence (`recurrenceScope`):** By default, edits to `body` apply to **this occurrence only** so meeting notes do not carry into the next occurrence, while edits to `title`, `tags`, and `priority` carry forward to future occurrences. Pass `recurrenceScope: "this"` to keep any content edit local to the current occurrence (stored as a baseline exception so the next occurrence reverts to the series default), or `recurrenceScope: "future"` to propagate all changed fields forward.
+- **Changing the cadence (splitting):** Changing the repeat schedule on an active series forks it (`splitRecurrence`): the previous rule is frozen with `UNTIL` at the current occurrence so history stays accurate, and a new active rule continues on the same series.
+- **Skipping an occurrence:** Marks the current occurrence `rejected` (cancelled), records a `skipped` exception with an optional reason, and advances an active rule to the next occurrence. Only the current open occurrence of an active series can be skipped.
+- **Stopping a series:** Disables the rule (`enabled = false`, `endedAt = now`). Existing open and completed occurrences remain as ordinary tasks.
+
+## Working with an agent
+
+```text
+Create a recurring task in OPS to review backups on the 1st of every month starting 2026-10-01, anchored on completion.
+```
+
+```text
+Skip this week's OPS-12 standup because of the holiday.
+```
+
+Agents manage recurring tasks through these tools (see [MCP tools and resources](../reference/mcp.mdx)):
+
+- `create_task` — accepts `recurrence` (`rrule`, optional `anchor`, `timezone`, `allDay`) alongside `dueAt`.
+- `update_entity` — passes `recurrence` to start or change a repeat schedule (changing an active schedule splits the series automatically), `recurrence: null` to stop it, and `recurrenceScope` (`"this"` or `"future"`) when editing content fields.
+- `get_entity` — prints the active schedule, anchor, next occurrence time, and current occurrence reference.
+- `skip_occurrence` — skips the current occurrence with an optional `reason` and advances the series.
+- `list_tasks` — accepts `includeVirtualRecurrences: true` to preview upcoming `scheduled` dates.
+
+## In the web app
+
+Set **Repeat** under the due date in **New** when creating a dated task, or open any task drawer to configure **Repeat** (preset, interval, **Due date** or **Completion** anchor, weekdays, and end condition). Active recurring tasks also show **Skip occurrence**, **Split series**, and **Stop series** in the drawer. See [Web app tour](../app/index.mdx).
+
+{/* screenshot: task drawer Repeat section showing frequency, interval, Due date / Completion anchor, and Skip occurrence / Split series / Stop series buttons */}
+
+## CLI
+
+```bash
+# Weekly meeting anchored on calendar schedule
+botnote task "Weekly ops sync" \
+  --project OPS \
+  --due 2026-10-02 \
+  --repeat weekly \
+  --on FR \
+  --anchor scheduled
+
+# Monthly maintenance anchored on completion, ending after 12 runs
+botnote task "Rotate backup keys" \
+  --project OPS \
+  --due 2026-10-01 \
+  --repeat monthly \
+  --anchor completion \
+  --count 12
+
+botnote recurrence OPS-12
+botnote skip OPS-12 --reason "holiday"
+botnote stop-recurrence OPS-12
+```
+
+`--on` takes two-letter weekday codes (`MO,TU,WE,TH,FR,SA,SU`). `--rrule`, `--interval`, `--month-day`, `--month`, `--until YYYY-MM-DD`, `--count`, `--dtstart`, and `--timezone` are also supported on `botnote task`. See [CLI](../reference/cli.mdx) for all flags.

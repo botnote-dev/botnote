@@ -1,0 +1,78 @@
+---
+title: Projects
+description: Organize tasks, memories, and objectives into projects with keys, statuses, descriptions, and visibility rules.
+---
+
+A project groups the [tasks](./tasks.mdx), [memories](./memory.mdx), and [objectives](./okrs.mdx) for one repository, service, or area of work. Agents file work under a project by default so each session sees only the context that belongs to it.
+
+## Fields
+
+| Field | Format / default | Notes |
+|---|---|---|
+| `key` | 1–20 chars, `A–Z`, `0–9`, `_`, starting with a letter (e.g. `OPS`) | Unique across the entire workspace, including other members' private projects. Cannot be changed after creation. Forms the prefix of every `KEY-SEQ` identifier in the project (such as `OPS-12`). |
+| `name` | 1–200 chars | Human-readable display name. |
+| `description` | Up to 300 chars, default empty | One-line summary of what the project is. |
+| `status` | `active` (default) | One of `planned`, `active`, `watching`, `paused`, `archived`. |
+| `visibility` | `private` (default) | `private` or `shared`. Applies once the instance has accounts. |
+| `icon` | `circle` (default) | Lowercase kebab-case icon name (lucide-react names, e.g. `rocket`, `package`, `archive`). |
+| `color` | `#5e6ad2` (default) | 6-digit hex color used for badges and icons in the web app. |
+
+### Why the one-line description matters
+
+When an agent starts a session without a project key, the workspace [opening brief](./opening-brief.mdx) lists every non-archived project you can see along with its `description` and open task count. The agent matches the repository or your request against those descriptions to pick the right project, then loads that project's brief.
+
+Write a concrete one-liner naming the repo or product—for example, `Infrastructure scripts and deploy runbooks, repo acme/ops`. Put conventions every session must follow (deploy steps, test commands, gotchas) in pinned [memory](./memory.mdx), not in `description`.
+
+## Statuses
+
+| Status | Meaning |
+|---|---|
+| `planned` | Committed, not started. |
+| `active` | Currently being built (default). |
+| `watching` | Built, in maintenance. |
+| `paused` | Intentionally on hold. |
+| `archived` | Hidden from active work. |
+
+Moving a project to `archived` records `archivedAt`; moving it back to any other status clears `archivedAt`. Archived projects are omitted from default project lists, workspace-wide [search](./search.mdx), task ranges, and opening briefs. You can still inspect an archived project directly by key or pass `includeArchived` / `--all`.
+
+## Private vs shared
+
+On an instance with accounts, every new project starts as **Private**: only its owner and the owner's agents can see it. Switching a project to **Shared** makes it visible to every member on the instance.
+
+Only the project's owner can change `visibility`. If the owner switches a shared project back to `private`, any tasks in it assigned to other members are reassigned to the owner and other members' [Inbox](../app/inbox.mdx) notifications for that project are removed.
+
+See [Sharing and visibility](../teams/sharing.mdx) for the full visibility rules, including items filed outside any project.
+
+## Working with an agent
+
+```text
+Create a project OPS named "Operations" for our deploy runbooks and infra scripts.
+```
+
+```text
+Archive the LEGACY project now that the migration is complete.
+```
+
+Agents manage projects through four tools (see [MCP tools and resources](../reference/mcp.mdx)):
+
+- `list_projects` — lists non-archived projects (`includeArchived: true` includes archived ones).
+- `get_project` — fetches one project by key or UUID, including its description.
+- `create_project` — creates a new project with a unique key, name, description, status, color, icon, and optional visibility.
+- `update_project` — updates a project's name, description, status, color, icon, or visibility.
+
+## In the web app
+
+Projects appear in the left sidebar grouped by status (**Planned**, **Active**, **Watching**, **Paused**, **Archived**). Click **+** next to **Projects** to create one, select a project to view its **Tasks** (**Board** or **List**) and **Memory** tabs, and click **Project settings** in the project header to edit its details or **Who can see it**. See [Web app tour](../app/index.mdx).
+
+{/* screenshot: project page header with key, name, description, status/visibility badges, Tasks/Memory tabs, and Project settings button */}
+
+## CLI
+
+```bash
+botnote projects                 # list non-archived projects
+botnote projects --all --json    # include archived projects as JSON
+botnote project archive OPS      # set status to archived
+botnote project restore OPS      # set status back to active
+```
+
+Creating a project or editing its description, icon, color, or visibility uses the web app, an agent, or the [REST API](../reference/rest-api.mdx). See [CLI](../reference/cli.mdx) for all flags.

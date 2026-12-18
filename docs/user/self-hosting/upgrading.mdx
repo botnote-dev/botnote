@@ -1,0 +1,77 @@
+---
+title: Upgrading
+description: Upgrade a Docker Compose or bare-metal botnote instance safely, roll back if needed, build a local image, or trigger redeploys from CI.
+---
+
+Database migrations run automatically when `botnote-server` starts. Take a backup before upgrading, especially across minor versions (see [Backups and moving data](./backups.mdx)).
+
+## Upgrading with Docker Compose
+
+Pin a release tag in `.env` (check the latest version on [GitHub Releases](https://github.com/botnote-dev/botnote/releases)) and bump it when you are ready to upgrade:
+
+```dotenv
+BOTNOTE_VERSION=0.5.16
+```
+
+Pull the new image and recreate the daemon container:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+If you run with the `caddy` profile, include it so Caddy stays up to date too:
+
+```bash
+docker compose --profile caddy pull && docker compose --profile caddy up -d
+```
+
+Confirm the new version is running:
+
+```bash
+curl -fsS http://127.0.0.1:4280/health
+```
+
+### Rolling back
+
+botnote migrations only add to the schema (new tables, columns, indexes, and idempotent functions). To roll back to the previous release, change `BOTNOTE_VERSION` back to the older tag in `.env` and run `docker compose up -d` — no database rollback is needed.
+
+## Upgrading without Docker
+
+If you installed `botnote-server` globally from npm:
+
+```bash
+npm install -g botnote-server@latest
+```
+
+Then restart your `systemd` service (`sudo systemctl restart botnote`) or `launchd` agent. If you run via `npx`, specify the target version (`npx botnote-server@0.5.16`).
+
+## Updating the CLI and agent plugins
+
+MCP tool definitions and instructions come from the daemon and update immediately when the daemon restarts. However, the CLI and editor plugins (skills, hooks, and subagent definitions) live on your client machines:
+
+- Update the CLI with `npm install -g botnote@latest`.
+- Update plugins in Claude Code, Codex, or Cursor whenever you upgrade across a minor version — see [Updating the plugin](../agents/updating.mdx). When a plugin is at least one minor version behind the daemon, the opening brief prints a reminder at the top.
+
+## Building the Docker image yourself
+
+To build and run an image from a local checkout or fork:
+
+```bash
+git clone https://github.com/botnote-dev/botnote.git && cd botnote
+docker build -t ghcr.io/botnote-dev/botnote-server:local .
+BOTNOTE_VERSION=local docker compose up -d
+```
+
+## Redeploying from CI (forks)
+
+If you maintain a fork that publishes its own container image via `.github/workflows/publish-image.yml`, the workflow can trigger a redeploy webhook after each tagged release.
+
+Set both repository secrets in your fork:
+
+- `DEPLOY_WEBHOOK_URL` — endpoint that pulls the new image and restarts the service
+- `DEPLOY_WEBHOOK_TOKEN` — sent as `Authorization: Bearer <token>` on a `POST` request
+
+Running the **Publish image** workflow manually with the `deploy` input checked calls the same webhook without cutting a new tag.
+
+> [!TIP]
+> Make sure the webhook URL instructs your host to **pull** the updated image, not only restart the existing container. For example, on Coolify the default "Deploy webhook" shown for a Compose service (`/api/v1/deploy?uuid=...`) restarts with the image already on disk; use `/api/v1/services/<uuid>/restart?latest=true` instead.

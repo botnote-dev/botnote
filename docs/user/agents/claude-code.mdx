@@ -1,0 +1,123 @@
+---
+title: Claude Code
+description: Install the botnote plugin in Claude Code, configure its daemon URL and token, and understand its session hooks.
+---
+
+The Claude Code plugin bundles the MCP connection to your daemon, all seven
+workflow slash commands, the `botnote-curator` subagent, and four silent session
+hooks. It runs no local MCP server process.
+
+## Install with `botnote setup`
+
+```bash
+npx botnote setup --agent claude-code --url https://notes.example.com
+```
+
+For a daemon on the same machine, leave `--url` out. `botnote setup` adds the
+`botnote-dev/botnote` marketplace, installs `botnote@botnote`, and configures
+the plugin options with `claude plugin configure botnote@botnote --values-stdin`
+(keeping the token in Claude Code's credential store). Start a new Claude Code
+session afterwards.
+
+> [!NOTE]
+> Non-interactive plugin configuration requires Claude Code 2.1.285 or newer.
+> On older versions, `setup` asks you to enter the URL and token interactively
+> with `/plugin configure botnote`.
+
+## Install by hand in Claude Code
+
+Inside a Claude Code session:
+
+```text
+/plugin marketplace add botnote-dev/botnote
+/plugin install botnote@botnote
+```
+
+Claude Code prompts for two options:
+
+| Option | Value |
+|---|---|
+| `botnote_url` | Base URL of your daemon without a trailing slash, such as `https://notes.example.com`. Defaults to `http://127.0.0.1:4280`. |
+| `botnote_token` | API bearer token (`bn_...`) from **Settings → API tokens**. Leave empty for a local daemon that trusts loopback. |
+
+Change either option later with `/plugin configure botnote`.
+
+The plugin connects directly to `${user_config.botnote_url}/mcp` and sends
+`Authorization: Bearer ${user_config.botnote_token}` and
+`X-Botnote-Plugin-Version`. Neither Node nor the `botnote` CLI is required for
+MCP tools (Node is used only if present, to run the session hooks below).
+
+> [!WARNING]
+> Do not also register a separate `botnote` MCP server with `claude mcp add`
+> when using the plugin, or Claude Code will load duplicate tools. If you have
+> one, remove it with `claude mcp remove botnote`.
+
+If you upgraded from plugin `0.2.24` or earlier, the plugin's MCP connection no
+longer reads `~/.config/botnote/config.json`. Set `botnote_url` and
+`botnote_token` with `/plugin configure botnote`.
+
+## Slash commands and curator subagent
+
+Installing the plugin adds seven slash commands:
+
+- `/botnote:today` — workspace opening brief
+- `/botnote:show-todo` — current task and context summary
+- `/botnote:start-work OPS-12` — pick up a task (or `/botnote:start-work OPS` for a project)
+- `/botnote:add-task "..."` — capture a task without starting it
+- `/botnote:done` — close a task with a worklog entry and follow-ups
+- `/botnote:remember "..."` — store a lasting memory
+- `/botnote:recall "..."` — search tasks and memories
+
+It also includes the `botnote-curator` subagent to review a session and propose
+memories worth keeping. See [Skills](./skills.mdx) for what each one does.
+
+## Session hooks
+
+The plugin ships four hooks (`plugins/botnote/hooks/hooks.json`, backed by
+`plugins/botnote/scripts/session-hook.mjs`). None of them blocks a turn, forces
+an extra turn, or calls a model. Any failure exits silently so a hook never
+interrupts a session.
+
+| Hook | Trigger | What it does |
+|---|---|---|
+| `SessionStart` | New session, `/clear`, compaction | Calls `POST /v1/opening-brief` (`recentLimit: 5`) and injects the opening brief into the session context, capped at 9,000 characters. Workspace-wide by default; set `BOTNOTE_PROJECT` to load one project's brief. |
+| `PostToolUse` | botnote plugin MCP tools (`mcp__plugin_botnote_botnote__.*`) | Tracks the task this session is working on when the agent sets a task `in_progress`, logs to it with `add_worklog`, or resumes it with `list_worklog`. Clears the tracked task when it is marked `done` or cancelled (`rejected`). |
+| `Stop` | End of a turn | Spawns a detached background worker so it never delays the session and still completes after `claude -p` exits. If a task is tracked, updates its session snapshot (`PUT /v1/tasks/:ref/session-snapshot`) with the last assistant message (up to 2,000 characters) and `git diff --stat HEAD` plus untracked file count (up to 4,000 characters). The snapshot is not a worklog entry; the opening brief shows it only when it is newer than the task's latest worklog. |
+| `UserPromptSubmit` | Each user prompt | Adds a one-line reminder to call `add_worklog` when the tracked task has gone at least 8 prompts and 30 minutes without a worklog entry (at most once every 30 minutes). |
+
+The hooks require `node` on `PATH` and do nothing without it. Per-session state
+is stored under `$CLAUDE_PLUGIN_DATA/sessions/` (or
+`~/.cache/botnote/sessions/`) and pruned after 14 days.
+
+Hooks read the daemon URL and token from the plugin options first
+(`CLAUDE_PLUGIN_OPTION_BOTNOTE_URL` / `CLAUDE_PLUGIN_OPTION_BOTNOTE_TOKEN`),
+then `BOTNOTE_URL` / `BOTNOTE_TOKEN`, then `~/.config/botnote/config.json`,
+falling back to `http://127.0.0.1:4280`.
+
+### Hook environment variables
+
+| Variable | Default | Effect |
+|---|---|---|
+| `BOTNOTE_PROJECT` | unset (workspace brief) | Project key (for example `OPS`) whose brief `SessionStart` loads. |
+| `BOTNOTE_SESSION_BRIEF` | enabled | Set to `0`, `false`, `off` or `no` to disable the `SessionStart` brief. |
+| `BOTNOTE_NUDGE_PROMPTS` | `8` | Minimum prompts without a worklog before `UserPromptSubmit` reminds. |
+| `BOTNOTE_NUDGE_MINUTES` | `30` | Minimum minutes without a worklog (and cooldown between reminders). |
+
+## MCP-only (without the plugin)
+
+If you want only the MCP tools and server instructions without skills or hooks:
+
+```bash
+# Remote instance
+claude mcp add --transport http botnote https://notes.example.com/mcp \
+  --header "Authorization: Bearer bn_..."
+
+# Local daemon (loopback trusted)
+claude mcp add --transport http botnote http://127.0.0.1:4280/mcp
+```
+
+## Updating
+
+When the plugin falls at least one minor version behind the daemon, the opening
+brief and `SessionStart` hook show an update notice. See
+[Updating the plugin](./updating.mdx) for the update commands.

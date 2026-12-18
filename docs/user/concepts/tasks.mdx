@@ -1,0 +1,145 @@
+---
+title: Tasks
+description: Track actionable work with KEY-SEQ identifiers, statuses, priorities, due dates, sub-tasks, blockers, assignments, edit history, and trash.
+---
+
+A task is a structured unit of work (`kind = task`) with a status, optional due date, priority, and chronological [worklog](./worklog.mdx). Keep each task sized to one focused session; break larger efforts into a parent task and sub-tasks.
+
+## Fields
+
+| Field | Default | Notes |
+|---|---|---|
+| `title` | Required | Actionable summary, up to 500 characters. |
+| `body` | `""` | Markdown details. Supports replacing (`body`) or atomic appending (`bodyAppend`). |
+| `project` | — | Usually required by agents and the CLI. Filing outside any project (`null` / `--no-project`) keeps the task at workspace level, visible only to its author. |
+| `status` | `open` | `open`, `in_progress`, `done`, or `rejected` (displayed as **cancelled**). |
+| `priority` | `none` | `urgent`, `high`, `medium`, `low`, or `none`. |
+| `dueAt` | `null` | Optional due date or timestamp. Undated tasks live in the Backlog. |
+| `completedAt` | `null` | Set automatically when entering `done` and cleared on exit; can be passed explicitly to backdate a completion. |
+| `tags` | `[]` | Short lowercase kebab-case labels. |
+| `assignee` | Creator (`me`) | On instances with accounts: a member, `me`, or `none` (unassigned). |
+| `parentId` | `null` | Parent task or memory for sub-tasks and follow-ups. |
+| `actorKind` | `human` / `agent` | Records whether a `human`, `agent`, or `system` created the row, alongside the API token if used. |
+| `idempotencyKey` | `null` | Re-sending a create with the same key returns the existing task unchanged. |
+
+## Identifiers and references
+
+Every task inside a [project](./projects.mdx) receives a per-project sequential identifier in `KEY-SEQ` form, such as `OPS-12`. Moving a task to another project assigns a fresh `KEY-SEQ` from the destination project's counter, and the old reference stops resolving; moving a task out of a project clears its sequence number.
+
+MCP tools and the CLI accept four reference forms interchangeably:
+
+- `OPS-12` (case-insensitive)
+- `task/467ccee9` (kind + 8-character UUID prefix, printed for tasks without a project)
+- A full UUID
+- An unambiguous UUID prefix of 8 or more characters
+
+## Statuses and priorities
+
+Tasks move through four statuses:
+
+- `open` — not started yet.
+- `in_progress` — actively being worked on.
+- `done` — finished. Entering `done` stamps `completedAt` with the current time unless you supply a backdated `completedAt`. Leaving `done` clears `completedAt`.
+- `rejected` — cancelled or abandoned. Displayed as **cancelled** in the web app and CLI (the CLI accepts `--status cancelled` or `rejected`).
+
+> [!NOTE]
+> On calendar views and `list_tasks`, a task's display date depends on its status: `open` tasks appear on `dueAt`, `in_progress` tasks roll onto today, `done` tasks appear on `completedAt` so history reflects when work finished, and `rejected` (cancelled) tasks are excluded from Today, Tasks calendar, and Backlog.
+
+Priorities are `urgent`, `high`, `medium`, `low`, and `none`.
+
+## Due dates
+
+When you pass a calendar date with no time (such as `--due 2026-10-01` or `2026-10-01T00:00:00Z`), botnote stores it at `12:00:00Z` (noon UTC). Noon UTC stays on the same calendar date in every timezone from UTC-12 through UTC+11. Any timestamp with a non-zero time component is stored as given.
+
+Tasks can also repeat on a schedule; see [Recurring tasks](./recurring-tasks.mdx).
+
+## Sub-tasks and hierarchy
+
+Set `parentId` when creating or updating a task to nest it under a parent task (or add a `parent_of` edge with `link`).
+
+- A child created without a project inherits its parent's project.
+- botnote rejects any parent change or `parent_of` edge that would create a cycle across either `parentId` or `parent_of` edges.
+- Parent tasks report sub-task tallies (`total`, `closed`, `inProgress`) and include their children when fetched via `get_entity` or `botnote show`. Marking a parent `done` while sub-tasks remain open warns the agent without blocking completion.
+
+## Links and blockers
+
+Any two entities can be connected by a directed edge of one of four kinds:
+
+- `blocks` — source blocks target.
+- `references` — citation or see-also link.
+- `parent_of` — source is a parent of target.
+- `supersedes` — source replaces target (mostly used for [memories](./memory.mdx)).
+
+Incoming `blocks` edges from unfinished, non-deleted tasks mark a task as blocked (`blockedBy`). In the [opening brief](./opening-brief.mdx), blocked tasks are labelled with their blockers and sorted below unblocked ones. Once a blocking task becomes `done`, `rejected`, or trashed, it stops blocking automatically.
+
+## Assignment
+
+On an instance with accounts, a new task is assigned to its creator by default. You can assign it to another member (by name, email, or user ID) or pass `none` to leave it unassigned.
+
+- An assignee must be able to see the task's project. Tasks outside a project are private to their author and cannot be assigned to someone else.
+- Moving a task into a private project or out of a project reassigns it if the previous assignee can no longer see it.
+- Assigning a task to someone else—or changing the status of a task assigned to someone else—delivers an [Inbox](../app/inbox.mdx) notification.
+
+## Edit history
+
+Every update that changes `title`, `body`, `tags`, `priority`, or `status` records the prior values as a revision, together with who made the edit. Updates to non-content fields (`dueAt`, `pinned`, `parentId`) do not create a revision.
+
+botnote keeps up to 50 revisions per entity; older revisions are trimmed as new ones arrive. Inspect them under **Edits** in the task drawer in the web app.
+
+## Session snapshots
+
+Client hooks—such as the [Claude Code](../agents/claude-code.mdx) `Stop` hook—can record an automatic snapshot on the task a session worked on via `PUT /v1/tasks/:ref/session-snapshot`. A snapshot stores the session ID, client name, the agent's last message (up to 2,000 characters), `git diff --stat` plus untracked file count (up to 4,000 characters), working directory, and timestamp.
+
+- One snapshot exists per task; each write overwrites the previous one in task metadata.
+- Snapshots are not [worklog](./worklog.mdx) entries and do not create edit revisions, so mechanical captures never clutter written worklog history.
+- The [opening brief](./opening-brief.mdx) prints a one-line summary of the snapshot under an `in_progress` task only when the snapshot is newer than that task's latest worklog entry.
+
+## Trash and restore
+
+Deleting a task moves it to the trash (`deletedAt` is set) rather than erasing it immediately:
+
+- Trashed tasks disappear from lists, calendars, [search](./search.mdx), and opening briefs, and reject edits (`409`) until restored.
+- Direct lookups (`get_entity`, `botnote show`) still return a trashed task with its deletion date so you can tell "in trash" apart from "missing".
+- Restoring brings the task back under its original `KEY-SEQ`.
+- A daily background job permanently purges trashed items after 30 days by default. On a self-hosted instance, `BOTNOTE_TRASH_RETENTION_DAYS` changes the window (`0` disables auto-purge; see [Configuration reference](../self-hosting/configuration.mdx)). You can also delete items forever from **Trash** in the web app.
+
+## Working with an agent
+
+```text
+Create a high-priority task in OPS to rotate the staging certs by 2026-10-01.
+```
+
+```text
+Mark OPS-12 done and split out the prod follow-up as a sub-task.
+```
+
+Agents work with tasks through these tools (see [MCP tools and resources](../reference/mcp.mdx)):
+
+- `create_task` — creates a task (and optional recurrence rule).
+- `get_entity` / `get_entity_by_key` — reads a task's fields, body, recurrence schedule, and children.
+- `list_tasks` — returns tasks in Overdue, Scheduled, and Backlog buckets for a date range.
+- `update_entity` / `update_entities` — updates one or up to 50 tasks (status, priority, due date, project, parent, assignee, body, or recurrence).
+- `link` / `get_links` — creates or reads `blocks`, `references`, `parent_of`, and `supersedes` edges.
+- `related` — lists child tasks and memories under a task.
+- `delete_entities` / `restore_entities` — moves up to 50 tasks to the trash or brings them back.
+
+## In the web app
+
+Browse tasks in **Today**, **Tasks** (day, week, or month calendar), **Backlog**, or a project's **Tasks** tab (**Board** or **List**). Click **New** in the top bar to create a task, click any task to open its drawer for editing fields, sub-tasks, **Worklog**, and **Edits**, and use **Trash** in the sidebar to restore or permanently delete trashed tasks. See [Web app tour](../app/index.mdx).
+
+{/* screenshot: task detail drawer showing metadata fields, sub-tasks, Worklog, and Edits sections */}
+
+## CLI
+
+```bash
+botnote today --project OPS
+botnote tasks --project OPS --status in_progress
+botnote show OPS-12
+botnote task "Rotate staging certs" --project OPS --due 2026-10-01 --priority high
+botnote update OPS-12 --status in_progress --tags certs,staging
+botnote done OPS-12 --worklog "Renewed staging and verified TLS"
+botnote delete OPS-12
+botnote restore OPS-12
+```
+
+See [CLI](../reference/cli.mdx) for all flags and `--json` output.

@@ -1,0 +1,107 @@
+---
+title: Backups and moving data
+description: Back up and restore Postgres with scripts/backup.sh, upload dumps to S3 or R2, move servers, or transfer workspace data with JSON Lines.
+---
+
+Postgres is the only persistent state in botnote. Choose between two tools depending on what you need:
+
+- **Postgres dumps (`scripts/backup.sh` / `pg_dump`):** Complete disaster-recovery backup of the entire instance, including accounts, sessions, API tokens, notifications, and settings. Use this for daily backups and moving servers.
+- **JSON Lines export/import (`botnote export` / `botnote import`):** Moves workspace content over HTTP without database access. Ideal for migrating between instances or taking a portable snapshot of your projects, tasks, worklog, and memories.
+
+## Backing up bundled Postgres
+
+Two scripts in the repository's `scripts/` directory wrap `pg_dump` and `psql` for the bundled Postgres container. Download them next to your `docker-compose.yml` (or run from a clone):
+
+```bash
+mkdir -p scripts
+curl -fsSL https://raw.githubusercontent.com/botnote-dev/botnote/main/scripts/backup.sh -o scripts/backup.sh
+curl -fsSL https://raw.githubusercontent.com/botnote-dev/botnote/main/scripts/restore.sh -o scripts/restore.sh
+chmod +x scripts/backup.sh scripts/restore.sh
+```
+
+Run `scripts/backup.sh` from the directory that holds `docker-compose.yml`:
+
+```bash
+scripts/backup.sh
+```
+
+It runs `pg_dump --clean --if-exists --no-owner --no-privileges`, compresses the dump to `backups/botnote-<YYYYMMDDTHHMMSSZ>.sql.gz`, verifies the gzip archive and SQL header, and prunes older local files beyond `BACKUP_KEEP`.
+
+### Backup script environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BACKUP_DIR` | `backups` | Directory where local `.sql.gz` dumps are written. |
+| `BACKUP_KEEP` | `14` | Number of local dumps to keep; older dumps are deleted after each successful run. |
+| `BACKUP_S3_URI` | unset | Optional S3 destination (for example `s3://my-bucket/botnote`). Uploads each dump using the `aws` CLI. |
+| `AWS_ENDPOINT_URL` | unset | Custom S3-compatible endpoint (for example Cloudflare R2 or Backblaze B2) used by `aws s3 cp`. |
+| `BOTNOTE_COMPOSE` | `docker compose` | Compose command to invoke. |
+
+### Scheduling with cron and uploading to S3 or R2
+
+Add a daily cron job (for example at 03:00 UTC):
+
+```text
+0 3 * * * cd /opt/botnote && BACKUP_S3_URI=s3://my-bucket/botnote scripts/backup.sh >> backups/backup.log 2>&1
+```
+
+For Cloudflare R2, export `AWS_ENDPOINT_URL` alongside your R2 credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) in the cron environment or a wrapper script.
+
+> [!CAUTION]
+> Postgres dumps contain password hashes, session hashes, API token hashes, any legacy pre-0.3 plaintext tokens, and any embedding API key saved in **Settings → Search**. Restrict file permissions and encrypt off-site backups.
+
+## Restoring a dump
+
+`scripts/restore.sh` **replaces everything** in the target database. Run it from the directory containing `docker-compose.yml`:
+
+```bash
+scripts/restore.sh backups/botnote-20261218T030000Z.sql.gz
+```
+
+It verifies the gzip file, asks you to type `restore` to confirm (pass `--yes` to skip the prompt in automation), stops `botnote`, restores the SQL dump inside a single transaction, and starts `botnote` again (which applies any newer migrations automatically).
+
+## Backing up an external Postgres
+
+If you use an external or managed Postgres, use your provider's point-in-time recovery or run `pg_dump` and `psql` directly against `DATABASE_URL`:
+
+```bash
+# Backup
+pg_dump "$DATABASE_URL" --clean --if-exists --no-owner --no-privileges \
+  | gzip > "botnote-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+
+# Restore (stop botnote first)
+gzip -dc botnote-20261218T030000Z.sql.gz \
+  | psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction
+```
+
+## Moving to another server
+
+1. Take a fresh dump on the old server with `scripts/backup.sh`.
+2. Copy `docker-compose.yml`, `.env`, `scripts/restore.sh`, and the `.sql.gz` dump to the new server.
+3. Start the stack on the new server (`docker compose up -d` or with `--profile caddy`).
+4. Restore the dump: `scripts/restore.sh backups/botnote-....sql.gz`.
+5. Point your DNS record (or reverse proxy) at the new server and verify `https://notes.example.com/health`.
+
+## Moving data without database access
+
+Use `botnote export` and `botnote import` to move workspace data over the REST API. Both commands require the **owner** role (or an instance without accounts).
+
+```bash
+# Export from the source instance (streams JSON Lines)
+botnote export --out backup.jsonl
+
+# Include 384-dim embeddings (larger file; skipped by default)
+botnote export --vectors --out full.jsonl
+
+# Import into the instance `botnote whoami` points at
+botnote import backup.jsonl
+```
+
+Key properties of JSON Lines transfer:
+
+- **Idempotent and atomic:** Runs in a single database transaction. Records whose UUID already exists in the target workspace are skipped, so you can re-run safely.
+- **Conflict handling:** Projects whose key is already taken, rows owned by another workspace, or broken parent links are reported as conflicts and left out instead of aborting the import. When conflicts occur, `botnote import` exits with code `3`.
+- **Re-embedding:** Entities imported without vectors are queued for background embedding automatically if semantic search is enabled on the target instance.
+- **What is excluded:** Accounts, passwords, sessions, invites, API tokens, notifications, and the embedding API key are never exported.
+
+For the exact JSON Lines record types and fields, see [Export format](../reference/export-format.mdx).

@@ -1,0 +1,147 @@
+---
+title: Web app tour
+description: Navigate the botnote web app views, inspect and edit tasks and memories in the drawer, filter work, and use keyboard shortcuts.
+---
+
+Your coding agent does most of the data entry in botnote: it creates tasks, updates status, logs progress, and records memories as it works. You use the web app to see the full picture, adjust priorities and due dates, review worklogs, and steer what happens next. See [Working with agents](../agents/working-with-agents.mdx) for the agent side of this loop.
+
+{/* screenshot: Tasks view showing the sidebar, top bar, calendar grid, and open entity drawer */}
+
+## Layout and navigation
+
+The web app has three parts: the sidebar on the left, the top bar across the top, and the slide-over entity drawer on the right.
+
+### Sidebar
+
+The sidebar groups every workspace view and project:
+
+- **Inbox** (`/inbox`) — assignment and status updates from other members. Shown once the instance has accounts; displays an unread badge (`99+` max). See [Inbox](./inbox.mdx).
+- **Today** (`/today`) — overdue tasks and tasks due today.
+- **Tasks** (`/`) — calendar workspace with Day, Week, and Month views plus a collapsible Backlog rail.
+- **Backlog** (`/backlog`) — unfinished tasks without a due date.
+- **OKR** (`/okr`) — quarterly objectives, monthly key results, and weekly or monthly reviews.
+- **Overview** (`/overview`) — all project cards with open/overdue counts, product feedback, and recent activity.
+- **Projects** — grouped by status (**Planned**, **Active**, **Watching**, **Paused**, **Archived**; **Archived** starts collapsed). Use the sort button to order by **Key (A→Z)**, **Name (A→Z)**, or **Recently active**, and click **+** to create a project. Shared projects show a people icon.
+- **Trash** (`/trash`) and **Settings** (`/settings`) sit pinned at the bottom. **Trash** shows a count when items are waiting there.
+
+### Top bar and colour mode
+
+Across the top:
+
+- **Sidebar toggle** — hides or shows the sidebar. On mobile, it opens the navigation drawer and shows a dot when **Inbox** has unread items.
+- **Search…** (`⌘K` / `Ctrl+K`) — opens the quick search palette.
+- **New** — opens **Quick create** to add a task or memory.
+- **Theme menu** — switches between **Light**, **Dark**, and **System** (matches your OS preference). On mobile, this menu also holds **Account** and **Log out**.
+- **Log out** — ends your browser session when signed in with a cookie.
+
+## Workspace views
+
+### Today
+
+**Today** (`/today`) shows two sections: **Overdue** and **Today**, with a progress bar across the top showing done, in-progress, open, and overdue counts.
+
+- Use the view-options menu to **Group by** (**Project**, **Status**, **Priority**, or **No grouping**) and **Sort by** (**Status**, **Priority**, **Project**, or **Due date**).
+- Type into **Add a task for today…** at the bottom and press `Enter` to add a task due today without opening a modal.
+
+### Tasks
+
+**Tasks** (`/`) is the main calendar view for scheduling work across [projects](../concepts/projects.mdx).
+
+- Switch between **Day**, **Week**, and **Month** in the toolbar (narrow screens stay in **Day** view).
+- Step backward or forward with the arrow buttons, or click **Today** to jump back. Click any date header in **Week** or **Month** to open that day in **Day** view.
+- Filter by project with **All projects**, sort with the sort menu, and filter by person on multi-member instances.
+- Open the collapsible **Backlog** rail on the right to see undated tasks alongside the calendar. Drag a task onto any day in **Week** or **Month** to set its due date, or drag a dated task onto the **Backlog** rail (even while collapsed) to clear its due date.
+- Upcoming occurrences of [recurring tasks](../concepts/recurring-tasks.mdx) appear as ghost previews in **Week** and a repeat count badge in **Month**.
+
+### Backlog
+
+**Backlog** (`/backlog`) lists unfinished [tasks](../concepts/tasks.mdx) with no due date, grouped by project and ordered by priority (urgent first, then newest).
+
+### Project page
+
+Each project lives at `/p/<KEY>` (for example `/p/OPS`) and has two tabs: **Tasks** and **Memory**. Click the sliders icon next to the project name to open **Project settings** (name, description, icon, colour, status, and **Who can see it** for the project owner).
+
+- **Tasks** switches between **Board** (columns for **Open**, **In progress**, **Done**, and **Cancelled**) and **List** (collapsible status groups; default on narrow screens).
+  - Drag cards between columns on **Board** to change status, or click the status icon on any card or row.
+  - **Done** and **Cancelled** start folded so active work keeps the screen. **Done** shows the latest 8 completed tasks with a **Show all** toggle.
+- **Memory** lists project [memories](../concepts/memory.mdx) newest first, with **All** and **Pinned** tabs. Click the pin icon on any row to pin or unpin it in the project's [opening brief](../concepts/opening-brief.mdx), or click **Memory** to add one.
+
+### OKR
+
+**OKR** (`/okr`) shows quarterly objectives grouped by tier, monthly key results, and your weekly or monthly reviews. Step between quarters with the arrows, click a key result's score badge to score it from `0` to `1`, use the history icon to read change logs, and use **Objective**, **Weekly review**, or **+ monthly check** to add or update entries. See [OKRs](../concepts/okrs.mdx) for how tiers, scoring, and reviews work.
+
+### Overview
+
+**Overview** (`/overview`; `/dashboard` redirects here) gives a workspace-wide snapshot:
+
+- **Projects** — cards grouped by status with total open and overdue counts across the whole workspace (ignoring the assignee filter).
+- **Product feedback** — collapsible list of bugs, features, friction, and ideas filed by agents, filterable by status and category, with **Done** and **Reject** quick actions.
+- **Recent activity** — the 20 most recent items across your visible projects.
+
+### Search
+
+Click **Search…** (`⌘K` / `Ctrl+K`) to search up to 20 matches in a command palette without leaving your page, or open `/search` for full-page [hybrid search](../concepts/search.mdx) (up to 50 results) with kind filters (**All**, **Task**, **Memory**, plus worklog, feedback, objective, key result, and review). You can search by keyword, meaning (when semantic search is active), or task reference like `OPS-12`.
+
+### Trash
+
+Deleted items move to **Trash** (`/trash`) and are purged automatically after 30 days. Hover over an item to **Restore** or **Delete forever**, or click **Empty trash** to purge everything at once. Deleting an item from the drawer also shows an **Undo** toast so you can reverse a mistake right away.
+
+## Viewing and editing tasks and memories
+
+Clicking any task, memory, search hit, or activity row opens the slide-over entity drawer over the current page (the URL gets `?d=<id>`, and direct `/p/<KEY>/e/<id>` links redirect into the project with the drawer open).
+
+{/* screenshot: Entity drawer showing task metadata, Markdown body, subtasks, and worklog timeline */}
+
+Without entering edit mode, you can:
+
+- Change task status with the status icon.
+- Reassign the task with the **Assignee** picker (multi-member instances).
+- Pin or unpin a memory from the opening brief using the pin button in the drawer header.
+- Click **Skip occurrence** on a recurring task.
+- Click **Add sub-task** or **Add memory** to attach child items.
+- Append a [worklog](../concepts/worklog.mdx) entry in the **Worklog** composer at the bottom (**Log entry**, or `⌘Enter` / `Ctrl+Enter`).
+- Expand **Edits** to view revision diffs (title, status, priority, tags, and body) and who made each change.
+
+Click the pencil icon (**Edit**) in the drawer header to edit:
+
+- Title, **Status**, **Due** date, **Repeat** schedule (with **Apply to** scope on recurring occurrences), **Priority**, **Completed** timestamp (on done tasks), **Tags**, and the Markdown body (with a **Preview rendered Markdown** toggle).
+- Changes auto-save after a short pause; the header shows **Unsaved**, **Saving…**, or **Saved**. Click **Done** to save immediately and return to read mode.
+
+To create an item from anywhere, click **New** in the top bar (it pre-selects the current project, or the last project you created in). Expand **More options** in **Quick create** to set recurrence or tags.
+
+You can also ask your agent to make the same change from your terminal:
+
+```text
+Update OPS-12 to high priority, set due date to Friday, and pin a memory in OPS noting our deploy freeze window.
+```
+
+## Filters and assigning
+
+On instances with more than one member, an assignee selector appears on **Today**, **Tasks**, **Backlog**, and shared project pages:
+
+- Choose **My tasks** (the default), **Everyone**, a specific member, or **Unassigned**.
+- One choice applies across all of those views and is remembered per browser.
+- Private projects do not show the filter because only the owner's tasks live there.
+
+To assign or reassign a task, click the avatar on a task row, board card, or inside the drawer and choose a member or **Unassigned**. See [Sharing and visibility](../teams/sharing.mdx#assignment) for who can be assigned to a task and how agents filter by assignee.
+
+## Sign-in, invites, and device approval
+
+A few full-screen pages live outside the main shell:
+
+- **Sign in** (`/login`) — signs you in with email and password (browser sessions last 30 days). On a new instance with no accounts yet, this page creates the owner account.
+- **Invitation** (`/invite/<token>`) — accepts an invite link to join an instance. See [Members and accounts](../teams/index.mdx).
+- **Connect a device** (`/device`) — approves a one-time code printed by `botnote setup` in a terminal and lets you name the API token it creates. See [Connect an agent](../agents/index.mdx).
+- **Setup guide** (`/setup`) — opens the first-run agent setup instructions at any time. An empty instance shows this guide at `/` until the first project or task exists.
+
+## Keyboard shortcuts
+
+botnote intentionally avoids single-letter global shortcuts so a stray keypress never leaves the page or opens a dialog.
+
+| Shortcut | Where | Action |
+|---|---|---|
+| `⌘K` / `Ctrl+K` | Anywhere | Open the quick search palette |
+| `↑` / `↓` then `Enter` | Search palette | Move through results and open the highlighted item |
+| `Esc` | Search palette, modals, drawer | Close the palette or modal; inside the drawer, blur a focused input first, then close the drawer |
+| `⌘Enter` / `Ctrl+Enter` | **Quick create**, **Worklog** composer, Inbox answer box | Submit the form or log the entry |
+| `Enter` | **Today** quick-add, **Search** page input | Add the task for today or run the search |

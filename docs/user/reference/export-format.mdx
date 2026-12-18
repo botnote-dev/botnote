@@ -1,0 +1,167 @@
+---
+title: Export format
+description: Inspect the botnote JSON Lines workspace dump schema, record order, excluded tables, and import idempotency, conflict and re-embedding rules.
+---
+
+`botnote export` (`GET /v1/export`) streams a workspace as a UTF-8 JSON Lines
+file (`application/x-ndjson`), and `botnote import` (`POST /v1/import`) loads it
+back into a botnote instance. Only the workspace owner can export or import. For
+backup and migration workflows, see
+[Backups and moving data](../self-hosting/backups.mdx); for CLI flags, see
+[CLI](./cli.mdx#data).
+
+## File structure
+
+- One JSON object per line, separated by `\n`. Blank lines are ignored on
+  import.
+- **Line 1** is always the header (`"type": "header"`).
+- **Every later line** is one record whose `type` names its table.
+- Records are written in dependency order in batches of 500 so both export and
+  import stream without buffering the full workspace in memory.
+- Entities are ordered by UUID, not parent-before-child. A child entity may
+  appear before its parent; the importer links `parentId` values and `parent_of`
+  edges after all entities are loaded.
+
+## Header
+
+```json
+{"type":"header","formatVersion":1,"botnoteVersion":"0.5.16","exportedAt":"2026-10-01T12:00:00.000Z","workspace":{"id":"00000000-0000-4000-8000-000000000001","slug":"default","name":"Default"},"includesVectors":false}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | `"header"` | Identifies the header line. Required on line 1. |
+| `formatVersion` | integer | Format version. Currently `1`. An importer rejects any dump whose `formatVersion` is higher than it supports (`400`). Adding optional fields does not bump `formatVersion`. |
+| `botnoteVersion` | string | Version of `botnote-server` that wrote the dump. |
+| `exportedAt` | ISO string | UTC timestamp when the export started. |
+| `workspace` | object | Source workspace `{ id, slug, name }`. |
+| `includesVectors` | boolean | `true` when exported with `--vectors` (`?vectors=1`); `false` otherwise. |
+
+## Record types in dependency order
+
+Every record carries `"type"` plus the columns of its table (with `workspaceId`
+omitted so the dump can be imported into another workspace).
+
+| Order | `type` | Ordering | Contents |
+|---|---|---|---|
+| 1 | `project` | `id` asc | Projects: `id`, `key`, `name`, `status`, `color`, `icon`, `description`, `visibility`, `archivedAt`, `nextSeq`, `createdAt`, `updatedAt`. (Export also includes `ownerUserId`; import ignores it and assigns ownership to the importing owner.) |
+| 2 | `entity` | `id` asc | All entities of every kind (`task`, `note`, `worklog`, `feedback`, `objective`, `key_result`, `okr_review`), including trashed items (`deletedAt` non-null): `id`, `projectId`, `kind`, `title`, `body`, `tags`, `status`, `actorKind`, `actorTokenId`, `idempotencyKey`, `parentId`, `metadata`, `dueAt`, `priority`, `sequenceId`, `pinned`, `completedAt`, `lastAccessedAt`, `accessCount`, `deletedAt`, `createdAt`, `updatedAt`, plus optional `bodyVec` (384 floats) when `includesVectors` is `true`. (Export also includes `authorUserId` and `assigneeUserId`; import ignores them, sets `authorUserId` to the importing owner and leaves tasks unassigned.) Legacy `kind: "comment"` from dumps older than `0.2.16` is imported as `"worklog"`. |
+| 3 | `edge` | `(fromId, toId, kind)` asc | Typed links between entities: `fromId`, `toId`, `kind` (`blocks`, `references`, `parent_of`, `supersedes`), `createdAt`. |
+| 4 | `recurrence_rule` | `id` asc | Recurrence rules: `id`, `seriesId`, `currentOccurrenceId`, `enabled`, `rrule`, `dtstart`, `timezone`, `allDay`, `anchor`, `maxInstancesAhead`, `generatedCount`, `lastOccurrenceAt`, `nextOccurrenceAt`, `endedAt`, `createdAt`, `updatedAt`. |
+| 5 | `recurrence_exception` | `id` asc | Per-occurrence overrides and skips: `id`, `ruleId`, `occurrenceAt`, `action`, `entityId`, `metadata`, `createdAt`. |
+| 6 | `entity_revision` | `id` asc | Edit history snapshots: `id`, `entityId`, `revision`, `title`, `body`, `tags`, `priority`, `status`, `actorKind`, `actorTokenId`, `authorUserId`, `createdAt`. |
+| 7 | `settings` | *(at most 1 line)* | Workspace settings: `timezone`, `contentLanguage`. |
+
+## What is never exported
+
+Credentials, accounts, and derived or transient state are excluded from every
+dump:
+
+- **Users and accounts (`users`):** email addresses, password hashes, display
+  names and avatars.
+- **Memberships and invites (`workspace_members`, `workspace_invites`):**
+  member roles and invite links.
+- **API tokens (`tokens`):** token hashes and any legacy plaintext tokens.
+- **Sessions and device logins (`sessions`, `device_authorizations`):** browser
+  sessions and pending CLI device codes.
+- **Embedding configuration (`embedding_settings`):** provider URL, model and
+  embedding API key.
+- **Inbox notifications (`notifications`):** read/unread Inbox items.
+- **Full-text search vectors (`body_tsv`):** generated automatically by
+  Postgres from `body`.
+- **Search embeddings (`body_vec`):** omitted by default because 384-float
+  vectors make dumps much larger; pass `--vectors` (`?vectors=1`) to include
+  them.
+
+Because user accounts and API tokens are not exported, imported records adapt
+to the target workspace:
+
+- Imported projects get `ownerUserId` set to the importing owner.
+- Imported entities and revisions get `authorUserId` set to the importing owner
+  (and task `assigneeUserId` is left unassigned).
+- `actorTokenId` on entities and revisions is kept only if that token UUID
+  already exists in the target workspace; otherwise it is set to `null`.
+
+## Import semantics
+
+### All-or-nothing transaction
+
+The entire import runs inside one database transaction. Structural or format
+errors abort the transaction and return HTTP `400`, leaving the target workspace
+untouched:
+
+- Missing or empty dump, or line 1 is not a valid header.
+- Truncated or invalid JSON on any line.
+- `formatVersion` higher than `1`.
+- Unknown `type` value or a record failing schema validation.
+- A database type or constraint rejection (SQLSTATE classes `22` or `23`).
+
+### Idempotency
+
+Re-running an import with the same file is safe:
+
+- Records whose UUID already exists in the target workspace (`project`,
+  `entity`, `recurrence_rule`, `recurrence_exception`, `entity_revision`) or
+  whose `(fromId, toId, kind)` tuple already exists (`edge`) are skipped and
+  counted under `skipped`.
+- `settings` is upserted: it updates the target workspace's `timezone` and
+  `contentLanguage` to match the dump.
+- Original `createdAt` and `updatedAt` timestamps on imported projects and
+  entities are restored at the end of the transaction after sequence and
+  parent-link triggers run.
+
+### Conflicts and exit code `3`
+
+Data-level mismatches do **not** abort the transaction. The offending record is
+left out (or linked without its parent), counted under `conflicts`, and listed
+in the response report (up to the first 100 entries in `conflicts`, with the
+full count in `conflictsTotal`):
+
+| Record type | Conflict cause | Outcome |
+|---|---|---|
+| `project` | UUID already exists in another workspace, or `key` belongs to another project in the target workspace. | Skipped and reported. |
+| `entity` | UUID already exists in another workspace; `projectId` not in target workspace; unique constraint on `idempotencyKey` or `KEY-SEQ`. | Skipped and reported. |
+| `entity` | `parentId` is missing from both the dump and the target workspace, or forms a parent cycle. | Entity is imported with `parentId: null`; conflict is reported. |
+| `edge` | Either endpoint is missing from the target workspace, or a `parent_of` edge would create a cycle. | Edge is skipped and reported. |
+| `recurrence_rule` | UUID already exists in another workspace; `seriesId` not in target workspace; series already has an enabled rule. | Rule is skipped and reported. |
+| `recurrence_exception` | `ruleId` not in target workspace, or unique constraint rejection. | Exception is skipped and reported. |
+| `entity_revision` | `entityId` not in target workspace, or revision number already exists for that entity. | Revision is skipped and reported. |
+
+When `conflictsTotal > 0`, `botnote import` prints every reported conflict and
+exits with code **`3`** (exit `0` means no conflicts; exit `1` means the import
+failed).
+
+### Re-embedding
+
+Any imported entity without a 384-dimension `bodyVec` (either because the dump
+omitted vectors or a vector had the wrong length) increments
+`entitiesWithoutVector`. After the transaction commits, if an embedding provider
+is enabled on the target instance, `POST /v1/import` queues all missing
+embeddings for background indexing automatically. See
+[Semantic search](../self-hosting/embeddings.mdx).
+
+### Import report
+
+`POST /v1/import` returns a JSON report with counts per record type, up to 100
+conflict entries, and the count of entities awaiting embeddings:
+
+```json
+{
+  "formatVersion": 1,
+  "botnoteVersion": "0.5.16",
+  "exportedAt": "2026-10-01T12:00:00.000Z",
+  "sourceWorkspace": { "id": "00000000-0000-4000-8000-000000000001", "slug": "default", "name": "Default" },
+  "counts": {
+    "project": { "imported": 3, "skipped": 0, "conflicts": 0 },
+    "entity": { "imported": 142, "skipped": 0, "conflicts": 0 },
+    "edge": { "imported": 18, "skipped": 0, "conflicts": 0 },
+    "recurrence_rule": { "imported": 2, "skipped": 0, "conflicts": 0 },
+    "recurrence_exception": { "imported": 1, "skipped": 0, "conflicts": 0 },
+    "entity_revision": { "imported": 47, "skipped": 0, "conflicts": 0 },
+    "settings": { "imported": 1, "skipped": 0, "conflicts": 0 }
+  },
+  "conflicts": [],
+  "conflictsTotal": 0,
+  "entitiesWithoutVector": 142
+}
+```

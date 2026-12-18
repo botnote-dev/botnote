@@ -1,0 +1,76 @@
+---
+title: Inbox
+description: Track task assignments and status changes from teammates in the botnote Inbox, review items by day, and manage unread counts.
+---
+
+**Inbox** (`/inbox`) is where you see changes other people make to tasks that concern you. It appears at the top of the sidebar once your instance has accounts ([Members and accounts](../teams/index.mdx)); an instance without accounts has no Inbox because there is no person to address.
+
+{/* screenshot: Inbox page showing Unread and All tabs, grouped by day, with Mark all read */}
+
+## When an item arrives
+
+Two events put an item in your Inbox:
+
+1. **Someone else assigns a task to you** — either when creating a [task](../concepts/tasks.mdx) or reassigning an existing one.
+2. **Someone else changes the status of a task assigned to you** — including skipping the current occurrence of a [recurring task](../concepts/recurring-tasks.mdx), which marks it cancelled.
+
+"Someone else" means a different member, whether they acted in the web app or through one of their API tokens (their agent). The row shows that member's name either way.
+
+## What does not notify you
+
+Inbox stays quiet for routine activity so assignments and status changes are not buried:
+
+- **Your own actions and your own agent's actions.** Your agent acts in your name through your API token, so its status changes and task updates do not fill your own Inbox.
+- **Worklog entries.** Agents write [worklog](../concepts/worklog.mdx) entries frequently, so adding one never creates an Inbox item.
+- **Other edits.** Changing a task's title, description, tags, priority, or due date — or moving, trashing, or restoring it — does not notify.
+- **Reassigning away and recurring generation.** Taking a task off your list does not notify you, and the system creating the next occurrence of a recurring task does not notify you.
+- **Combined assign + status change.** One update that both assigns a task to you and changes its status creates only the assignment item.
+- **Non-task entities.** Memories, OKRs, and session snapshots do not create Inbox items.
+
+## Grouping and coalescing
+
+Inbox groups items by day (**Today**, **Yesterday**, then short date) and keeps at most one unread item per task and event type:
+
+- If a teammate moves your task from **Open** to **In progress** and then to **Done** before you read it, you see one unread item: **Open → Done**.
+- If the status changes and returns to where it started before you read it, the unread item is removed automatically.
+- Once you mark an item read, a later change on the same task starts a new unread item.
+
+## Reading and marking read
+
+- Switch between **Unread** (default) and **All** in the top-right segmented control. **All** loads 50 items at a time with a **Load more** button.
+- **Click any item** to open the task in the slide-over drawer and mark that item read.
+- **Mark read** on a single row (shown on hover on desktop, check button on mobile) clears it without opening the drawer.
+- **Mark all read** marks every unread assignment and status item read at once.
+- **Opening a task anywhere** in the web app (from **Today**, **Tasks**, a project board, or search) also marks unread assignment and status items for that task read.
+
+The sidebar shows your unread count in a badge (`99+` above 99) and refreshes every 30 seconds. On mobile, a dot appears on the top-bar navigation button whenever you have unread items.
+
+### Retention
+
+- Read items stay in **All** for **30 days** after you read them.
+- Unread items are pruned after **90 days** of inactivity.
+- Purging a task from **Trash** deletes its Inbox items immediately.
+
+## Visibility
+
+Each person sees only their own Inbox. No role — owner included — can read another member's Inbox.
+
+Every time you load **Inbox** or the unread count, botnote checks that each item's task is still visible to you and not in **Trash**:
+
+- If a task is trashed or moved out of a shared project, its Inbox item disappears (and returns if restored or moved back).
+- If a shared project becomes private, other members' Inbox items for tasks in that project are deleted so re-sharing later does not surface old events.
+
+See [Sharing and visibility](../teams/sharing.mdx) for the full visibility rules.
+
+## Agent decision requests
+
+> [!NOTE]
+> Coding agents connected over MCP cannot send decision requests to the Inbox today. The `needsDecision` flag is intentionally disabled on the MCP `add_worklog` tool because an answer in the web UI only reaches an agent on its next session.
+
+The underlying mechanism exists in the REST API and web UI for scripts or custom integrations:
+
+- Sending `needsDecision: true` to `POST /v1/entities/:id/worklog` on a task puts a **Needs your decision** card at the top of the token owner's Inbox (with a warning-coloured badge in the sidebar) and tags that worklog entry **Needs decision** in the task drawer.
+- **Mark all read** and opening the task leave waiting decisions unread so they are never cleared by accident.
+- Typing a reply in the Inbox card (or in the task's **Worklog** composer) and pressing `⌘Enter` / `Ctrl+Enter` appends a worklog entry, closes the request, and puts the answer in a `## Decisions` section at the top of the agent's next [opening brief](../concepts/opening-brief.mdx). Clicking **Dismiss** closes the request without an answer.
+
+Inbox itself has no MCP tools; read and clear it in the web app or through the [REST API](../reference/rest-api.mdx).

@@ -1,0 +1,106 @@
+---
+title: Codex
+description: Connect OpenAI Codex to your botnote MCP endpoint via config or CLI, and install the Codex workflow skills plugin.
+---
+
+Codex connects to botnote in two parts: an MCP server entry pointing at your
+daemon's `/mcp` endpoint, and the Codex plugin (`botnote@botnote-plugins`) for
+the seven workflow skills. Codex plugins cannot prompt each user for a daemon
+URL, so the MCP connection is configured separately. `botnote setup` sets up
+both in one step.
+
+## Install with `botnote setup`
+
+```bash
+npx botnote setup --agent codex --url https://notes.example.com
+```
+
+For a daemon on the same machine, leave `--url` out. `botnote setup`:
+
+1. Registers the `botnote-plugins` marketplace using a sparse checkout of
+   `.agents/plugins` and `plugins/botnote`.
+2. Installs `botnote@botnote-plugins` (skills).
+3. Configures `[mcp_servers.botnote]` — via `codex mcp add` when no token is
+   needed, or by writing `[mcp_servers.botnote]` into `~/.codex/config.toml`
+   (or `$CODEX_HOME/config.toml`) with a backup at `config.toml.bak` and `0600`
+   permissions when a token is set.
+
+Start a new Codex session afterwards.
+
+## Manual setup
+
+### 1. Connect the MCP endpoint
+
+With the token in an environment variable (`BOTNOTE_TOKEN`):
+
+```bash
+codex mcp add botnote --url https://notes.example.com/mcp \
+  --bearer-token-env-var BOTNOTE_TOKEN
+```
+
+Codex reads `BOTNOTE_TOKEN` every time it starts. On a local daemon that trusts
+loopback, omit `--bearer-token-env-var`:
+
+```bash
+codex mcp add botnote --url http://127.0.0.1:4280/mcp
+```
+
+To keep the token out of your shell environment, write the header directly into
+`~/.codex/config.toml` instead:
+
+```toml
+[mcp_servers.botnote]
+url = "https://notes.example.com/mcp"
+http_headers = { Authorization = "Bearer bn_..." }
+```
+
+### 2. Install the skills plugin
+
+Add the marketplace from the public repository with a sparse checkout, then
+install the plugin:
+
+```bash
+codex plugin marketplace add https://github.com/botnote-dev/botnote.git \
+  --sparse .agents/plugins \
+  --sparse plugins/botnote
+
+codex plugin add botnote@botnote-plugins
+```
+
+The sparse checkout must include `.agents/plugins` so Codex can read
+`.agents/plugins/marketplace.json`. You can also add the plugin through
+`/settings → plugin` in Codex.
+
+If you manage `~/.codex/config.toml` directly from a local checkout of the
+botnote repository:
+
+```toml
+[plugins."botnote@botnote-plugins"]
+enabled = true
+
+[marketplaces.botnote-plugins]
+source_type = "local"
+source = "/absolute/path/to/botnote"
+```
+
+## Using skills in Codex
+
+The plugin adds `$today`, `$show-todo`, `$start-work`, `$add-task`, `$done`,
+`$remember` and `$recall`. See [Skills](./skills.mdx) for what each one does.
+
+> [!NOTE]
+> If you previously installed botnote skills with `npx skills add`, remove the
+> standalone copies under `~/.codex/skills` or `~/.agents/skills` so Codex does
+> not see stale duplicates next to the plugin. `botnote setup --check` flags
+> any duplicates it finds.
+
+## Differences from Claude Code
+
+- **No session hooks or curator subagent.** Those are Claude Code features.
+  Codex still receives server-level instructions from `/mcp`, so it calls
+  `opening_brief` at session start and tracks tasks, worklog and memory on its
+  own.
+- **No automatic plugin update notice.** Because the Codex plugin carries skills
+  only and does not configure the MCP connection, Codex does not send
+  `X-Botnote-Plugin-Version`. Update the Codex plugin whenever you upgrade the
+  daemon — see [Updating the plugin](./updating.mdx).

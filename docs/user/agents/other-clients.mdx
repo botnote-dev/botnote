@@ -1,0 +1,121 @@
+---
+title: Other MCP clients
+description: Connect Windsurf, Zed, Gemini CLI, Claude Desktop, claude.ai or any stdio-only MCP client to your botnote instance.
+---
+
+Any client that speaks MCP over Streamable HTTP can connect directly to your
+botnote daemon at `/mcp`. Clients that only speak stdio can connect through
+`mcp-remote`.
+
+## Endpoint details
+
+- **URL:** `https://notes.example.com/mcp` (or `http://127.0.0.1:4280/mcp` on
+  the daemon host).
+- **Transport:** Stateless Streamable HTTP (`POST` only; returns JSON, not SSE;
+  `GET` and `DELETE` return `405 Method Not Allowed`). There is no built-in
+  stdio server.
+- **Authentication:** `Authorization: Bearer bn_...` header using an API token
+  from **Settings → API tokens**. There is no OAuth flow. Omit the header on a
+  local daemon that trusts loopback.
+- **What `/mcp` provides:** all [MCP tools](../reference/mcp.mdx), server-level
+  behavior instructions, and the `botnote://workspace` resource.
+
+## Generic installer (`add-mcp`)
+
+To register botnote in any client supported by `add-mcp`:
+
+```bash
+npx add-mcp https://notes.example.com/mcp \
+  --header 'Authorization: Bearer ${BOTNOTE_TOKEN}'
+```
+
+For a local daemon that trusts loopback, use `http://127.0.0.1:4280/mcp` and
+omit `--header`.
+
+## Windsurf, Zed and other URL-based JSON configs
+
+Add `botnote` to the client's MCP configuration file:
+
+```json
+{
+  "mcpServers": {
+    "botnote": {
+      "url": "https://notes.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer bn_..."
+      }
+    }
+  }
+}
+```
+
+Omit `headers` when connecting to `http://127.0.0.1:4280/mcp` on the daemon
+host.
+
+## Gemini CLI
+
+Gemini CLI uses `httpUrl` instead of `url` in `~/.gemini/settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "botnote": {
+      "httpUrl": "https://notes.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer bn_..."
+      }
+    }
+  }
+}
+```
+
+## claude.ai and Claude Desktop
+
+1. Add a custom connector with the URL `https://notes.example.com/mcp`.
+2. Under **Request headers**, add `Authorization` with value `Bearer bn_...`.
+
+Your daemon must be reachable over public HTTPS (see
+[Your own domain with HTTPS](../self-hosting/domain.mdx)). There is no OAuth
+flow.
+
+## Stdio-only clients (`mcp-remote`)
+
+If your client only runs stdio MCP servers, bridge it to `/mcp` with
+[`mcp-remote`](https://www.npmjs.com/package/mcp-remote):
+
+```bash
+npx -y mcp-remote https://notes.example.com/mcp \
+  --header "Authorization: Bearer bn_..."
+```
+
+Or in a JSON stdio config:
+
+```json
+{
+  "mcpServers": {
+    "botnote": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://notes.example.com/mcp",
+        "--header",
+        "Authorization: Bearer bn_..."
+      ]
+    }
+  }
+}
+```
+
+## Adding workflow skills
+
+Connecting to `/mcp` gives the client all tools and server instructions, but no
+client-side skills. If your agent supports `SKILL.md` skills, install all seven
+botnote skills with:
+
+```bash
+npx skills add botnote-dev/botnote
+```
+
+See [Skills](./skills.mdx) for what each skill does and how to keep standalone
+skills up to date.

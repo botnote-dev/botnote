@@ -1,0 +1,54 @@
+---
+title: Self-hosting overview
+description: Choose a self-hosting setup for botnote, check hardware and software requirements, and see what a running instance serves.
+---
+
+botnote is self-hosted today. A hosted edition at botnote.net is planned, not launched yet.
+
+One daemon (`botnote-server`) and one Postgres database with `pgvector` run the whole product. You can run it locally on one machine with no accounts or domain, or expose it on your own domain over HTTPS for multiple devices and team members.
+
+## Choose a setup
+
+| If you want to | Read |
+|---|---|
+| Run botnote on one machine with Docker (no domain, no password) | [Run on one machine](./docker.mdx) |
+| Expose botnote on your own domain with automatic HTTPS (bundled Caddy) | [Your own domain with HTTPS](./domain.mdx) |
+| Put botnote behind nginx, Caddy, Traefik, Cloudflare Tunnel, Coolify, or Dokploy | [Behind an existing proxy](./reverse-proxy.mdx) |
+| Use your own or a managed Postgres database | [External Postgres](./postgres.mdx) |
+| Run the daemon directly with Node.js, without Docker | [Run without Docker](./without-docker.mdx) |
+
+## Requirements
+
+- **With Docker:** Docker Engine with Compose v2.20 or newer.
+- **Without Docker:** Node.js 20 or newer and Postgres 16 or newer with the `pgvector` extension.
+- **Sizing:** 1 vCPU, 1 GB RAM, and a few GB of disk are enough for one person or a small team. With 10,000 items, the daemon uses around 100 MB of RAM and Postgres around 100 MB. On a 1 GB host, add 1–2 GB of swap for migrations and database dumps.
+- **Semantic search (optional):** An OpenAI or OpenAI-compatible API key enables hybrid (keyword + vector) search. Without one, search is keyword-only (BM25).
+
+## Architecture
+
+A botnote instance has two runtime pieces:
+
+1. **The daemon (`botnote-server`):** A single Node.js process serving the web app, REST API, and MCP endpoint on port `4280`, plus background jobs (recurring task materialization, trash retention purge, session and notification pruning, and async embedding backfill).
+2. **Postgres 16+ with `pgvector`:** The only persistent state. All projects, tasks, memories, worklogs, accounts, sessions, API tokens, and search vectors live here. There is no Redis, message broker, or separate MCP process.
+
+When you use the `caddy` Compose profile, a third container (Caddy 2) terminates TLS and proxies traffic to the daemon.
+
+## What an instance serves
+
+| Path | What it is | Auth required |
+|---|---|---|
+| `/` | Web app (SPA) | Sign-in page when auth is enforced |
+| `/v1/*` | [REST API](../reference/rest-api.mdx) | Session cookie or `Authorization: Bearer bn_...` (except auth entry points) |
+| `/mcp` | [MCP server](../reference/mcp.mdx) (Streamable HTTP, stateless) | Same gate as `/v1/*` |
+| `/setup.md` | Agent-readable setup instructions for this instance | Public |
+| `/health` | Health check returning version and embedding status | Public |
+| `/docs` | Swagger UI (and `/docs/json` OpenAPI 3 spec) | Public; mounted only when `NODE_ENV` is not `production` (disabled in the Docker image) |
+
+## Operating your instance
+
+- [Configuration reference](./configuration.mdx) — every environment variable the daemon and Compose file read
+- [Authentication and security](./security.mdx) — when auth is enforced, loopback trust, trusted proxies, rate limits, and password resets
+- [Semantic search](./embeddings.mdx) — configuring OpenAI or OpenAI-compatible embeddings and running backfills
+- [Upgrading](./upgrading.mdx) — updating Docker images, migrations, rollbacks, and CI redeploys
+- [Backups and moving data](./backups.mdx) — Postgres dumps, S3/R2 uploads, and JSON Lines export/import
+- [Troubleshooting](./troubleshooting.mdx) — common startup, auth, proxy, database, and embedding errors

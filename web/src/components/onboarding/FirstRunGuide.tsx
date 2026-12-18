@@ -84,7 +84,15 @@ export function FirstRunGuide({ firstRun }: { firstRun: boolean }) {
           >
             Create a project by hand
           </button>
-          .
+          {" · "}
+          <a
+            href="https://botnote.net/docs/quickstart"
+            target="_blank"
+            rel="noreferrer"
+            className="text-kumo-link hover:underline"
+          >
+            Read the docs
+          </a>
         </p>
       </div>
     </div>
