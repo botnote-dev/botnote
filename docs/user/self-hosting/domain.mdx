@@ -52,6 +52,28 @@ docker compose --profile caddy ps
 curl -fsS https://notes.example.com/health
 ```
 
+### Trust the bundled Caddy
+
+botnote believes `X-Forwarded-For` only from the peers listed in `BOTNOTE_TRUST_PROXY`, and by default that list is empty. Until Caddy is on it, every visitor counts as one client: they share a single rate-limit bucket, and device-approval screens show Caddy's address.
+
+Caddy reaches botnote over the stack's own Docker network. Print that network's subnet:
+
+```bash
+docker network inspect botnote_default --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
+```
+
+Add the subnet it prints (for example `172.18.0.0/16`) to `.env`, then apply it:
+
+```dotenv
+BOTNOTE_TRUST_PROXY=172.18.0.0/16
+```
+
+```bash
+docker compose --profile caddy up -d
+```
+
+Only this stack's containers, and programs on the server itself through the port published on `127.0.0.1`, connect from that subnet. `docker compose down` removes the network, so check the subnet again after one; see [Tell botnote which proxy to trust](./reverse-proxy.mdx#3-tell-botnote-which-proxy-to-trust).
+
 ## 3. Create the owner account
 
 Open `https://notes.example.com` in your browser. Because `BOTNOTE_PUBLIC_URL` names a public host, sign-in is turned on automatically and the page prompts you to **Create the owner account**:

@@ -77,21 +77,56 @@ Route your domain to the `botnote` container on port `4280` over the shared Dock
 > [!TIP]
 > `/v1/export` and `/v1/import` stream JSON Lines. If you import large workspace dumps through a proxy, raise the proxy's request body limit (for example `client_max_body_size 100m` in nginx) and disable response buffering so streaming exports are not held in memory.
 
-## 3. Configure trusted proxies and client IP header
+## 3. Tell botnote which proxy to trust
 
-botnote uses the client IP for rate limiting and for showing the requesting address on device-approval screens. It only reads forwarded headers when the TCP peer matches `BOTNOTE_TRUST_PROXY`.
+botnote uses the client IP for rate limiting and for the address shown on device-approval screens. It reads `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto` only when the TCP peer is listed in `BOTNOTE_TRUST_PROXY`.
 
-`docker-compose.yml` already sets defaults that work for proxies on the same host or on a Docker network:
+`docker-compose.yml` ships with nobody on that list: its default is `loopback`, and inside a container no proxy ever connects from loopback. This is deliberate. A peer on the list can claim any client address, so a list that covered every private Docker range would let anything that reaches the port directly pick a new rate-limit bucket for each request.
+
+Until you set `BOTNOTE_TRUST_PROXY`, botnote still works behind your proxy, but it sees the proxy as its only client:
+
+- Every visitor shares one rate-limit bucket. Ten sign-in attempts within a minute, by anyone, block sign-in for everyone until the minute is over.
+- Device-approval screens show the proxy's address instead of the requesting device's.
+
+### Find the address your proxy connects from
+
+With the proxy running, open your site once, then list the peers botnote has seen:
+
+```bash
+docker compose logs botnote --since 10m | grep -o '"remoteAddress":"[^"]*"' | sort | uniq -c
+```
+
+`127.0.0.1` is the container's own health check. The other address is your proxy. Which address that is depends on where the proxy runs:
+
+| Where the proxy runs | Address botnote sees | Look it up with |
+|---|---|---|
+| On the same Linux host, forwarding to `127.0.0.1:4280` (nginx, Caddy, `cloudflared`) | The gateway of the Compose network, for example `172.18.0.1` | `docker network inspect botnote_default --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}'` |
+| In a container on a Docker network it shares with botnote (Traefik, Coolify, Dokploy) | The proxy container's address on that network, for example `172.20.0.3` | `docker network inspect <network> --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'` |
+| On another host | That host's address | — |
+
+### Set `BOTNOTE_TRUST_PROXY`
+
+Put the address in `.env` and recreate the container:
 
 ```dotenv
-BOTNOTE_TRUST_PROXY=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+BOTNOTE_TRUST_PROXY=172.18.0.1
 BOTNOTE_CLIENT_IP_HEADER=x-forwarded-for
 ```
 
-Adjust these in two cases:
+```bash
+docker compose up -d
+```
 
-- **Cloudflare in front of your proxy (orange cloud or Cloudflare Tunnel):** Set `BOTNOTE_CLIENT_IP_HEADER=cf-connecting-ip` in `.env` so rate limiting keys on each visitor's IP rather than Cloudflare's edge addresses.
-- **Proxy running on a different host with a public IP:** Add the proxy's IP or IPv4 CIDR to `BOTNOTE_TRUST_PROXY` (comma-separated, for example `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,203.0.113.10`).
+`BOTNOTE_TRUST_PROXY` takes a comma-separated list of IPv4 or IPv6 addresses and IPv4 CIDRs. Keep it as narrow as your setup allows:
+
+- **Proxy on the same host:** use the gateway address itself, and leave `BOTNOTE_BIND` at `127.0.0.1`. Everything that reaches the published port arrives from that gateway, so the port must stay reachable by the proxy only.
+- **Proxy in a container:** a container's address can change when it is recreated, so use the subnet of the network the proxy and botnote share rather than one address. Do not widen it to a whole private range such as `172.16.0.0/12`.
+- **Cloudflare in front of your proxy (orange cloud or Cloudflare Tunnel):** also set `BOTNOTE_CLIENT_IP_HEADER=cf-connecting-ip`, so rate limiting keys on each visitor's IP rather than on Cloudflare's edge addresses.
+
+To check the result, load the site again and rerun the `docker compose logs` command above: `remoteAddress` now shows the address your request came from (your own public address, or one of Cloudflare's when Cloudflare is in front) instead of the proxy's.
+
+> [!NOTE]
+> Docker assigns these addresses when it creates the network. They survive restarts, reboots, and image upgrades with `docker compose up -d`, but `docker compose down` removes the network, and the next `up` may be given a different range. After a `down`, look the address up again. A stale value is safe: botnote ignores the forwarded headers and goes back to seeing the proxy as its only client.
 
 > [!WARNING]
 > Only set `BOTNOTE_CLIENT_IP_HEADER=cf-connecting-ip` when Cloudflare actually terminates incoming requests. Other proxies pass a client-supplied `cf-connecting-ip` header straight through, which lets a caller spoof its rate-limit bucket. With `x-forwarded-for`, botnote reads the rightmost entry (the one your proxy appended). See [Authentication and security](./security.mdx) for details.

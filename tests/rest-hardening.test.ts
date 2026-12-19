@@ -501,6 +501,6 @@ describe("migration 0045: idempotency keys per author", () => {
     await db.execute(sql`INSERT INTO entities (kind, body, idempotency_key) VALUES ('note', '', 'no-author-key')`);
     await expect(
       db.execute(sql`INSERT INTO entities (kind, body, idempotency_key) VALUES ('note', '', 'no-author-key')`)
-    ).rejects.toThrow(/entities_ws_author_idem_unique/);
+    ).rejects.toMatchObject({ cause: { constraint: "entities_ws_author_idem_unique" } });
   });
 });

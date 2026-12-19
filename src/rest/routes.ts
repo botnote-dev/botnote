@@ -1210,7 +1210,9 @@ export async function registerRoutes(
 
   const ReviewParams = z.object({
     type: OkrReviewTypeEnum,
-    period: z.union([IsoWeekString, MonthString])
+    period: z.union([IsoWeekString, MonthString], {
+      error: "period must look like 2026-W44 or 2026-10"
+    })
   });
 
   app.get(

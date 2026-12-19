@@ -1840,7 +1840,7 @@ describe("botnote service", () => {
         INSERT INTO entities (project_id, kind, title, sequence_id)
         VALUES (${p.id}::uuid, 'task', 'collision', 40)
       `)
-    ).rejects.toThrow(/entities_project_seq_unique/);
+    ).rejects.toMatchObject({ cause: { constraint: "entities_project_seq_unique" } });
   });
 
   it("update rejects self-parenting and direct parent cycles", async () => {

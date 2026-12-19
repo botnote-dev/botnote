@@ -76,8 +76,18 @@ as soon as the tagged manifests reach users. Each publish step skips a version
 that is already on npm, so a run that failed halfway can simply be re-run
 (**Actions → Publish npm → Re-run jobs**).
 
+A manual run (**Run workflow**) is accepted from `main` or a `v*` tag only.
+From any other ref the job fails before it checks anything out, so an
+unreviewed branch cannot be published by picking it in the dropdown.
+
+The job publishes with the npm that ships with Node 24 and only checks that it
+is 11.5.1 or newer, the minimum for trusted publishing. It does not install
+npm at publish time.
+
 Branch push to `main` → `.github/workflows/ci.yml`: the same gates **minus**
-publish.
+publish, **plus** an audit of production dependencies
+(`pnpm audit --prod --audit-level high` for the root workspace and for `web/`).
+A high or critical advisory fails CI until the dependency is upgraded.
 
 Because publish runs the full test suite first, a broken commit fails CI and
 **does not publish** — a release is safe to retry after a fix + new tag.

@@ -58,7 +58,7 @@ If the web UI itself gets this error behind a reverse proxy, the proxy is rewrit
 Forwarded headers (`x-forwarded-for`, `x-forwarded-host`, `x-forwarded-proto`, and `cf-connecting-ip`) are honored **only** when the TCP peer matches `BOTNOTE_TRUST_PROXY`. Headers from any other peer are ignored.
 
 - **Daemon default:** `BOTNOTE_TRUST_PROXY=loopback` and `BOTNOTE_CLIENT_IP_HEADER=auto`.
-- **Docker Compose default:** `BOTNOTE_TRUST_PROXY=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` and `BOTNOTE_CLIENT_IP_HEADER=x-forwarded-for`.
+- **Docker Compose default:** `BOTNOTE_TRUST_PROXY=loopback` and `BOTNOTE_CLIENT_IP_HEADER=x-forwarded-for`. Inside a container no proxy connects from loopback, so no forwarded header is honored until you set `BOTNOTE_TRUST_PROXY` to the address your proxy connects from. See [Tell botnote which proxy to trust](./reverse-proxy.mdx#3-tell-botnote-which-proxy-to-trust).
 
 `BOTNOTE_CLIENT_IP_HEADER` controls which header names the client IP for rate limiting and device-approval requests:
 
