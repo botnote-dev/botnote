@@ -21,7 +21,7 @@ export const ProjectStatusEnum = z.enum(PROJECT_STATUSES);
 
 export const PriorityEnum = z.enum(["urgent", "high", "medium", "low", "none"]);
 export const RecurrenceAnchorEnum = z.enum(RECURRENCE_ANCHORS);
-export const RecurrenceFrequencyEnum = z.enum(["hourly", "daily", "weekly", "monthly", "yearly"]);
+export const RecurrenceFrequencyEnum = z.enum(["daily", "weekly", "monthly", "yearly"]);
 export const WeekdayEnum = z.enum(["MO", "TU", "WE", "TH", "FR", "SA", "SU"]);
 export const CanonicalTaskStatusEnum = z.enum([
   "open",

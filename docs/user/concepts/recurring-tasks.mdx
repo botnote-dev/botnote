@@ -23,7 +23,7 @@ Every recurrence rule has an `anchor` that determines how the next due date is c
 
 Rules are stored as standard iCalendar RRULE strings (for example `FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE,FR`) plus botnote scheduling metadata:
 
-- **Frequency (`preset`):** `hourly`, `daily`, `weekly`, `monthly`, or `yearly` (or pass a raw `rrule` string directly).
+- **Frequency (`preset`):** `daily`, `weekly`, `monthly`, or `yearly` (or pass a raw `rrule` string directly; see [Supported rules and limits](#supported-rules-and-limits)).
 - **`interval`:** Positive integer from `1` to `999` (default `1`).
 - **Selectors:** `byWeekday` (`MO`, `TU`, `WE`, `TH`, `FR`, `SA`, `SU`), `byMonthDay` (`1`–`31`), `bySetPos` (`-5`–`5`), `byMonth` (`1`–`12`).
 - **End condition:** Either `count` (total occurrences, `1`–`10000`) or `until` (end date), not both. Omit both to repeat indefinitely.
@@ -38,6 +38,22 @@ botnote keeps at most one active occurrence ahead by default and creates new row
 2. **Background materialization for `scheduled` rules:** At startup and every 5 minutes by default, the daemon materializes any active `scheduled`-anchor occurrences due through the end of today (`23:59:59.999`). Daily tasks and fixed meetings appear even when nobody checks off the previous one or opens the calendar first. On a self-hosted instance, `BOTNOTE_RECURRENCE_MATERIALIZE_INTERVAL_MS` tunes this interval (`0` disables the timer; see [Configuration reference](../self-hosting/configuration.mdx)).
 
 Future occurrences beyond today are never pre-created as database rows. Calendar views and `list_tasks` with `includeVirtualRecurrences: true` compute ephemeral virtual previews for upcoming `scheduled` dates without assigning `KEY-SEQ` numbers.
+
+A series that has fallen far behind (a first due date set well in the past, or a daemon that was off for a long time) does not flood the task list: one background pass creates at most the 10 most recent missed occurrences per series and skips the older ones. The skipped ones still count toward `count`.
+
+## Supported rules and limits
+
+Recurring tasks repeat by day, not by time of day. A rule outside these limits is refused with a `400` when you create or change it, and left out (reported as a conflict) when a workspace dump is imported.
+
+- **`FREQ`:** `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`. `HOURLY`, `MINUTELY` and `SECONDLY` are not supported.
+- **Parts:** `INTERVAL` (`1`–`999`), `COUNT` (`1`–`10000`), `UNTIL`, `WKST`, `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `BYSETPOS`, `BYYEARDAY` and `BYWEEKNO`. `BYHOUR`, `BYMINUTE`, `BYSECOND` and any other part are refused.
+- **Rules that never match:** a combination such as `BYMONTH=2;BYMONTHDAY=30`, or `FREQ=DAILY;INTERVAL=7;BYDAY=MO` starting on a Tuesday, is refused instead of stored.
+- **Start date:** the first due date can lie in the past, but not so far that the rule cannot reach today: about 54 years for a daily rule, longer for the others.
+- **Previews:** `includeVirtualRecurrences` covers at most 366 days ahead per request; a longer range returns `400`.
+
+A series created by an earlier version with a rule that is no longer supported (for example `FREQ=HOURLY`) ends the next time it would advance. Its existing occurrences stay as ordinary tasks; give the task a supported schedule to continue it.
+
+`metadata.recurrence` on a task is written by botnote and links the occurrence to its rule. A value sent in `metadata` when creating or updating a task is ignored.
 
 ## Editing, skipping, splitting, and stopping
 

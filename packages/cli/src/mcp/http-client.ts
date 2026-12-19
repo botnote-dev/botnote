@@ -525,7 +525,7 @@ export interface UpdateEntityBody {
 
 export interface RecurrenceBody {
   rrule?: string;
-  preset?: "hourly" | "daily" | "weekly" | "monthly" | "yearly";
+  preset?: "daily" | "weekly" | "monthly" | "yearly";
   interval?: number;
   byWeekday?: Array<"MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU">;
   byMonthDay?: number[];

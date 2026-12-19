@@ -66,7 +66,10 @@ async function runRest(): Promise<void> {
   const materializeRecurrences = async () => {
     try {
       const run = await withAdvisoryLock(pool, LOCK_KEYS.recurrenceMaterializer, () =>
-        materializeScheduledRecurrences(db, endOfToday(), 500)
+        materializeScheduledRecurrences(db, endOfToday(), 500, {
+          onRuleError: (ruleId, err) =>
+            app.log.error({ err, ruleId }, "recurrence rule failed to materialize; continuing with the rest")
+        })
       );
       if (!run.acquired) {
         app.log.debug("recurrence materializer skipped: another instance holds the lock");

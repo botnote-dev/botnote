@@ -1,5 +1,4 @@
 import { and, asc, desc, eq, lte, or, sql } from "drizzle-orm";
-import rrulePkg from "rrule";
 import type { Database, Executor } from "../db/client.js";
 import {
   entities,
@@ -10,6 +9,14 @@ import {
 } from "../db/schema.js";
 import { allDayDueAtInZone, normalizeDueAt } from "./dates.js";
 import { emit as emitNotification } from "./notifications.js";
+import {
+  assertUsableRRule,
+  buildRRule,
+  composeRRule,
+  RecurrenceRuleError,
+  withUntil,
+  type BoundedRRule
+} from "./rrule_guard.js";
 import { entityInScope, type Scope } from "./scope.js";
 import type {
   RecurrenceInput,
@@ -23,28 +30,14 @@ import { getWorkspaceSettings } from "./workspace_settings.js";
 type BaselineFields = { title?: string | null; body?: string; tags?: string[]; priority?: string };
 export type ContentFieldKey = "title" | "body" | "tags" | "priority";
 
-const { RRule } = rrulePkg;
-
-type WeekdayKey = "MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU";
-type Frequency = NonNullable<RecurrenceInput["preset"]>;
-
-const WEEKDAYS: Record<WeekdayKey, typeof RRule.MO> = {
-  MO: RRule.MO,
-  TU: RRule.TU,
-  WE: RRule.WE,
-  TH: RRule.TH,
-  FR: RRule.FR,
-  SA: RRule.SA,
-  SU: RRule.SU
-};
-
-const FREQUENCIES: Record<Frequency, number> = {
-  hourly: RRule.HOURLY,
-  daily: RRule.DAILY,
-  weekly: RRule.WEEKLY,
-  monthly: RRule.MONTHLY,
-  yearly: RRule.YEARLY
-};
+/**
+ * Most occurrences one rule may create in one materializer pass. A rule that
+ * owes more (a start date set years back, a daemon that was off for months)
+ * gets only its latest ones; the older misses are skipped, not created.
+ */
+export const MAX_OCCURRENCES_PER_RULE_PER_PASS = 10;
+/** Rules a pass looks at per unit of budget, so failing rules cannot crowd out healthy ones. */
+const CANDIDATES_PER_BUDGET = 10;
 
 interface RecurrenceMarker {
   ruleId: string;
@@ -84,25 +77,6 @@ function withRecurrenceMetadata(
   };
 }
 
-function normalizeRRuleText(raw: string): string {
-  const lines = raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const rruleLine = lines.find((line) => line.toUpperCase().startsWith("RRULE:")) ?? lines[0];
-  if (!rruleLine) throw new Error("recurrence rule is empty");
-  return rruleLine.replace(/^RRULE:/i, "");
-}
-
-function rruleLine(rule: InstanceType<typeof RRule>): string {
-  const line = rule
-    .toString()
-    .split(/\r?\n/)
-    .find((part) => part.startsWith("RRULE:"));
-  if (!line) throw new Error("rrule did not produce an RRULE line");
-  return line.slice("RRULE:".length);
-}
-
 /** The RRULE-shaping subset shared by RecurrenceInput and SplitRecurrenceInput. */
 type RRuleFieldsInput = Pick<
   RecurrenceInput,
@@ -110,48 +84,9 @@ type RRuleFieldsInput = Pick<
 >;
 
 function buildRRuleFromInput(input: RRuleFieldsInput, dtstart: Date): string {
-  if (input.rrule) {
-    const text = normalizeRRuleText(input.rrule);
-    try {
-      if (RRule.parseString(text).freq == null) throw new Error("FREQ is missing");
-    } catch (err) {
-      throw clientError(`invalid rrule "${input.rrule}": ${err instanceof Error ? err.message : String(err)}`, 400);
-    }
-    return text;
-  }
-  if (!input.preset) throw new Error("recurrence preset is required");
-
-  const options: ConstructorParameters<typeof RRule>[0] = {
-    freq: FREQUENCIES[input.preset],
-    interval: input.interval,
-    dtstart
-  };
-  if (input.byWeekday?.length) {
-    options.byweekday = input.byWeekday.map((day) => WEEKDAYS[day]);
-  }
-  if (input.byMonthDay?.length) options.bymonthday = input.byMonthDay;
-  if (input.bySetPos != null) options.bysetpos = input.bySetPos;
-  if (input.byMonth?.length) options.bymonth = input.byMonth;
-  if (input.until) options.until = input.until;
-  if (input.count) options.count = input.count;
-
-  return rruleLine(new RRule(options));
-}
-
-export function buildRRule(rule: Pick<RecurrenceRule, "rrule" | "dtstart">, dtstart = rule.dtstart) {
-  const parsed = RRule.parseString(rule.rrule);
-  return new RRule({ ...parsed, dtstart });
-}
-
-/**
- * Bound an existing RRULE with UNTIL at the fork point (used when freezing the
- * old rule during a split). UNTIL supersedes any COUNT the rule carried.
- */
-function applyUntilToRrule(rruleText: string, dtstart: Date, until: Date): string {
-  const parsed = RRule.parseString(rruleText);
-  delete parsed.count;
-  parsed.until = until;
-  return rruleLine(new RRule({ ...parsed, dtstart }));
+  if (input.rrule) return assertUsableRRule(input.rrule, dtstart);
+  if (!input.preset) throw clientError("provide either rrule or preset", 400);
+  return assertUsableRRule(composeRRule({ ...input, preset: input.preset }, dtstart), dtstart);
 }
 
 function maxDate(a: Date, b: Date): Date {
@@ -176,7 +111,7 @@ export function normalizeOccurrenceDueAt(
 }
 
 function countLimit(rule: RecurrenceRule): number | null {
-  return buildRRule(rule).options.count ?? null;
+  return buildRRule(rule).count;
 }
 
 function computeNextOccurrenceAt(
@@ -199,8 +134,6 @@ function computeNextScheduledAfter(rule: RecurrenceRule, after: Date): Date | nu
   return nextNormalizedAfter(rule, buildRRule(rule, rule.dtstart), after, after);
 }
 
-const MAX_SAME_DAY_SKIPS = 1000;
-
 /**
  * First occurrence after `cursor` whose normalized due date is strictly later
  * than `floor`. All-day normalization snaps to noon UTC, so a raw hit later on
@@ -209,17 +142,15 @@ const MAX_SAME_DAY_SKIPS = 1000;
  */
 function nextNormalizedAfter(
   rule: RecurrenceRule,
-  rrule: ReturnType<typeof buildRRule>,
+  rrule: BoundedRRule,
   cursor: Date,
   floor: Date
 ): Date | null {
-  let raw = rrule.after(cursor, false);
-  for (let i = 0; raw && i < MAX_SAME_DAY_SKIPS; i++) {
-    const due = normalizeOccurrenceDueAt(rule, raw);
-    if (due.getTime() > floor.getTime()) return due;
-    raw = rrule.after(raw, false);
-  }
-  return null;
+  const raw = rrule.first(
+    cursor,
+    (occurrence) => normalizeOccurrenceDueAt(rule, occurrence).getTime() > floor.getTime()
+  );
+  return raw ? normalizeOccurrenceDueAt(rule, raw) : null;
 }
 
 /** Internal fetch by id for rows already known to belong to a rule's workspace. */
@@ -230,49 +161,65 @@ async function fetchEntity(db: Executor, id: string): Promise<Entity> {
   return row;
 }
 
-/** Entry-point fetch: the caller's scope decides whether the id is visible at all. */
 function clientError(message: string, statusCode: number): Error {
   const err = new Error(message) as Error & { statusCode: number };
   err.statusCode = statusCode;
   return err;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Entry-point fetch: the caller's scope decides whether the id is visible at all. */
 async function fetchEntityInScope(scope: Scope, db: Database["db"], id: string): Promise<Entity> {
+  const row = await findEntityInScope(scope, db, id);
+  if (!row) throw clientError(`entity ${id} not found`, 404);
+  return row;
+}
+
+/** The rule belongs to this workspace and its series task is one the scope may see. */
+function ruleVisible(scope: Scope) {
+  return and(
+    eq(recurrenceRules.workspaceId, scope.workspaceId),
+    sql`${recurrenceRules.seriesId} IN (SELECT entities.id FROM entities WHERE ${entityInScope(scope)})`
+  )!;
+}
+
+function ruleInScope(scope: Scope, ruleId: string) {
+  return and(eq(recurrenceRules.id, ruleId), ruleVisible(scope));
+}
+
+async function findEntityInScope(scope: Scope, db: Executor, id: string): Promise<Entity | null> {
   const rows = await db
     .select()
     .from(entities)
     .where(and(eq(entities.id, id), entityInScope(scope)))
     .limit(1);
-  const row = rows[0];
-  if (!row) throw clientError(`entity ${id} not found`, 404);
-  return row;
+  return rows[0] ?? null;
 }
 
-function ruleInScope(scope: Scope, ruleId: string) {
-  return and(
-    eq(recurrenceRules.id, ruleId),
-    eq(recurrenceRules.workspaceId, scope.workspaceId),
-    sql`${recurrenceRules.seriesId} IN (SELECT entities.id FROM entities WHERE ${entityInScope(scope)})`
-  );
-}
-
+/**
+ * The rule a task belongs to, as far as `scope` may see it. The task's
+ * `metadata.recurrence.ruleId` is only a pointer: it never widens what the
+ * scope can reach, so a marker naming someone else's private rule finds nothing.
+ */
 export async function findRuleForTask(
+  scope: Scope,
   db: Database["db"],
   task: Entity,
   includeDisabled = true
 ): Promise<RecurrenceRule | null> {
   const marker = recurrenceMarker(task);
-  const cond = marker?.ruleId
-    ? eq(recurrenceRules.id, marker.ruleId)
-    : or(eq(recurrenceRules.currentOccurrenceId, task.id), eq(recurrenceRules.seriesId, task.id))!;
-  const where = includeDisabled ? cond : and(cond, eq(recurrenceRules.enabled, true));
+  const cond =
+    typeof marker?.ruleId === "string" && UUID_RE.test(marker.ruleId)
+      ? eq(recurrenceRules.id, marker.ruleId)
+      : or(eq(recurrenceRules.currentOccurrenceId, task.id), eq(recurrenceRules.seriesId, task.id))!;
   // A split leaves multiple rules per series (disabled history + one active),
   // so the seriesId/currentOccurrenceId fallback can match more than one. Prefer
   // the active rule, then the most recent. (The marker.ruleId branch is exact.)
   const rows = await db
     .select()
     .from(recurrenceRules)
-    .where(where)
+    .where(and(cond, ruleVisible(scope), includeDisabled ? undefined : eq(recurrenceRules.enabled, true)))
     .orderBy(desc(recurrenceRules.enabled), desc(recurrenceRules.createdAt))
     .limit(1);
   return rows[0] ?? null;
@@ -284,10 +231,10 @@ export async function getRecurrenceForTask(
   taskId: string
 ): Promise<RecurrenceDetails | null> {
   const task = await fetchEntityInScope(scope, db, taskId);
-  const rule = await findRuleForTask(db, task);
+  const rule = await findRuleForTask(scope, db, task);
   if (!rule) return null;
   const currentOccurrence = rule.currentOccurrenceId
-    ? await fetchEntity(db, rule.currentOccurrenceId).catch(() => null)
+    ? await findEntityInScope(scope, db, rule.currentOccurrenceId)
     : null;
   return { rule, currentOccurrence };
 }
@@ -316,10 +263,17 @@ export async function createRecurrenceRule(
   // Resolve timezone: explicit input wins; otherwise fall back to workspace tz.
   const timezone = input.timezone ?? (await getWorkspaceSettings(scope, db)).timezone;
 
-  const existingRule = await findRuleForTask(db, task);
-  const seriesId = existingRule?.seriesId ?? recurrenceMarker(task)?.seriesId ?? task.id;
+  const existingRule = await findRuleForTask(scope, db, task);
+  // A marker left by an earlier rule names the series only while that task is
+  // still there for this scope to see.
+  const markerSeriesId = recurrenceMarker(task)?.seriesId;
+  const markerSeries =
+    !existingRule && typeof markerSeriesId === "string" && UUID_RE.test(markerSeriesId)
+      ? await findEntityInScope(scope, db, markerSeriesId)
+      : null;
+  const seriesId = existingRule?.seriesId ?? markerSeries?.id ?? task.id;
   const rrule = buildRRuleFromInput(input, dtstart);
-  const nextOccurrenceRaw = buildRRule({ rrule, dtstart }).after(dtstart, false);
+  const nextOccurrenceRaw = buildRRule({ rrule, dtstart }).first(dtstart);
 
   // Build a partial rule shape for normalizeOccurrenceDueAt before the DB row exists.
   const ruleShape = { allDay: input.allDay ?? true, timezone };
@@ -345,7 +299,7 @@ export async function createRecurrenceRule(
       })
       .where(eq(recurrenceRules.id, existingRule.id))
       .returning();
-    if (!updated) throw new Error(`recurrence rule ${existingRule.id} not found`);
+    if (!updated) throw clientError(`recurrence rule ${existingRule.id} not found`, 404);
     rule = updated;
   } else {
     const [inserted] = await db
@@ -396,9 +350,9 @@ export async function updateRecurrenceRule(
 ): Promise<RecurrenceRule> {
   const rows = await db.select().from(recurrenceRules).where(ruleInScope(scope, ruleId)).limit(1);
   const current = rows[0];
-  if (!current) throw new Error(`recurrence rule ${ruleId} not found`);
+  if (!current) throw clientError(`recurrence rule ${ruleId} not found`, 404);
   const currentOccurrence = current.currentOccurrenceId
-    ? await fetchEntity(db, current.currentOccurrenceId)
+    ? await findEntityInScope(scope, db, current.currentOccurrenceId)
     : null;
   const dtstart = input.dtstart
     ? normalizeDueAt(input.dtstart)!
@@ -418,8 +372,17 @@ export async function updateRecurrenceRule(
     allDay: input.allDay ?? current.allDay,
     anchor: input.anchor ?? (current.anchor === "completion" ? "completion" : "scheduled")
   };
-  const rrule = input.rrule || input.preset ? buildRRuleFromInput(nextRRuleInput, dtstart) : current.rrule;
-  const nextOccurrenceRaw = buildRRule({ rrule, dtstart }).after(dtstart, false);
+  const enabled = input.enabled ?? current.enabled;
+  const changesRule = Boolean(input.rrule || input.preset);
+  // A rule left running goes through the same gate as a new one, since its
+  // start date may have moved. One that stays off may keep text this version
+  // no longer accepts.
+  const rrule = changesRule
+    ? buildRRuleFromInput(nextRRuleInput, dtstart)
+    : enabled
+      ? assertUsableRRule(current.rrule, dtstart)
+      : current.rrule;
+  const nextOccurrenceRaw = changesRule || enabled ? buildRRule({ rrule, dtstart }).first(dtstart) : null;
   const resolvedAllDay = input.allDay ?? current.allDay;
   const resolvedTimezone = input.timezone ?? current.timezone;
   const ruleShape = { allDay: resolvedAllDay, timezone: resolvedTimezone };
@@ -430,7 +393,7 @@ export async function updateRecurrenceRule(
   const [updated] = await db
     .update(recurrenceRules)
     .set({
-      enabled: input.enabled ?? current.enabled,
+      enabled,
       rrule,
       dtstart,
       timezone: resolvedTimezone,
@@ -441,7 +404,7 @@ export async function updateRecurrenceRule(
     })
     .where(eq(recurrenceRules.id, ruleId))
     .returning();
-  if (!updated) throw new Error(`recurrence rule ${ruleId} not found`);
+  if (!updated) throw clientError(`recurrence rule ${ruleId} not found`, 404);
   return updated;
 }
 
@@ -677,7 +640,15 @@ async function advanceRuleFromOccurrence(
   completedAt: Date
 ): Promise<Entity | null> {
   if (!rule.enabled) return null;
-  const nextDueAt = computeNextOccurrenceAt(rule, occurrence, completedAt);
+  let nextDueAt: Date | null;
+  try {
+    nextDueAt = computeNextOccurrenceAt(rule, occurrence, completedAt);
+  } catch (err) {
+    // A stored rule that can no longer be evaluated must not stop its
+    // occurrence from being closed: the series ends here instead.
+    if (!(err instanceof RecurrenceRuleError)) throw err;
+    nextDueAt = null;
+  }
   if (!nextDueAt) {
     await db
       .update(recurrenceRules)
@@ -706,6 +677,11 @@ async function advanceRuleFromOccurrence(
   return next;
 }
 
+export interface MaterializeHooks {
+  /** Called for a rule whose pass failed; the sweep carries on with the next rule. */
+  onRuleError?: (ruleId: string, err: unknown) => void;
+}
+
 /**
  * Create the occurrences every scheduled-anchor rule owes up to `upTo`.
  *
@@ -714,11 +690,16 @@ async function advanceRuleFromOccurrence(
  * pass overlapping the interval timer) skips rules already being advanced
  * instead of waiting and then re-generating the same occurrences with a
  * double-bumped generated_count.
+ *
+ * One rule never takes more than MAX_OCCURRENCES_PER_RULE_PER_PASS of the
+ * budget, and a rule that throws is reported and passed over, so neither a
+ * far-backdated series nor a broken one keeps the others from materializing.
  */
 export async function materializeScheduledRecurrences(
   db: Database["db"],
   upTo: Date,
-  limit = 100
+  limit = 100,
+  hooks: MaterializeHooks = {}
 ): Promise<Entity[]> {
   const due = () =>
     and(
@@ -731,26 +712,65 @@ export async function materializeScheduledRecurrences(
     .from(recurrenceRules)
     .where(due())
     .orderBy(asc(recurrenceRules.nextOccurrenceAt))
-    .limit(limit);
+    .limit(limit * CANDIDATES_PER_BUDGET);
 
   const created: Entity[] = [];
   for (const { id } of candidates) {
     if (created.length >= limit) break;
-    const budget = limit - created.length;
-    const batch = await db.transaction(async (tx) => {
-      const [rule] = await tx
-        .select()
-        .from(recurrenceRules)
-        .where(and(eq(recurrenceRules.id, id), due()))
-        .limit(1)
-        .for("update", { skipLocked: true });
-      if (!rule) return [];
-      return materializeRule(tx, rule, upTo, budget);
-    });
-    created.push(...batch);
+    const budget = Math.min(limit - created.length, MAX_OCCURRENCES_PER_RULE_PER_PASS);
+    try {
+      const batch = await db.transaction(async (tx) => {
+        const [rule] = await tx
+          .select()
+          .from(recurrenceRules)
+          .where(and(eq(recurrenceRules.id, id), due()))
+          .limit(1)
+          .for("update", { skipLocked: true });
+        if (!rule) return [];
+        return materializeRule(tx, rule, upTo, budget);
+      });
+      created.push(...batch);
+    } catch (err) {
+      hooks.onRuleError?.(id, err);
+      // An unusable RRULE fails the same way on every pass: end the series
+      // rather than let it sit at the head of the queue forever.
+      if (err instanceof RecurrenceRuleError) await endUnusableRule(db, id, hooks);
+    }
   }
 
   return created;
+}
+
+async function endUnusableRule(db: Database["db"], ruleId: string, hooks: MaterializeHooks): Promise<void> {
+  try {
+    await db
+      .update(recurrenceRules)
+      .set({ enabled: false, nextOccurrenceAt: null, endedAt: new Date() })
+      .where(eq(recurrenceRules.id, ruleId));
+  } catch (err) {
+    hooks.onRuleError?.(ruleId, err);
+  }
+}
+
+/**
+ * The normalized due dates a rule owes from its nextOccurrenceAt through
+ * `upTo`, oldest first, following the same chain the materializer walks one
+ * occurrence at a time.
+ */
+function owedDueDates(rule: RecurrenceRule, upTo: Date): Date[] {
+  if (!rule.nextOccurrenceAt) return [];
+  let last = normalizeOccurrenceDueAt(rule, rule.nextOccurrenceAt);
+  if (last.getTime() > upTo.getTime()) return [];
+  const owed = [last];
+  buildRRule(rule).scan(last, false, (occurrence) => {
+    const due = normalizeOccurrenceDueAt(rule, occurrence);
+    if (due.getTime() <= last.getTime()) return true;
+    if (due.getTime() > upTo.getTime()) return false;
+    owed.push(due);
+    last = due;
+    return true;
+  });
+  return owed;
 }
 
 async function materializeRule(
@@ -765,13 +785,29 @@ async function materializeRule(
     fetchEntity(db, rule.seriesId)
   );
 
+  // Fast-forward a rule that owes more than one pass may create: keep its
+  // latest occurrences and count the older misses as generated, so COUNT and
+  // occurrenceIndex stay in step with the rule's own expansion.
+  const count = countLimit(rule);
+  const owed = owedDueDates(rule, upTo);
+  const allowed = count == null ? owed.length : Math.min(owed.length, Math.max(0, count - rule.generatedCount));
+  const skipped = allowed - MAX_OCCURRENCES_PER_RULE_PER_PASS;
+  if (skipped > 0) {
+    const [advanced] = await db
+      .update(recurrenceRules)
+      .set({ generatedCount: rule.generatedCount + skipped, nextOccurrenceAt: owed[skipped] })
+      .where(eq(recurrenceRules.id, rule.id))
+      .returning();
+    if (!advanced) return created;
+    rule = advanced;
+  }
+
   while (
     rule.enabled &&
     rule.nextOccurrenceAt &&
     rule.nextOccurrenceAt.getTime() <= upTo.getTime() &&
     created.length < limit
   ) {
-    const count = countLimit(rule);
     if (count != null && rule.generatedCount >= count) {
       await db
         .update(recurrenceRules)
@@ -807,12 +843,13 @@ async function materializeRule(
 }
 
 export async function advanceRecurrenceOnCompletion(
+  scope: Scope,
   db: Database["db"],
   occurrence: Entity,
   completedAt = occurrence.completedAt ?? new Date()
 ): Promise<Entity | null> {
   if (occurrence.kind !== "task") return null;
-  const rule = await findRuleForTask(db, occurrence, false);
+  const rule = await findRuleForTask(scope, db, occurrence, false);
   if (!rule) return null;
   if (rule.currentOccurrenceId && rule.currentOccurrenceId !== occurrence.id) return null;
   return advanceRuleFromOccurrence(db, rule, occurrence, completedAt);
@@ -829,7 +866,7 @@ export async function skipOccurrence(
   if (task.status === "done" || task.status === "rejected") {
     throw clientError("this occurrence is already closed", 409);
   }
-  const own = await findRuleForTask(db, task);
+  const own = await findRuleForTask(scope, db, task);
   // Changing the schedule of a scheduled series freezes its rule and leaves
   // the live occurrence on it; the rule that replaced it carries the series on.
   const rule = own?.enabled
@@ -911,7 +948,7 @@ export async function stopRecurrence(
     })
     .where(ruleInScope(scope, ruleId))
     .returning();
-  if (!updated) throw new Error(`recurrence rule ${ruleId} not found`);
+  if (!updated) throw clientError(`recurrence rule ${ruleId} not found`, 404);
   return updated;
 }
 
@@ -954,7 +991,7 @@ export async function splitRecurrence(
     if (!oldRule) throw clientError(`recurrence rule ${ruleId} not found`, 404);
     if (!oldRule.enabled) throw clientError("only an active recurrence can be split", 409);
     if (!oldRule.currentOccurrenceId) {
-      throw new Error("recurrence has no current occurrence to fork from");
+      throw clientError("recurrence has no current occurrence to fork from", 409);
     }
 
     const occRows = await tx
@@ -963,7 +1000,7 @@ export async function splitRecurrence(
       .where(eq(entities.id, oldRule.currentOccurrenceId))
       .limit(1);
     const current = occRows[0];
-    if (!current) throw new Error("recurrence has no current occurrence to fork from");
+    if (!current) throw clientError("recurrence has no current occurrence to fork from", 409);
 
     const forkAfter = current.dueAt ?? oldRule.dtstart;
     const allDay = input.allDay ?? oldRule.allDay;
@@ -987,7 +1024,7 @@ export async function splitRecurrence(
       nextOccurrenceAt = null;
       generatedCount = oldRule.generatedCount;
     } else {
-      const firstRaw = buildRRule({ rrule: newRrule, dtstart: forkAfter }).after(forkAfter, false);
+      const firstRaw = buildRRule({ rrule: newRrule, dtstart: forkAfter }).first(forkAfter);
       if (!firstRaw) {
         throw clientError("new recurrence has no occurrences after the fork point", 400);
       }
@@ -1006,7 +1043,7 @@ export async function splitRecurrence(
       .update(recurrenceRules)
       .set({
         enabled: false,
-        rrule: applyUntilToRrule(oldRule.rrule, oldRule.dtstart, forkAfter),
+        rrule: withUntil(oldRule.rrule, oldRule.dtstart, forkAfter),
         currentOccurrenceId: anchor === "completion" ? null : oldRule.currentOccurrenceId,
         lastOccurrenceAt: current.dueAt ?? oldRule.dtstart,
         nextOccurrenceAt: null,

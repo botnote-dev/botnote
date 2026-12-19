@@ -18,7 +18,8 @@ import type { Database } from "../db/client.js";
 import { entities, recurrenceExceptions, recurrenceRules, type Entity } from "../db/schema.js";
 import { blockersFor, type WithBlockers } from "./blockers.js";
 import { hierarchyFor, type WithHierarchy } from "./hierarchy.js";
-import { buildRRule, normalizeOccurrenceDueAt } from "./recurrence.js";
+import { normalizeOccurrenceDueAt } from "./recurrence.js";
+import { buildRRule, RecurrenceRuleError } from "./rrule_guard.js";
 import { resolveAssignee } from "./members.js";
 import { entityInScope, type Scope } from "./scope.js";
 import type { TasksRangeInput } from "./types.js";
@@ -39,6 +40,12 @@ export interface VirtualOccurrence {
 }
 
 export type ListedTask = WithHierarchy<WithBlockers<Entity>>;
+
+function clientError(message: string, statusCode: number): Error {
+  const err = new Error(message) as Error & { statusCode: number };
+  err.statusCode = statusCode;
+  return err;
+}
 
 export interface TasksRangeResult {
   scheduled: ListedTask[];
@@ -85,6 +92,7 @@ export async function tasksRange(
   db: Database["db"],
   input: TasksRangeInput
 ): Promise<TasksRangeResult> {
+  assertVirtualWindow(input);
   const now = new Date();
 
   // The assignee is part of the base scope, not of one pass: every bucket
@@ -275,6 +283,38 @@ export async function tasksRange(
   };
 }
 
+/** Longest span of future dates one read may preview recurring occurrences for. */
+export const MAX_VIRTUAL_WINDOW_DAYS = 366;
+/** Previews one rule may contribute to a read: a daily rule across the whole window. */
+const MAX_VIRTUAL_OCCURRENCES_PER_RULE = MAX_VIRTUAL_WINDOW_DAYS;
+const MAX_VIRTUAL_OCCURRENCES = 5000;
+const VIRTUAL_EXPANSION_BUDGET_MS = 250;
+
+/** The future part of the requested range, or null when there is nothing to preview. */
+function virtualWindow(
+  input: TasksRangeInput,
+  now: Date
+): { windowStart: Date; windowEnd: Date } | null {
+  if (!input.includeVirtualRecurrences || !input.to) return null;
+  const windowStart = new Date(Math.max(input.from ? new Date(input.from).getTime() : now.getTime(), now.getTime()));
+  const windowEnd = new Date(input.to);
+  if (windowStart.getTime() >= windowEnd.getTime()) return null;
+  return { windowStart, windowEnd };
+}
+
+/** Refuse a preview window nobody can read and every rule would have to be expanded across. */
+function assertVirtualWindow(input: TasksRangeInput): void {
+  const window = virtualWindow(input, new Date());
+  if (!window) return;
+  const days = (window.windowEnd.getTime() - window.windowStart.getTime()) / 86_400_000;
+  if (days > MAX_VIRTUAL_WINDOW_DAYS) {
+    throw clientError(
+      `includeVirtualRecurrences previews at most ${MAX_VIRTUAL_WINDOW_DAYS} days ahead; narrow from/to or turn it off`,
+      400
+    );
+  }
+}
+
 /**
  * Compute "ghost" virtual occurrences for all active scheduled-anchor
  * recurrence rules within the query window.  These are NOT stored in the DB;
@@ -291,13 +331,9 @@ async function expandVirtualOccurrences(
   realScheduled: Entity[],
   assignee: SQL | null
 ): Promise<VirtualOccurrence[]> {
-  // Guard: feature must be explicitly requested and a horizon must be present.
-  if (!input.includeVirtualRecurrences || !input.to) return [];
-
-  const now = new Date();
-  const windowStart = new Date(Math.max((input.from ? new Date(input.from).getTime() : now.getTime()), now.getTime()));
-  const windowEnd = new Date(input.to);
-  if (windowStart.getTime() >= windowEnd.getTime()) return [];
+  const window = virtualWindow(input, new Date());
+  if (!window) return [];
+  const { windowStart, windowEnd } = window;
 
   // --- Query 1: candidate rules (enabled, scheduled, not ended before window) ---
   const candidateRules = await db
@@ -405,6 +441,7 @@ async function expandVirtualOccurrences(
 
   // --- Expand per rule ---
   const virtuals: VirtualOccurrence[] = [];
+  const deadline = performance.now() + VIRTUAL_EXPANSION_BUDGET_MS;
 
   for (const rule of candidateRules) {
     const displaySourceId = rule.currentOccurrenceId ?? rule.seriesId;
@@ -427,9 +464,20 @@ async function expandVirtualOccurrences(
         ? ((baseline.priority as string) ?? "none")
         : displaySource.priority;
 
-    // Expand RRule within window
-    const rruleInstance = buildRRule(rule, rule.dtstart);
-    const rawDates = rruleInstance.between(windowStart, windowEnd, true);
+    // Expand RRule within window. A stored rule that is unsupported or too
+    // costly to evaluate shows no previews instead of failing the whole read.
+    if (virtuals.length >= MAX_VIRTUAL_OCCURRENCES || performance.now() > deadline) break;
+    let rawDates: Date[];
+    try {
+      rawDates = buildRRule(rule, rule.dtstart).between(
+        windowStart,
+        windowEnd,
+        Math.min(MAX_VIRTUAL_OCCURRENCES_PER_RULE, MAX_VIRTUAL_OCCURRENCES - virtuals.length)
+      );
+    } catch (err) {
+      if (err instanceof RecurrenceRuleError) continue;
+      throw err;
+    }
 
     const blockedTimes = blockedByRule.get(rule.id);
     const realTimes = realByRule.get(rule.id);

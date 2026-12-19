@@ -18,6 +18,7 @@ import {
 } from "../db/schema.js";
 import { VERSION } from "../version.js";
 import { findParentCycles } from "./hierarchy.js";
+import { assertUsableRRule, RecurrenceRuleError } from "./rrule_guard.js";
 import { assertOwner, type Scope } from "./scope.js";
 import { ContentLanguageEnum, EntityKindEnum, Uuid } from "./types.js";
 
@@ -737,12 +738,26 @@ class Importer {
       this.conflict("recurrence_rule", r.id, `series task ${r.seriesId} is not in the target workspace`);
       return false;
     });
+    // A dump is untrusted input: a rule the API would refuse is left out, or
+    // the materializer would be handed it on the next start.
+    const usable = new Map<string, string>();
+    fresh = fresh.filter((r) => {
+      try {
+        usable.set(r.id, assertUsableRRule(r.rrule, r.dtstart));
+        return true;
+      } catch (err) {
+        if (!(err instanceof RecurrenceRuleError)) throw err;
+        this.conflict("recurrence_rule", r.id, err.message);
+        return false;
+      }
+    });
     if (fresh.length === 0) return;
     const inserted = await this.db
       .insert(recurrenceRules)
       .values(
         fresh.map((r) => ({
           ...r,
+          rrule: usable.get(r.id)!,
           workspaceId: this.scope.workspaceId,
           currentOccurrenceId:
             r.currentOccurrenceId && known.has(r.currentOccurrenceId) ? r.currentOccurrenceId : null
