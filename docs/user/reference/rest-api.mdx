@@ -246,7 +246,7 @@ On a trusted local daemon (`http://127.0.0.1:4280`), you can omit the
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | `POST` | `/v1/search` | Auth | [Hybrid search](../concepts/search.mdx) (BM25 + cosine + time decay via RRF). Returns `{ hits, embeddingUsed }`. |
-| `POST` | `/v1/tasks/range` | Auth | Tasks split into `scheduled`, `overdue`, `backlog` and optional `virtualOccurrences` for `[from, to)`. |
+| `POST` | `/v1/tasks/range` | Auth | Tasks split into `scheduled`, `overdue`, `backlog` and optional `virtualOccurrences` for `[from, to)`. With `includeVirtualRecurrences`, the future part of the range may span at most 366 days (`400` beyond that). |
 | `POST` | `/v1/recent` | Auth | Recent entities newest first, filterable by `projectId`, `since`, `kinds`, `tags`, `hasParent`, with `limit` and `offset`. |
 | `POST` | `/v1/stats` | Auth | Count entities, optionally grouped by `project`, `kind`, `status`, `tag` or `month`. |
 

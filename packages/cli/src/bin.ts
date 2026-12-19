@@ -210,7 +210,7 @@ Usage:
                                            Search tasks, memories and worklog entries
 
   botnote task "<title>" --project KEY [--due YYYY-MM-DD] [--priority P]
-                       [--repeat hourly|daily|weekly|monthly|yearly] [--interval N]
+                       [--repeat daily|weekly|monthly|yearly] [--interval N]
                        [--on MO,WE] [--anchor scheduled|completion]
                        [--count N] [--until YYYY-MM-DD]
                                            Create a task

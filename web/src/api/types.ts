@@ -172,7 +172,7 @@ export interface TasksRangeResult {
   virtualOccurrences: VirtualOccurrence[];
 }
 
-export type RecurrencePreset = "hourly" | "daily" | "weekly" | "monthly" | "yearly";
+export type RecurrencePreset = "daily" | "weekly" | "monthly" | "yearly";
 export type RecurrenceAnchor = "scheduled" | "completion";
 export type RecurrenceWeekday = "MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU";
 

@@ -41,6 +41,19 @@ function notFound(id: string): Error {
   return clientError(`entity ${id} not found`, 404);
 }
 
+/**
+ * `metadata.recurrence` ties a task to its recurrence rule and is written by
+ * the recurrence service alone. A caller's copy is dropped, so nobody can
+ * point their task at a rule that is not theirs.
+ */
+function withoutReservedMetadata<T extends Record<string, unknown> | undefined>(
+  metadata: T
+): T | Record<string, unknown> {
+  if (!metadata || !("recurrence" in metadata)) return metadata;
+  const { recurrence: _reserved, ...rest } = metadata;
+  return rest;
+}
+
 /** Writes against a trashed entity are refused until it is restored. */
 function inTrash(): Error {
   return clientError("entity is in trash; restore first", 409);
@@ -226,7 +239,7 @@ export async function write(
         actorTokenId: input.actorTokenId ?? null,
         authorUserId: scope.userId ?? null,
         assigneeUserId,
-        metadata: input.metadata,
+        metadata: withoutReservedMetadata(input.metadata),
         dueAt: normalizeDueAt(input.dueAt),
         priority: input.priority,
         pinned: input.pinned,
@@ -387,6 +400,13 @@ export async function update(
   delete set.bodyAppend;
   if (fields.dueAt !== undefined) {
     set.dueAt = normalizeDueAt(fields.dueAt);
+  }
+  if (fields.metadata !== undefined) {
+    // Replacing metadata keeps the stored recurrence marker and ignores the caller's.
+    set.metadata = sql`${JSON.stringify(withoutReservedMetadata(fields.metadata))}::jsonb
+      || CASE WHEN jsonb_exists(${entities.metadata}, 'recurrence')
+           THEN jsonb_build_object('recurrence', ${entities.metadata} -> 'recurrence')
+           ELSE '{}'::jsonb END`;
   }
 
   // Determine which content fields are being changed and capture pre-edit snapshot
@@ -627,7 +647,7 @@ export async function update(
   if (row.kind === "task" && (thisOnlyFields.length > 0 || futureFields.length > 0)) {
     const marker = recurrenceMarker(row);
     if (marker?.role === "occurrence" && marker.ruleId) {
-      const rule = await findRuleForTask(db, row);
+      const rule = await findRuleForTask(scope, db, row);
       if (rule) {
         if (thisOnlyFields.length > 0 && preEditSnapshot) {
           const preEdit = preEditSnapshot as Record<string, unknown>;
@@ -644,7 +664,7 @@ export async function update(
   }
 
   if (enteredDone && row.kind === "task") {
-    await advanceRecurrenceOnCompletion(db, row);
+    await advanceRecurrenceOnCompletion(scope, db, row);
   }
   return row;
 }

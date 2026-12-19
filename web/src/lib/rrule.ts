@@ -1,7 +1,6 @@
 import type { RecurrencePreset, RecurrenceWeekday } from "../api/types";
 
 export const RECURRENCE_PRESETS: RecurrencePreset[] = [
-  "hourly",
   "daily",
   "weekly",
   "monthly",
@@ -62,14 +61,12 @@ export function parseRRule(rrule: string): {
 }
 
 export const RECURRENCE_LABEL: Record<RecurrencePreset, string> = {
-  hourly: "Hourly",
   daily: "Daily",
   weekly: "Weekly",
   monthly: "Monthly",
   yearly: "Yearly"
 };
 export const RECURRENCE_UNIT: Record<RecurrencePreset, string> = {
-  hourly: "hour",
   daily: "day",
   weekly: "week",
   monthly: "month",

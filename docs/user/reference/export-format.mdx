@@ -123,7 +123,7 @@ full count in `conflictsTotal`):
 | `entity` | UUID already exists in another workspace; `projectId` not in target workspace; unique constraint on `idempotencyKey` or `KEY-SEQ`. | Skipped and reported. |
 | `entity` | `parentId` is missing from both the dump and the target workspace, or forms a parent cycle. | Entity is imported with `parentId: null`; conflict is reported. |
 | `edge` | Either endpoint is missing from the target workspace, or a `parent_of` edge would create a cycle. | Edge is skipped and reported. |
-| `recurrence_rule` | UUID already exists in another workspace; `seriesId` not in target workspace; series already has an enabled rule. | Rule is skipped and reported. |
+| `recurrence_rule` | UUID already exists in another workspace; `seriesId` not in target workspace; series already has an enabled rule; `rrule` is outside the [supported rules and limits](../concepts/recurring-tasks.mdx#supported-rules-and-limits). | Rule is skipped and reported. |
 | `recurrence_exception` | `ruleId` not in target workspace, or unique constraint rejection. | Exception is skipped and reported. |
 | `entity_revision` | `entityId` not in target workspace, or revision number already exists for that entity. | Revision is skipped and reported. |
 

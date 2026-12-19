@@ -307,7 +307,9 @@ const RecurrenceSpec = z.object({
     .string()
     .min(1)
     .max(1000)
-    .describe("RRULE such as FREQ=WEEKLY;BYDAY=MO. COUNT= or UNTIL= ends the series."),
+    .describe(
+      "RRULE such as FREQ=WEEKLY;BYDAY=MO. FREQ is DAILY, WEEKLY, MONTHLY or YEARLY; no BYHOUR/BYMINUTE/BYSECOND. COUNT= or UNTIL= ends the series."
+    ),
   anchor: z
     .enum(RECURRENCE_ANCHORS)
     .optional()
