@@ -143,6 +143,18 @@ gh run list --workflow=publish-image.yml --limit 3
 curl -fsS https://mert.botnote.net/health
 ```
 
+## CI and dependencies
+
+- Pin every third-party GitHub Action to a full 40-character commit SHA, with
+  the version in a trailing comment (`uses: actions/checkout@<sha> # v6.1.0`).
+  Look the SHA up (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`);
+  NEVER write one from memory.
+- CI runs `pnpm audit --prod --audit-level high` for the root workspace and for
+  `web/`. Clear a finding by upgrading the dependency, not by ignoring the
+  advisory.
+- NEVER install a tool at an unpinned version (`@latest`) in a workflow that
+  publishes.
+
 ## Style
 
 - No comments unless WHY is non-obvious. Names carry meaning.
