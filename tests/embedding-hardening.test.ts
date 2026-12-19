@@ -644,15 +644,20 @@ describe("embedding worker: bounded sweep", () => {
     const second = await svc.enqueueMissing(700);
     expect(second).toEqual({ enqueued: total - 700, pendingCount: total });
 
+    const lastRowResult = await db.execute<{ id: string; title: string; body: string }>(
+      sql`SELECT id, title, body FROM entities WHERE kind = 'note' AND title IS NOT NULL ORDER BY id DESC LIMIT 1`
+    );
+    const lastRow = lastRowResult.rows[0]!;
+
     // Text is read per batch, so an edit made while a row waits is what gets embedded.
-    await db.execute(sql`UPDATE entities SET body = 'edited while queued' WHERE title = 'row 1150'`);
+    await db.execute(sql`UPDATE entities SET body = 'edited while queued' WHERE id = ${lastRow.id}`);
     release();
     await svc.drain(30000);
 
     expect(Math.max(...batchSizes)).toBeLessThanOrEqual(100);
     expect(batchSizes.reduce((a, b) => a + b, 0)).toBe(total);
-    expect(seen).toContain("row 1150\nedited while queued");
-    expect(seen).not.toContain("row 1150\noriginal body 1150");
+    expect(seen).toContain(`${lastRow.title}\nedited while queued`);
+    expect(seen).not.toContain(`${lastRow.title}\n${lastRow.body}`);
     const missing = await db.execute<{ n: number }>(
       sql`SELECT count(*)::int AS n FROM entities WHERE body_vec IS NULL AND kind = 'note' AND title IS NOT NULL`
     );

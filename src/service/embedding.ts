@@ -145,6 +145,8 @@ export class EmbeddingService {
   private queue: Job[] = [];
   private pending = new Map<string, Job>();
   private inFlight = new Set<string>();
+  /** Ids embedded while a sweep SELECT is in flight, so the sweep does not re-queue them from its stale snapshot. */
+  private activeSweepCompleted = new Set<Set<string>>();
   /** Rows the worker gave up on, and when a sweep may try each again. */
   private cooldown = new Map<string, { failures: number; until: number }>();
   private working = false;
@@ -428,30 +430,36 @@ export class EmbeddingService {
     opts: { retryFailed?: boolean } = {}
   ): Promise<{ enqueued: number; pendingCount: number }> {
     if (!this.embedBatch) return { enqueued: 0, pendingCount: this.pendingCount() };
+    const completedDuringSweep = new Set<string>();
+    this.activeSweepCompleted.add(completedDuringSweep);
     let enqueued = 0;
     let after: string | null = null;
-    while (enqueued < limit) {
-      const page: Array<{ id: string }> = await this.db
-        .select({ id: entitiesTable.id })
-        .from(entitiesTable)
-        .where(
-          and(
-            inArray(entitiesTable.kind, ["task", "note"]),
-            isNull(entitiesTable.bodyVec),
-            sql`length(btrim(coalesce(${entitiesTable.title}, '') || ${entitiesTable.body}, E' \\n\\r\\t')) > 0`,
-            after ? gt(entitiesTable.id, after) : undefined
+    try {
+      while (enqueued < limit) {
+        const page: Array<{ id: string }> = await this.db
+          .select({ id: entitiesTable.id })
+          .from(entitiesTable)
+          .where(
+            and(
+              inArray(entitiesTable.kind, ["task", "note"]),
+              isNull(entitiesTable.bodyVec),
+              sql`length(btrim(coalesce(${entitiesTable.title}, '') || ${entitiesTable.body}, E' \\n\\r\\t')) > 0`,
+              after ? gt(entitiesTable.id, after) : undefined
+            )
           )
-        )
-        .orderBy(asc(entitiesTable.id))
-        .limit(SWEEP_PAGE_SIZE);
-      for (const row of page) {
-        if (enqueued >= limit) break;
-        if (this.pending.has(row.id) || this.inFlight.has(row.id)) continue;
-        if (!opts.retryFailed && this.coolingDown(row.id)) continue;
-        if (this.add(row.id, null)) enqueued++;
+          .orderBy(asc(entitiesTable.id))
+          .limit(SWEEP_PAGE_SIZE);
+        for (const row of page) {
+          if (enqueued >= limit) break;
+          if (this.pending.has(row.id) || this.inFlight.has(row.id) || completedDuringSweep.has(row.id)) continue;
+          if (!opts.retryFailed && this.coolingDown(row.id)) continue;
+          if (this.add(row.id, null)) enqueued++;
+        }
+        if (page.length < SWEEP_PAGE_SIZE) break;
+        after = page[page.length - 1]!.id;
       }
-      if (page.length < SWEEP_PAGE_SIZE) break;
-      after = page[page.length - 1]!.id;
+    } finally {
+      this.activeSweepCompleted.delete(completedDuringSweep);
     }
     this.tick();
     return { enqueued, pendingCount: this.pendingCount() };
@@ -567,6 +575,7 @@ export class EmbeddingService {
           batch.map((job, i) => setBodyVec(this.db, job.id, assertVector(vectors[i])))
         );
         for (const job of batch) {
+          for (const set of this.activeSweepCompleted) set.add(job.id);
           this.inFlight.delete(job.id);
           this.cooldown.delete(job.id);
         }
