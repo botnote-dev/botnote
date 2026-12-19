@@ -1,7 +1,7 @@
 # botnote
 
-Command-line client for [botnote](https://botnote.net),
-the agent-first task + memory store.
+Command-line client and MCP handler for [botnote](https://botnote.net),
+the open-source task manager for agents.
 
 This package only talks to a botnote daemon over HTTP. The daemon itself ships
 separately as [`botnote-server`](https://www.npmjs.com/package/botnote-server).

@@ -12,7 +12,7 @@
     {
       "name": "botnote",
       "source": "./plugins/botnote",
-      "description": "Notion for bots — MCP server + slash commands + curator subagent.",
+      "description": "Open-source task manager for agents — MCP server, slash commands, and curator subagent.",
       "homepage": "https://botnote.net",
       "keywords": [
         "notes",
