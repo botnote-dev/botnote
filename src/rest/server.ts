@@ -269,7 +269,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
           title: "botnote",
           version: VERSION,
           description:
-            "Notion for bots. A lightweight, agent-first project + notes + memory store."
+            "Open-source task manager for agents — shared tasks, worklogs, memory, and OKRs."
         },
         servers: [
           {
