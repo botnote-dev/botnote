@@ -158,7 +158,11 @@ npx botnote setup --url https://notes.example.com
 | `--token-stdin` | Read the API token from stdin instead of asking for browser approval. |
 
 For an instance that needs a token, setup uses `BOTNOTE_TOKEN` or a token saved
-for the same URL. Without one it prints a link and a code; you approve the
+for the same URL. `BOTNOTE_TOKEN` counts as belonging to the instance the
+environment already points at (`BOTNOTE_URL`, else the saved URL, else the
+local default): a `--url` naming any other instance is never sent it, and setup
+says so. To use the variable with `--url`, set `BOTNOTE_URL` to the same
+address. Without a token it prints a link and a code; you approve the
 machine in a browser where you are signed in, and setup saves the new token to
 the config file. `--check` cannot be combined with `--remove`, and
 `--token-stdin` cannot be combined with either. Setup records what it wrote in
@@ -454,7 +458,7 @@ command exits `3` when the import finished with conflicts.
 | Variable | Effect |
 |---|---|
 | `BOTNOTE_URL` | Instance URL. Overrides the config file. Default `http://127.0.0.1:4280`. |
-| `BOTNOTE_TOKEN` | API token. Overrides the config file. Not needed for a trusted local daemon. |
+| `BOTNOTE_TOKEN` | API token. Overrides the config file. Not needed for a trusted local daemon. `botnote setup --url` sends it only to the instance `BOTNOTE_URL` or the config file names. |
 | `BOTNOTE_PROJECT` | Default project key for `task` and `remember`. Not used as a filter by `today`, `tasks` or `search`. |
 | `BOTNOTE_DEBUG` | `1` or `true` behaves like `--verbose`. |
 | `NO_COLOR` | Any value turns colour off. |
@@ -476,9 +480,11 @@ only by you:
 }
 ```
 
-`BOTNOTE_URL` and `BOTNOTE_TOKEN` take precedence over the file. With neither
-set, the CLI uses the daemon on this machine at `http://127.0.0.1:4280`; it
-never falls back to any other host.
+`BOTNOTE_URL` and `BOTNOTE_TOKEN` take precedence over the file. The token in
+the file is sent only to the `baseUrl` saved next to it: when `BOTNOTE_URL`
+points at a different instance, set `BOTNOTE_TOKEN` for that instance too. With
+neither variable set, the CLI uses the daemon on this machine at
+`http://127.0.0.1:4280`; it never falls back to any other host.
 
 ## `botnote-server`
 

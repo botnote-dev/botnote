@@ -64,7 +64,7 @@ function notify(recipientUserId: string, entityId: string, more: Partial<Paramet
 beforeAll(async () => {
   delete process.env.BOTNOTE_PASSWORD;
   await db.execute(sql`TRUNCATE users, tokens, sessions, projects, entities RESTART IDENTITY CASCADE`);
-  server = await buildServer({ db, embedding, logLevel: "silent", auth });
+  server = await buildServer({ db, embedding, logLevel: "silent", auth, swagger: true });
   await server.ready();
 
   const setup = await call("POST", "/v1/auth/setup", {}, { email: "ann@example.com", password: "correct horse battery" });

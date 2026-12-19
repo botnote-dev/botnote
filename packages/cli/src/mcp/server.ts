@@ -78,9 +78,13 @@ const TargetEntityRef = EntityRef.optional().describe(
 const TargetEntityAlias = EntityRef.optional().describe("Alias for `id`.");
 
 const KIND_PREFIX_RE = /^[a-z_]+\//;
+// What the REST routes accept as an entity id: a UUID or the start of one.
+const ENTITY_ID_RE = /^[0-9a-fA-F-]{8,36}$/;
+const PROJECT_KEY_RE = /^[A-Z][A-Z0-9_]{0,19}$/;
 
 /** Accepts every form tool output prints: KEY-SEQ, `kind/uuid-prefix`, a bare
- *  UUID prefix, or a full UUID. */
+ *  UUID prefix, or a full UUID. Nothing else: the result becomes part of a
+ *  REST path, so a ref that is not one of these never reaches the daemon. */
 async function resolveEntityRef(
   c: BotnoteHttpClient,
   ref: string
@@ -90,6 +94,11 @@ async function resolveEntityRef(
   if (keySeq) {
     const entity = await c.getEntityByKey(keySeq.projectKey, keySeq.sequenceId);
     return entity.id;
+  }
+  if (!ENTITY_ID_RE.test(bare)) {
+    throw new ToolInputError(
+      `"${ref}" is not an entity reference: pass a KEY-SEQ such as BOT-55, a UUID, or the first 8+ characters of one.`
+    );
   }
   return bare;
 }
@@ -526,8 +535,14 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
   const projectIdByKey = new Map<string, string>();
 
   async function resolveProjectRef(ref: string): Promise<string> {
-    if (OKR_UUID_RE.test(ref)) return ref;
-    const key = ref.trim().toUpperCase();
+    const trimmed = ref.trim();
+    if (OKR_UUID_RE.test(trimmed)) return trimmed;
+    const key = trimmed.toUpperCase();
+    if (!PROJECT_KEY_RE.test(key)) {
+      throw new ToolInputError(
+        `"${ref}" is not a project: pass a project key such as BOT, or the project's UUID.`
+      );
+    }
     const cached = projectIdByKey.get(key);
     if (cached) return cached;
     const { id } = await c.getProjectByKey(key);

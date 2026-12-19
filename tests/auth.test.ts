@@ -29,7 +29,7 @@ let bearer: string;
 let bearerTokenId: string;
 
 function fakeReq(remoteAddress: string, headers: Record<string, string> = {}) {
-  return { headers, socket: { remoteAddress }, ip: remoteAddress };
+  return { headers: { host: "127.0.0.1:4280", ...headers }, socket: { remoteAddress }, ip: remoteAddress };
 }
 
 beforeAll(async () => {
@@ -141,10 +141,33 @@ describe("peer classification", () => {
 
   it("only believes forwarded headers from a trusted proxy", () => {
     expect(clientIp(fakeReq("127.0.0.1", { "cf-connecting-ip": PUBLIC_CLIENT }), enforcing)).toBe(PUBLIC_CLIENT);
-    expect(clientIp(fakeReq("127.0.0.1", { "x-forwarded-for": `${PUBLIC_CLIENT}, 10.0.0.1` }), enforcing)).toBe(PUBLIC_CLIENT);
+    expect(clientIp(fakeReq("127.0.0.1", { "x-forwarded-for": PUBLIC_CLIENT }), enforcing)).toBe(PUBLIC_CLIENT);
     expect(clientIp(fakeReq(LAN_PEER, { "x-forwarded-for": "127.0.0.1" }), enforcing)).toBe(LAN_PEER);
     expect(clientIp(fakeReq(LAN_PEER, { "cf-connecting-ip": "127.0.0.1" }), enforcing)).toBe(LAN_PEER);
     expect(clientIp(fakeReq("127.0.0.1"), enforcing)).toBe("127.0.0.1");
+  });
+
+  it("takes the rightmost x-forwarded-for hop that is not a trusted proxy", () => {
+    const viaLoopback = (xff: string, cfg: AuthConfig = enforcing) =>
+      clientIp(fakeReq("127.0.0.1", { "x-forwarded-for": xff }), cfg);
+    // The proxy appended the real client; what the client put in front is noise.
+    expect(viaLoopback(`1.2.3.4, ${PUBLIC_CLIENT}`)).toBe(PUBLIC_CLIENT);
+    expect(viaLoopback(`127.0.0.1, 10.9.9.9, ${PUBLIC_CLIENT}`)).toBe(PUBLIC_CLIENT);
+    // A chain of trusted proxies is skipped from the right.
+    const chained: AuthConfig = { ...enforcing, trustedProxies: ["loopback", "10.0.0.0/8"] };
+    expect(viaLoopback(`1.2.3.4, ${PUBLIC_CLIENT}, 10.0.0.7`, chained)).toBe(PUBLIC_CLIENT);
+    expect(viaLoopback("10.0.0.7, 127.0.0.1", chained)).toBe("10.0.0.7");
+    const named: AuthConfig = { ...chained, clientIpHeader: "x-forwarded-for" };
+    expect(viaLoopback(`1.2.3.4, ${PUBLIC_CLIENT}, 10.0.0.7`, named)).toBe(PUBLIC_CLIENT);
+  });
+
+  it("gives each spoofed x-forwarded-for prefix the same rate-limit bucket", () => {
+    const buckets = new Set(
+      ["1.1.1.1", "2.2.2.2", "3.3.3.3"].map((spoofed) =>
+        clientIp(fakeReq("127.0.0.1", { "x-forwarded-for": `${spoofed}, ${PUBLIC_CLIENT}` }), enforcing)
+      )
+    );
+    expect([...buckets]).toEqual([PUBLIC_CLIENT]);
   });
 
   it("classifies local, proxied and direct origins", () => {

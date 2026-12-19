@@ -53,7 +53,7 @@ async function runRest(): Promise<void> {
   embedding.setLogger((msg) => app.log.warn(`embedding: ${msg}`));
 
   app.log.info(
-    `botnote v${VERSION} listening on http://${host}:${port} (docs: /docs, embeddings ${embedding.isEnabled() ? "ON" : "OFF"})`
+    `botnote v${VERSION} listening on http://${host}:${port} (embeddings ${embedding.isEnabled() ? "ON" : "OFF"})`
   );
   if (!auth.required && !isLoopback(host) && host !== "localhost") {
     app.log.warn(

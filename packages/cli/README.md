@@ -16,7 +16,8 @@ botnote login
 `botnote login` stores the daemon URL and an optional bearer token in
 `~/.config/botnote/config.json`. The default URL is `http://127.0.0.1:4280`, a
 daemon on the same machine, which needs no token. `BOTNOTE_URL` and
-`BOTNOTE_TOKEN` override the saved values.
+`BOTNOTE_TOKEN` override the saved values. The saved token is only ever sent to
+the URL saved with it.
 
 ## Use
 

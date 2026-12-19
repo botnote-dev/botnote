@@ -42,7 +42,7 @@ When you use the `caddy` Compose profile, a third container (Caddy 2) terminates
 | `/mcp` | [MCP server](../reference/mcp.mdx) (Streamable HTTP, stateless) | Same gate as `/v1/*` |
 | `/setup.md` | Agent-readable setup instructions for this instance | Public |
 | `/health` | Health check returning version and embedding status | Public |
-| `/docs` | Swagger UI (and `/docs/json` OpenAPI 3 spec) | Public; mounted only when `NODE_ENV` is not `production` (disabled in the Docker image) |
+| `/docs` | Swagger UI (and `/docs/json` OpenAPI 3 spec) | Off by default; mounted only with `BOTNOTE_ENABLE_SWAGGER=1`, behind the same gate as `/v1/*` |
 
 ## Operating your instance
 

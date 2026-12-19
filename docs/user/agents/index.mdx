@@ -39,8 +39,9 @@ without `npx`.
    and checks that `<url>/health` responds.
 3. **Gets a token when the daemon requires one.**
    - Reuses `BOTNOTE_TOKEN` or a saved token from `~/.config/botnote/config.json`
-     if it matches the same URL. A token saved for one instance is never sent to
-     another.
+     if it matches the same URL. A token saved or exported for one instance is
+     never sent to another: `BOTNOTE_TOKEN` is used with `--url` only when
+     `BOTNOTE_URL` or the saved URL names that same instance.
    - Needs no token when the daemon accepts unauthenticated requests from this
      machine (for example a local daemon that trusts loopback).
    - Otherwise starts a **device approval flow**: `setup` prints a link and a
@@ -51,7 +52,7 @@ without `npx`.
    - If the daemon does not offer device approval, an interactive terminal
      prompts you to paste a token (`bn_...`) from **Settings → API tokens**.
      In a non-interactive shell, pipe the token with `--token-stdin`, run
-     `botnote login` first, or set `BOTNOTE_TOKEN`.
+     `botnote login` first, or set `BOTNOTE_TOKEN` together with `BOTNOTE_URL`.
 4. **Prints a plan and asks for confirmation** (`Apply these steps? [Y/n]`).
    Nothing is changed until you confirm (or pass `--yes`).
 5. **Applies the changes safely.** Files that `setup` edits are merged in place

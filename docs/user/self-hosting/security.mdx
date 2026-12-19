@@ -32,12 +32,26 @@ The first person to open a new instance creates the owner account. Setting `BOTN
 
 By default (`BOTNOTE_TRUST_LOCALHOST=1`), a direct connection from the daemon's own host needs no credential. Once accounts exist, a trusted loopback request acts as the workspace owner.
 
-botnote decides whether a caller is loopback from the **TCP peer address** (`127.0.0.1` or `::1`) and only when no `x-forwarded-for` or `cf-connecting-ip` header is present:
+When `BOTNOTE_PUBLIC_URL` names a non-loopback host, the default becomes `BOTNOTE_TRUST_LOCALHOST=0`. On such an instance a loopback peer is usually a reverse proxy on the same machine, and one that adds no forwarded header would otherwise pass every visitor through as the owner. Set `BOTNOTE_TRUST_LOCALHOST=1` to keep loopback trust, for example to run the `botnote` CLI on the server without a token.
+
+botnote treats a caller as loopback only when all three hold:
+
+- the **TCP peer address** is `127.0.0.1` or `::1`;
+- no `x-forwarded-for` or `cf-connecting-ip` header is present;
+- the `Host` header names this machine: `localhost`, `127.0.0.1` or `[::1]` (any port), or the host of a loopback `BOTNOTE_PUBLIC_URL` such as `http://botnote.localhost:4280`.
+
+The `Host` rule stops DNS rebinding: a web page that points its own domain at `127.0.0.1` makes your browser connect from loopback, but the request still carries that domain in `Host`, so it is asked for a credential like any remote caller.
 
 - Binding `BOTNOTE_HOST=0.0.0.0` on a LAN or VPS does not grant loopback trust to remote callers.
 - Forging `x-forwarded-for` from an untrusted peer does not grant trust or spoof the rate-limit IP.
 - **Inside Docker containers**, even requests sent to `127.0.0.1:4280` on the host arrive inside the container from a private Docker bridge address, never from loopback. Loopback trust therefore never applies to proxied or host-forwarded container traffic once auth is enabled.
 - On a shared machine where local processes should not share owner access, set `BOTNOTE_TRUST_LOCALHOST=0`.
+
+## Cross-origin requests
+
+The session cookie and loopback trust are both applied by the browser no matter which page makes a request. A write (`POST`, `PUT`, `PATCH`, `DELETE`) that relies on either is therefore accepted only from the web UI's own origin: botnote compares the `Origin` header (or `Referer` when there is no `Origin`) with the host the request was sent to, `BOTNOTE_PUBLIC_URL`, and `BOTNOTE_CORS_ORIGINS`, and answers `403 cross_origin_request` to anything else. API clients that send a bearer token, and clients that send neither header, are not affected.
+
+If the web UI itself gets this error behind a reverse proxy, the proxy is rewriting the `Host` header. Set `BOTNOTE_PUBLIC_URL` to the address you open in the browser, or configure the proxy to pass `Host` through.
 
 ## Trusted proxies and client IP header
 
@@ -52,7 +66,9 @@ Forwarded headers (`x-forwarded-for`, `x-forwarded-host`, `x-forwarded-proto`, a
 |---|---|---|
 | `x-forwarded-for` | Reads the **rightmost** entry in `x-forwarded-for` (the hop your proxy appended) | Caddy, nginx, Traefik, Coolify, Dokploy |
 | `cf-connecting-ip` | Reads `cf-connecting-ip` | Cloudflare orange cloud or Cloudflare Tunnel in front of your proxy |
-| `auto` | Uses `cf-connecting-ip` if present, otherwise the first `x-forwarded-for` entry | Direct `cloudflared` on loopback without another proxy |
+| `auto` | Uses `cf-connecting-ip` if present, otherwise `x-forwarded-for` | Direct `cloudflared` on loopback without another proxy |
+
+From `x-forwarded-for`, botnote takes the rightmost entry that is not itself a trusted proxy (`BOTNOTE_TRUST_PROXY`). Each proxy appends the address it received the request from, so entries further left are whatever the client sent and are ignored.
 
 > [!WARNING]
 > Do not leave `BOTNOTE_CLIENT_IP_HEADER=auto` or `cf-connecting-ip` behind a proxy that is not Cloudflare. Non-Cloudflare proxies pass a client-supplied `cf-connecting-ip` header through unmodified, allowing an attacker to pick a fresh rate-limit bucket on every request.

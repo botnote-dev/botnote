@@ -11,7 +11,13 @@ import type { FastifyRequest } from "fastify";
  *   BOTNOTE_TRUST_LOCALHOST "0" to make loopback callers present a credential
  *                          too. Default "1": a direct connection from the daemon
  *                          host needs no token, which keeps the local install
- *                          zero-config.
+ *                          zero-config. The default turns to "0" when
+ *                          BOTNOTE_PUBLIC_URL names another host: there a
+ *                          loopback peer is usually a reverse proxy, and one
+ *                          that adds no forwarded header would hand every
+ *                          visitor the owner's access. Trust also needs a Host
+ *                          header that names this machine, so a page that
+ *                          rebinds its own domain to 127.0.0.1 gets none.
  *   BOTNOTE_TRUST_PROXY    Comma list of peers whose cf-connecting-ip /
  *                          x-forwarded-for headers are honoured: "loopback",
  *                          an IPv4/IPv6 address, or an IPv4 CIDR. Default
@@ -25,14 +31,20 @@ import type { FastifyRequest } from "fastify";
  *                          that is not Cloudflare passes a client-supplied
  *                          cf-connecting-ip straight through, so naming the
  *                          header is what stops a caller from picking its own
- *                          rate-limit bucket. Unset: cf-connecting-ip, then the
- *                          first x-forwarded-for entry (cloudflared on loopback).
+ *                          rate-limit bucket. Unset: cf-connecting-ip, then
+ *                          x-forwarded-for (cloudflared on loopback). Of the
+ *                          x-forwarded-for entries only the rightmost one that
+ *                          is not itself a trusted proxy counts: everything to
+ *                          its left is whatever the client chose to send.
  */
 export interface AuthConfig {
   required: boolean;
   trustLocalhost: boolean;
   trustedProxies: string[];
   clientIpHeader?: ClientIpHeader;
+  /** Loopback host names, besides localhost / 127.0.0.1 / [::1], that a
+   *  trusted local request may carry in its Host header. */
+  localHosts?: string[];
 }
 
 export type ClientIpHeader = "auto" | "x-forwarded-for" | "cf-connecting-ip";
@@ -46,11 +58,19 @@ export function authConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AuthCon
   const flag = env.BOTNOTE_REQUIRE_AUTH?.trim() || undefined;
   const required =
     flag === undefined ? Boolean(env.BOTNOTE_PASSWORD) || hasPublicUrl(env) : flag === "1";
+  const publicHost = publicUrlHostname(env);
+  const publicIsLoopback = publicHost !== null && isLoopbackHost(publicHost);
+  const trustFlag = env.BOTNOTE_TRUST_LOCALHOST?.trim().toLowerCase() || undefined;
+  const trustLocalhost =
+    trustFlag === undefined
+      ? publicHost === null || publicIsLoopback
+      : trustFlag !== "0" && trustFlag !== "false";
   return {
     required,
-    trustLocalhost: env.BOTNOTE_TRUST_LOCALHOST !== "0",
+    trustLocalhost,
     trustedProxies: parseTrustedProxies(env.BOTNOTE_TRUST_PROXY),
-    clientIpHeader: parseClientIpHeader(env.BOTNOTE_CLIENT_IP_HEADER)
+    clientIpHeader: parseClientIpHeader(env.BOTNOTE_CLIENT_IP_HEADER),
+    localHosts: publicIsLoopback ? [stripBrackets(publicHost)] : []
   };
 }
 
@@ -65,9 +85,23 @@ export function parseClientIpHeader(raw: string | undefined): ClientIpHeader {
   return v as ClientIpHeader;
 }
 
+function stripBrackets(hostname: string): string {
+  return hostname.replace(/^\[|\]$/g, "").toLowerCase();
+}
+
 function isLoopbackHost(hostname: string): boolean {
-  const h = hostname.replace(/^\[|\]$/g, "");
+  const h = stripBrackets(hostname);
   return h === "localhost" || h.endsWith(".localhost") || isLoopback(h);
+}
+
+function publicUrlHostname(env: NodeJS.ProcessEnv): string | null {
+  const publicUrl = env.BOTNOTE_PUBLIC_URL?.trim();
+  if (!publicUrl) return null;
+  try {
+    return new URL(publicUrl).hostname || null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -77,13 +111,8 @@ function isLoopbackHost(hostname: string): boolean {
  * daemon offers a stranger is the first-run setup page.
  */
 function hasPublicUrl(env: NodeJS.ProcessEnv): boolean {
-  const publicUrl = env.BOTNOTE_PUBLIC_URL?.trim();
-  if (!publicUrl) return false;
-  try {
-    return !isLoopbackHost(new URL(publicUrl).hostname);
-  } catch {
-    return false;
-  }
+  const host = publicUrlHostname(env);
+  return host !== null && !isLoopbackHost(host);
 }
 
 /** The session cookie is Secure whenever the browser reaches the daemon over
@@ -177,23 +206,63 @@ export function clientIp(req: HeaderBag, cfg: AuthConfig): string {
   if (mode !== "x-forwarded-for" && typeof cf === "string" && cf) return cf;
   const xff = req.headers["x-forwarded-for"];
   if (mode !== "cf-connecting-ip" && typeof xff === "string" && xff) {
-    const hops = xff.split(",").map((h) => h.trim()).filter(Boolean);
-    const hop = mode === "auto" ? hops[0] : hops[hops.length - 1];
+    const hop = forwardedClient(xff, cfg.trustedProxies);
     if (hop) return hop;
   }
   return peer || "unknown";
 }
 
 /**
- * local   — the TCP peer is loopback and nothing says a proxy forwarded it.
+ * Each proxy appends the address it received the request from, so only the
+ * tail of x-forwarded-for was written by proxies we trust. The client is the
+ * rightmost entry that is not one of them; entries further left are whatever
+ * the client sent and would let it pick its own rate-limit bucket.
+ */
+function forwardedClient(xff: string, trustedProxies: string[]): string | undefined {
+  const hops = xff.split(",").map((h) => h.trim()).filter(Boolean);
+  for (let i = hops.length - 1; i >= 0; i--) {
+    if (!isTrustedProxy(hops[i], trustedProxies)) return hops[i];
+  }
+  return hops[0];
+}
+
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1"];
+
+/** Host header without its port, lower-cased, IPv6 brackets removed. */
+function hostHeaderName(req: HeaderBag): string | null {
+  const raw = req.headers.host;
+  if (typeof raw !== "string") return null;
+  const host = raw.trim().toLowerCase();
+  const m = /^(\[[0-9a-f:.]+\]|[^:\[\]]+)(?::\d{1,5})?$/.exec(host);
+  return m ? stripBrackets(m[1]!) : null;
+}
+
+/**
+ * A loopback peer alone does not prove the caller meant this machine: a page
+ * on attacker.example can point its own name at 127.0.0.1 and have the
+ * visitor's browser connect from loopback (DNS rebinding), and a reverse
+ * proxy on this host relays strangers the same way. Both carry the outside
+ * name in Host, which a browser never lets a page set. The raw header is read
+ * on purpose: x-forwarded-host is one a page can send.
+ */
+function namesThisMachine(req: HeaderBag, cfg: AuthConfig): boolean {
+  const name = hostHeaderName(req);
+  if (!name) return false;
+  return LOCAL_HOSTS.includes(name) || (cfg.localHosts ?? []).includes(name);
+}
+
+/**
+ * local   — the TCP peer is loopback, nothing says a proxy forwarded it, and
+ *           the Host header names this machine.
  * proxied — the TCP peer is a trusted proxy and forwarded headers are present.
- * direct  — anything else: a LAN or public client talking to the port itself.
+ * direct  — anything else: a LAN or public client talking to the port itself,
+ *           or a loopback peer that asked for some other host.
  */
 export function requestOrigin(req: HeaderBag, cfg: AuthConfig): RequestOrigin {
   const peer = socketAddress(req);
   const forwarded = hasForwardedHeaders(req);
   if (forwarded && isTrustedProxy(peer, cfg.trustedProxies)) return "proxied";
-  if (!forwarded && isLoopback(peer)) return "local";
+  if (!forwarded && isLoopback(peer) && namesThisMachine(req, cfg)) return "local";
   return "direct";
 }
 
