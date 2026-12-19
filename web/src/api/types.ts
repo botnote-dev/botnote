@@ -247,7 +247,7 @@ export interface SearchResponse {
 }
 
 export type EmbeddingProvider = "openai" | "local" | "openai_compatible";
-export type EmbeddingModelStatus = "idle" | "loading" | "ready" | "failed";
+export type EmbeddingModelStatus = "idle" | "installing" | "loading" | "ready" | "failed";
 export type EmbeddingApiKeySource = "settings" | "environment" | "injected" | null;
 export type EmbeddingStatusReason =
   | "ready"

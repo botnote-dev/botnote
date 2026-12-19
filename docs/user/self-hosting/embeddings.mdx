@@ -15,7 +15,7 @@ There are three ways to turn semantic search on:
 
 In **Settings → Search**, choose the provider **Built-in Local (ONNX · no API key)** and click **Save changes**.
 
-botnote runs the model in-process with [Transformers.js](https://huggingface.co/docs/transformers.js) and ONNX Runtime on the CPU. Nothing is sent to a third party: the only network access is the one-time model download from Hugging Face.
+botnote runs the model in-process with [Transformers.js](https://huggingface.co/docs/transformers.js) and ONNX Runtime on the CPU. Nothing you write is sent to a third party: the only network access is installing the pinned runtime package from npm and downloading the model from Hugging Face on first use.
 
 | Model | Size | Notes |
 | --- | --- | --- |
@@ -27,9 +27,9 @@ You can enter any other Hugging Face model id of the form `org/model` that ships
 
 What to expect:
 
-- **Zero cost until chosen.** The library is loaded only when a workspace picks the local provider, so OpenAI and keyword-only installs pay no start-up time or memory for it.
-- **First use downloads the model.** The download starts as soon as you save. Until it finishes, searches answer from BM25 (a search waits at most 5 seconds for a vector and never cancels the download), and **Settings → Search** shows **Downloading model...**. Background indexing waits for the download instead of failing.
-- **The model is cached on disk** in `BOTNOTE_MODEL_CACHE_DIR`. When unset, botnote uses `~/.cache/botnote/models`, or `/app/.cache/models` if the home directory is not writable. The Docker image sets `BOTNOTE_MODEL_CACHE_DIR=/app/.cache/models`; mount a volume there to keep the download across container re-creation (see the commented `model-cache` volume in `docker-compose.yml`).
+- **Zero upfront footprint.** `@huggingface/transformers` is not bundled in `botnote-server` or the default Docker image, so installs that use BM25, OpenAI, Ollama, or another HTTP provider pay no install size, start-up time, or memory for it.
+- **First use installs the runtime and downloads the model.** As soon as you save, botnote installs the pinned `@huggingface/transformers` runtime into `<BOTNOTE_MODEL_CACHE_DIR>/runtime` (with `--ignore-scripts`, pruning unused platform binaries) unless a pre-installed copy is already available, then downloads the model from Hugging Face. Until both finish, searches answer from BM25 (a search waits at most 5 seconds for a vector and never cancels the setup), and **Settings → Search** shows **Installing local runtime...** followed by **Downloading model...**. Background indexing waits for setup instead of failing.
+- **Both runtime and model are cached on disk** in `BOTNOTE_MODEL_CACHE_DIR`. When unset, botnote uses `~/.cache/botnote/models`, or `/app/.cache/models` if the home directory is not writable. The Docker image sets `BOTNOTE_MODEL_CACHE_DIR=/app/.cache/models`; mount a volume there to keep both the runtime and downloaded weights across container re-creation (see the commented `model-cache` volume in `docker-compose.yml`). For air-gapped hosts, pre-install `@huggingface/transformers@4.3.2` alongside the server and pre-populate the model cache.
 - **Memory.** Expect roughly 150–300 MB of extra resident memory with the default model loaded. Switching away from the local provider releases it.
 - **Platform.** ONNX Runtime ships prebuilt binaries for Linux (glibc, x64 and arm64), macOS and Windows. The official image (`node:24-bookworm-slim`) is supported; Alpine/musl images are not.
 
@@ -132,8 +132,8 @@ To trigger a backfill right away after enabling embeddings or importing data:
 
 Check embedding status in two places:
 
-- **Settings → Search** (owner only) shows `Active`, `Downloading model...` (built-in model, first use), or a status reason (`Disabled`, `Needs API key`, `Needs base URL`, `Base URL not allowed (private address)`, `Model id not valid`), along with the **Search index** card (`indexed`, `missing`, and `queued` counts).
-- `GET /health` includes an `embedding` object. `modelStatus` is the built-in model's state (`idle`, `loading`, `ready`, `failed`) and `null` for HTTP providers:
+- **Settings → Search** (owner only) shows `Active`, `Installing local runtime...` or `Downloading model...` (built-in model, first use), or a status reason (`Disabled`, `Needs API key`, `Needs base URL`, `Base URL not allowed (private address)`, `Model id not valid`), along with the **Search index** card (`indexed`, `missing`, and `queued` counts).
+- `GET /health` includes an `embedding` object. `modelStatus` is the built-in model's state (`idle`, `installing`, `loading`, `ready`, `failed`) and `null` for HTTP providers:
 
 ```json
 {

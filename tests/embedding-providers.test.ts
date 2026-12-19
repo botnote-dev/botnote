@@ -1,17 +1,25 @@
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuthConfig } from "../src/rest/auth.js";
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
 import {
   createTransformersEmbedder,
+  ensureTransformersModule,
+  LOCAL_RUNTIME_PACKAGE,
+  LOCAL_RUNTIME_VERSION,
+  pruneRuntimeDir,
   resolveModelCacheDir,
   type Extractor,
   type LocalEmbedder,
-  type LocalModelState
+  type LocalModelState,
+  type TransformersModule
 } from "../src/service/embedding_local.js";
 import {
   DEFAULT_LOCAL_EMBEDDING_MODEL,
@@ -410,6 +418,101 @@ describe("the transformers.js embedder", () => {
     expect(resolveModelCacheDir({}, () => true)).toMatch(/\.cache\/botnote\/models$/);
     expect(resolveModelCacheDir({}, (dir) => dir === "/app/.cache/models")).toBe("/app/.cache/models");
     expect(resolveModelCacheDir({}, () => false)).toMatch(/botnote-models$/);
+  });
+
+  it("installs the pinned runtime on demand into the cache dir, deduplicates installs, and reuses the cache", async () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), "botnote-runtime-test-"));
+    try {
+      const fakeMod: TransformersModule = {
+        env: { cacheDir: "", allowLocalModels: true },
+        pipeline: async () => extractor(384, [])
+      };
+      let installs = 0;
+      let finishInstall!: () => void;
+      const installGate = new Promise<void>((resolve) => (finishInstall = resolve));
+      const installedSpecs: string[] = [];
+
+      const runtimeDeps = {
+        importPreinstalled: async () => {
+          throw new Error("Cannot find package");
+        },
+        importFromDir: async () => fakeMod,
+        installer: async (_dir: string, spec: string) => {
+          installs++;
+          installedSpecs.push(spec);
+          await installGate;
+        }
+      };
+
+      const embedder = createTransformersEmbedder("Xenova/all-MiniLM-L6-v2", {
+        cacheDir,
+        runtime: runtimeDeps
+      });
+
+      const loadA = embedder.load();
+      // Concurrent caller on another embedder sharing the same cacheDir deduplicates the install.
+      const loadB = ensureTransformersModule(cacheDir, { deps: runtimeDeps });
+      await expect.poll(() => embedder.state()).toBe("installing");
+      finishInstall();
+      await Promise.all([loadA, loadB]);
+
+      expect(installs).toBe(1);
+      expect(installedSpecs).toEqual([`${LOCAL_RUNTIME_PACKAGE}@${LOCAL_RUNTIME_VERSION}`]);
+      expect(embedder.state()).toBe("ready");
+      expect(fakeMod.env.cacheDir).toBe(cacheDir);
+      expect(fakeMod.env.allowLocalModels).toBe(false);
+
+      // Subsequent load against the same cacheDir hits the marker and skips installing.
+      let secondInstalling = false;
+      await ensureTransformersModule(cacheDir, {
+        onInstalling: () => {
+          secondInstalling = true;
+        },
+        deps: runtimeDeps
+      });
+      expect(secondInstalling).toBe(false);
+      expect(installs).toBe(1);
+
+      // Pre-installed runtime wins immediately without touching cacheDir or installer.
+      const preinstalled = await ensureTransformersModule(cacheDir, {
+        deps: {
+          ...runtimeDeps,
+          importPreinstalled: async () => fakeMod
+        }
+      });
+      expect(preinstalled).toBe(fakeMod);
+    } finally {
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
+
+  it("prunes onnxruntime-web and other-platform binaries while keeping the active platform", () => {
+    const dir = mkdtempSync(join(tmpdir(), "botnote-prune-test-"));
+    try {
+      const nm = join(dir, "node_modules");
+      mkdirSync(join(nm, "onnxruntime-web", "dist"), { recursive: true });
+      writeFileSync(join(nm, "onnxruntime-web", "dist", "ort.wasm"), "wasm");
+      for (const [os, arch] of [
+        ["linux", "x64"],
+        ["linux", "arm64"],
+        ["darwin", "arm64"],
+        ["win32", "x64"]
+      ]) {
+        const p = join(nm, "onnxruntime-node", "bin", "napi-v6", os!, arch!);
+        mkdirSync(p, { recursive: true });
+        writeFileSync(join(p, "onnxruntime_binding.node"), "bin");
+      }
+
+      pruneRuntimeDir(dir, "linux", "x64");
+
+      expect(existsSync(join(nm, "onnxruntime-web"))).toBe(false);
+      expect(existsSync(join(nm, "onnxruntime-node", "bin", "napi-v6", "linux", "x64", "onnxruntime_binding.node"))).toBe(true);
+      expect(existsSync(join(nm, "onnxruntime-node", "bin", "napi-v6", "linux", "arm64"))).toBe(false);
+      expect(existsSync(join(nm, "onnxruntime-node", "bin", "napi-v6", "darwin"))).toBe(false);
+      expect(existsSync(join(nm, "onnxruntime-node", "bin", "napi-v6", "win32"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

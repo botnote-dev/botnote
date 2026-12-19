@@ -41,7 +41,7 @@ export const EMBEDDING_PRESETS: EmbeddingPreset[] = [
       { id: "Xenova/bge-small-en-v1.5", hint: `${NATIVE} · English` }
     ],
     keyOptional: true,
-    note: "Runs inside the botnote server. The model (about 120 MB) downloads from Hugging Face on first use and is cached; nothing else leaves the server."
+    note: "Runs inside the botnote server. On first use, installs the ONNX runtime and downloads the model (about 120 MB) into the cache directory; nothing else leaves the server."
   },
   {
     id: "openai",

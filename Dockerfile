@@ -24,8 +24,8 @@ COPY --from=build /app/dist dist
 COPY --from=build /app/web/dist web/dist
 COPY --from=build /app/packages/cli/dist packages/cli/dist
 COPY LICENSE LICENSING.md ./
-# The built-in local embedding model downloads here on first use; the node
-# user must own it, and a volume mounted here keeps the download.
+# The built-in local embedding runtime and model weights download here on first
+# use; the node user must own it, and a volume mounted here keeps both.
 ENV BOTNOTE_MODEL_CACHE_DIR=/app/.cache/models
 RUN mkdir -p /app/.cache/models && chown -R node:node /app/.cache
 USER node

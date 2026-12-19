@@ -1231,6 +1231,7 @@ function EmbeddingSection() {
 
 function statusText(data: EmbeddingSettings): string {
   if (!data.effectiveEnabled) return statusReasonText(data.statusReason);
+  if (data.modelStatus === "installing") return "Installing local runtime...";
   if (data.modelStatus === "loading") return "Downloading model...";
   if (data.modelStatus === "failed") return "Model failed to load; retrying";
   return "Active";

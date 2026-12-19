@@ -241,7 +241,13 @@ export function useEmbeddingSettings(enabled = true) {
     queryFn: api.getEmbeddingSettings,
     refetchInterval: (query) => {
       const data = query.state.data;
-      if (data?.modelStatus === "loading" || (data?.pendingCount ?? 0) > 0) return 3_000;
+      if (
+        data?.modelStatus === "installing" ||
+        data?.modelStatus === "loading" ||
+        (data?.pendingCount ?? 0) > 0
+      ) {
+        return 3_000;
+      }
       return POLL_INTERVAL;
     },
     enabled

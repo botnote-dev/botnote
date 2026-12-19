@@ -217,7 +217,23 @@ describe("Settings · Search", () => {
     expect(await screen.findByText("Cleared 3 vectors and queued 3 for embedding.")).toBeTruthy();
   });
 
-  it("says when the built-in model is still downloading", async () => {
+  it("says when the built-in runtime is installing or the model is downloading", async () => {
+    instance("owner", {
+      ...EMBEDDING,
+      provider: "local",
+      model: "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
+      baseUrl: null,
+      apiKeyConfigured: false,
+      settingsApiKeyConfigured: false,
+      apiKeySource: null,
+      apiKeyPreview: null,
+      modelStatus: "installing"
+    });
+    const first = renderApp("/settings/search");
+    expect(await screen.findByText("Installing local runtime...")).toBeTruthy();
+    expect(screen.queryByLabelText("API key")).toBeNull();
+    first.unmount();
+
     instance("owner", {
       ...EMBEDDING,
       provider: "local",

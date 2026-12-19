@@ -122,9 +122,9 @@ Check `curl -fsS http://127.0.0.1:4280/health` and inspect `embedding.reason`:
 | `disabled` | **Semantic search** toggle is switched off in **Settings → Search**. Turn it on. |
 | `invalid_model` | Provider is **Built-in Local** and the model is not a Hugging Face `org/model` id. Pick one of the suggested models. |
 
-### The built-in model stays on `Downloading model...` or `failed`
+### The built-in model stays on `Installing local runtime...`, `Downloading model...` or `failed`
 
-`/health` shows `embedding.modelStatus`. `loading` lasts as long as the first download from Hugging Face (about 120 MB for the default model); searches use BM25 meanwhile. `failed` means the download or load failed, and the daemon logs `local model <id> failed to load: ...`; the next batch or search tries again. Check that the server can reach `huggingface.co` and that `BOTNOTE_MODEL_CACHE_DIR` is writable by the daemon's user (in Docker, a volume mounted at `/app/.cache/models` must be writable by `node`).
+`/health` shows `embedding.modelStatus`. On first use, `installing` installs the pinned `@huggingface/transformers` package into `<BOTNOTE_MODEL_CACHE_DIR>/runtime` (skipped if pre-installed or already cached), then `loading` downloads the model from Hugging Face (about 120 MB for the default model); searches use BM25 meanwhile. `failed` means the runtime install or model download failed, and the daemon logs `local model <id> failed to load: ...`; the next batch or search tries again. Check that `npm` is on `PATH`, the server can reach the npm registry and `huggingface.co` (or pre-install `@huggingface/transformers@4.3.2` for air-gapped hosts), and `BOTNOTE_MODEL_CACHE_DIR` is writable by the daemon's user (in Docker, a volume mounted at `/app/.cache/models` must be writable by `node`).
 
 ### `embedding model "<model>" returned <N> dimensions; expected 384`
 
