@@ -3,10 +3,17 @@
 #
 #   docker compose up -d                    # this machine only, http://127.0.0.1:4280
 #   docker compose --profile caddy up -d    # your own domain with automatic HTTPS
+#
+# It starts with no .env file: the fallbacks below are for trying botnote on
+# one machine. Before you keep data in it or let another device connect, copy
+# .env.example to .env and set POSTGRES_PASSWORD, BOTNOTE_VERSION and, behind
+# a reverse proxy, BOTNOTE_TRUST_PROXY.
 name: botnote
 
 services:
   botnote:
+    # `latest` moves with every release. Pin a version in .env
+    # (BOTNOTE_VERSION=0.5.17) so that an upgrade is a change you made.
     image: ghcr.io/botnote-dev/botnote-server:${BOTNOTE_VERSION:-latest}
     restart: unless-stopped
     depends_on:
@@ -14,15 +21,25 @@ services:
         condition: service_healthy
         required: false
     environment:
+      # The fallback password is public. Postgres is reachable only from this
+      # Compose network, which is what makes it tolerable for a trial; set
+      # POSTGRES_PASSWORD in .env before the first start of anything you keep.
       DATABASE_URL: ${DATABASE_URL:-postgres://botnote:${POSTGRES_PASSWORD:-botnote}@postgres:5432/botnote}
       BOTNOTE_PUBLIC_URL: ${BOTNOTE_PUBLIC_URL:-}
       BOTNOTE_PASSWORD: ${BOTNOTE_PASSWORD:-}
       BOTNOTE_REQUIRE_AUTH: ${BOTNOTE_REQUIRE_AUTH:-}
-      # Inside a container the reverse proxy and the published port both
-      # arrive from a private Docker address, never from loopback.
-      BOTNOTE_TRUST_PROXY: ${BOTNOTE_TRUST_PROXY:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      # Whose X-Forwarded-* headers to believe. Inside a container the reverse
+      # proxy and the published port both arrive from a Docker address, never
+      # from loopback, so this fallback believes nobody: a client that reaches
+      # the port directly cannot forge an address and get a fresh rate-limit
+      # bucket with every request. Behind a reverse proxy, the caddy profile
+      # included, set it in .env to the address or CIDR the proxy connects
+      # from (docs/user/self-hosting/reverse-proxy.mdx).
+      BOTNOTE_TRUST_PROXY: ${BOTNOTE_TRUST_PROXY:-loopback}
       BOTNOTE_CLIENT_IP_HEADER: ${BOTNOTE_CLIENT_IP_HEADER:-x-forwarded-for}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL: ${BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL:-}
+      BOTNOTE_ENABLE_SWAGGER: ${BOTNOTE_ENABLE_SWAGGER:-}
     ports:
       - "${BOTNOTE_BIND:-127.0.0.1}:${BOTNOTE_PORT:-4280}:4280"
 

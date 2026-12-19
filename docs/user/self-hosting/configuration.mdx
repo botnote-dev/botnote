@@ -6,7 +6,7 @@ description: Reference for every environment variable read by the botnote daemon
 The daemon reads its settings from environment variables at startup. With Docker Compose, place them in a `.env` file next to `docker-compose.yml`.
 
 > [!NOTE]
-> `docker-compose.yml` forwards only seven daemon variables into the `botnote` container: `DATABASE_URL`, `BOTNOTE_PUBLIC_URL`, `BOTNOTE_PASSWORD`, `BOTNOTE_REQUIRE_AUTH`, `BOTNOTE_TRUST_PROXY`, `BOTNOTE_CLIENT_IP_HEADER`, and `OPENAI_API_KEY`. To set any other daemon variable under Compose (such as `BOTNOTE_LOG_LEVEL` or `BOTNOTE_TRASH_RETENTION_DAYS`), add it under `services.botnote.environment` in `docker-compose.yml` or a Compose override file.
+> `docker-compose.yml` forwards only nine daemon variables into the `botnote` container: `DATABASE_URL`, `BOTNOTE_PUBLIC_URL`, `BOTNOTE_PASSWORD`, `BOTNOTE_REQUIRE_AUTH`, `BOTNOTE_TRUST_PROXY`, `BOTNOTE_CLIENT_IP_HEADER`, `OPENAI_API_KEY`, `BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL`, and `BOTNOTE_ENABLE_SWAGGER`. To set any other daemon variable under Compose (such as `BOTNOTE_LOG_LEVEL` or `BOTNOTE_TRASH_RETENTION_DAYS`), add it under `services.botnote.environment` in `docker-compose.yml` or a Compose override file.
 
 Empty values (such as `BOTNOTE_PASSWORD=` in `.env`) are treated the same as unset.
 
@@ -36,7 +36,7 @@ Empty values (such as `BOTNOTE_PASSWORD=` in `.env`) are treated the same as uns
 
 | Variable | Default (daemon) | Default (Compose) | Meaning |
 |---|---|---|---|
-| `BOTNOTE_TRUST_PROXY` | `loopback` | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | Comma-separated peers whose forwarded headers (`x-forwarded-for`, `x-forwarded-host`, `x-forwarded-proto`, `cf-connecting-ip`) are trusted. Accepts `loopback`, an IPv4/IPv6 address, or an IPv4 CIDR. |
+| `BOTNOTE_TRUST_PROXY` | `loopback` | `loopback` | Comma-separated peers whose forwarded headers (`x-forwarded-for`, `x-forwarded-host`, `x-forwarded-proto`, `cf-connecting-ip`) are trusted. Accepts `loopback`, an IPv4/IPv6 address, or an IPv4 CIDR. Inside a container nothing connects from loopback, so under Compose no proxy is trusted until you set this to the address yours connects from. See [Tell botnote which proxy to trust](./reverse-proxy.mdx#3-tell-botnote-which-proxy-to-trust). |
 | `BOTNOTE_CLIENT_IP_HEADER` | `auto` | `x-forwarded-for` | Which header from a trusted proxy identifies the client IP: `x-forwarded-for` (reads the rightmost hop written by the proxy), `cf-connecting-ip` (Cloudflare), or `auto` (`cf-connecting-ip`, else `x-forwarded-for`). From `x-forwarded-for` botnote always takes the rightmost hop that is not itself a trusted proxy. |
 
 ## Database
@@ -58,11 +58,11 @@ These variables are read by `docker-compose.yml` on the host, not by the daemon 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `BOTNOTE_VERSION` | `latest` | Docker image tag of `ghcr.io/botnote-dev/botnote-server` to run (for example `0.5.16`). |
+| `BOTNOTE_VERSION` | `latest` | Docker image tag of `ghcr.io/botnote-dev/botnote-server` to run (for example `0.5.16`). `latest` moves with every release; pin a version on any instance you keep, so that upgrades happen when you choose. |
 | `BOTNOTE_BIND` | `127.0.0.1` | Host IP address on which Docker publishes port `4280`. Keep `127.0.0.1` and place a reverse proxy in front instead of binding `0.0.0.0`. |
 | `BOTNOTE_PORT` | `4280` | Host port mapped to container port `4280`. |
 | `BOTNOTE_DOMAIN` | `localhost` | Domain name served by the bundled Caddy container (`--profile caddy`). |
-| `POSTGRES_PASSWORD` | `botnote` | Password for the bundled Postgres `botnote` user. Letters and digits only; must be set before the `pgdata` volume is initialized. |
+| `POSTGRES_PASSWORD` | `botnote` | Password for the bundled Postgres `botnote` user. The default is public, so set your own on any instance you keep. Letters and digits only; must be set before the `pgdata` volume is initialized. |
 
 ## Related configuration
 

@@ -42,7 +42,7 @@ On startup, `botnote-server` runs all pending database migrations automatically 
 > [!NOTE]
 > Bare-metal defaults differ slightly from the Docker image:
 > - `BOTNOTE_HOST` defaults to `127.0.0.1` (Docker sets `0.0.0.0`).
-> - `BOTNOTE_TRUST_PROXY` defaults to `loopback` (Compose sets private Docker CIDRs).
+> - `BOTNOTE_TRUST_PROXY` defaults to `loopback` in both. On bare metal that covers a proxy on the same machine; in a container it matches no proxy, so Compose needs the proxy's address set explicitly.
 > - `BOTNOTE_CLIENT_IP_HEADER` defaults to `auto` (Compose sets `x-forwarded-for`).
 >
 > See [Configuration reference](./configuration.mdx) for every variable.

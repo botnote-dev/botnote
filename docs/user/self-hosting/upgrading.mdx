@@ -31,6 +31,14 @@ Confirm the new version is running:
 curl -fsS http://127.0.0.1:4280/health
 ```
 
+### Updating `docker-compose.yml`
+
+`docker compose pull` updates the image, never `docker-compose.yml`. When you download a newer copy of the file, check what changed in it:
+
+- **Reverse proxy trust (after 0.5.17).** Earlier copies believed forwarded headers from every private address range (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). The current file trusts no proxy until you set `BOTNOTE_TRUST_PROXY`. If you run behind a reverse proxy, the bundled Caddy included, set it as described in [Tell botnote which proxy to trust](./reverse-proxy.mdx#3-tell-botnote-which-proxy-to-trust). Without it, every visitor counts as one client for rate limiting.
+
+If you keep an older copy of the file behind a proxy, set `BOTNOTE_TRUST_PROXY` in `.env` all the same: it replaces the wide default with the one address your proxy uses.
+
 ### Rolling back
 
 botnote migrations only add to the schema (new tables, columns, indexes, and idempotent functions). To roll back to the previous release, change `BOTNOTE_VERSION` back to the older tag in `.env` and run `docker compose up -d` — no database rollback is needed.

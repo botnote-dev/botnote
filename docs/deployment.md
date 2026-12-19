@@ -31,6 +31,13 @@ The VPS is a remote server managed by a Coolify instance that runs on another
 machine. The stack is a Docker Compose resource in Coolify. Coolify pulls the
 prebuilt image; nothing is ever built on the VPS.
 
+`docker-compose.yml` trusts no reverse proxy by default, so the Coolify
+resource has to set `BOTNOTE_TRUST_PROXY` to the subnet of the Docker network
+that Coolify's proxy shares with the stack. Without it the instance still
+serves, but every visitor counts as one client for rate limiting. See "Tell
+botnote which proxy to trust" in
+[`user/self-hosting/reverse-proxy.mdx`](user/self-hosting/reverse-proxy.mdx).
+
 The apex `botnote.net` no longer serves the app.
 
 ## Deploy a new version

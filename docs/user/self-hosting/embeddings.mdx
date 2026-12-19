@@ -48,7 +48,7 @@ To use a model server on the same host or private network (Ollama, vLLM, LiteLLM
 BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL=1
 ```
 
-Under Docker Compose, add the variable under `services.botnote.environment` (see [Configuration](./configuration.mdx)); from inside the container the host's Ollama is usually `http://host.docker.internal:11434/v1`.
+Under Docker Compose, put the line in `.env` next to `docker-compose.yml` and run `docker compose up -d`; from inside the container the host's Ollama is usually `http://host.docker.internal:11434/v1`.
 
 The address is checked again every time the daemon connects, so a hostname cannot pass the check and later point somewhere private. HTTP redirects from the embedding endpoint are never followed; give the final URL as the base URL.
 

@@ -88,7 +88,7 @@ Common causes:
 
 If multiple users hit `Too many requests. Try again in ...s.` together, botnote is bucketing everyone under the proxy's IP instead of each visitor's IP:
 
-- Verify the proxy's TCP address matches `BOTNOTE_TRUST_PROXY` (Docker Compose trusts `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16`).
+- Verify the proxy's TCP address matches `BOTNOTE_TRUST_PROXY`. Docker Compose trusts no proxy until you set it, and the address can change after `docker compose down`. See [Tell botnote which proxy to trust](./reverse-proxy.mdx#3-tell-botnote-which-proxy-to-trust).
 - If Cloudflare sits in front of your proxy, set `BOTNOTE_CLIENT_IP_HEADER=cf-connecting-ip`.
 - Behind nginx, Caddy, or Traefik without Cloudflare, set `BOTNOTE_CLIENT_IP_HEADER=x-forwarded-for` and ensure the proxy forwards `X-Forwarded-For`.
 

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   authConfigFromEnv,
@@ -75,11 +76,44 @@ describe("auth config from environment", () => {
   });
 });
 
+describe("docker-compose.yml out of the box (I-6)", () => {
+  const compose = readFileSync(new URL("../docker-compose.yml", import.meta.url), "utf8");
+  const fallback = (name: string): string => {
+    const match = new RegExp(`^\\s+${name}: \\$\\{${name}:-([^}]*)\\}$`, "m").exec(compose);
+    if (!match) throw new Error(`docker-compose.yml no longer sets a fallback for ${name}`);
+    return match[1]!;
+  };
+  const outOfTheBox = authConfigFromEnv({
+    BOTNOTE_TRUST_PROXY: fallback("BOTNOTE_TRUST_PROXY"),
+    BOTNOTE_CLIENT_IP_HEADER: fallback("BOTNOTE_CLIENT_IP_HEADER")
+  });
+  const bridgePeers = ["172.18.0.1", "172.18.0.3", "10.0.0.7", "192.168.65.1"];
+
+  it("believes no forwarded header from a Docker or LAN peer", () => {
+    for (const peer of bridgePeers) {
+      expect(isTrustedProxy(peer, outOfTheBox.trustedProxies), peer).toBe(false);
+      const forged = fakeReq(peer, { "x-forwarded-for": PUBLIC_CLIENT, "cf-connecting-ip": PUBLIC_CLIENT });
+      expect(clientIp(forged, outOfTheBox), peer).toBe(peer);
+      expect(requestOrigin(forged, outOfTheBox), peer).toBe("direct");
+    }
+  });
+
+  it("believes the proxy an operator names, and still nobody else", () => {
+    const configured = authConfigFromEnv({
+      BOTNOTE_TRUST_PROXY: "172.18.0.1",
+      BOTNOTE_CLIENT_IP_HEADER: fallback("BOTNOTE_CLIENT_IP_HEADER")
+    });
+    const viaProxy = fakeReq("172.18.0.1", { "x-forwarded-for": PUBLIC_CLIENT });
+    expect(clientIp(viaProxy, configured)).toBe(PUBLIC_CLIENT);
+    expect(clientIp(fakeReq("172.18.0.3", { "x-forwarded-for": PUBLIC_CLIENT }), configured)).toBe("172.18.0.3");
+  });
+});
+
 describe("deployments behind a container network or reverse proxy", () => {
   const dockerPeer = "172.18.0.3";
   const behindProxy = authConfigFromEnv({
     BOTNOTE_PASSWORD: "x",
-    BOTNOTE_TRUST_PROXY: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16",
+    BOTNOTE_TRUST_PROXY: "172.18.0.0/16",
     BOTNOTE_CLIENT_IP_HEADER: "x-forwarded-for"
   });
 

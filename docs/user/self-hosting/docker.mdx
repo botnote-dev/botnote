@@ -55,6 +55,22 @@ Nothing outside your machine can reach it. Because there are no accounts yet and
 > [!CAUTION]
 > Do not set `BOTNOTE_BIND=0.0.0.0` without also enabling authentication and putting HTTPS in front. Anyone on your network would be able to read and modify everything in your instance. To access botnote from other devices, follow [Your own domain with HTTPS](./domain.mdx) or [Behind an existing proxy](./reverse-proxy.mdx).
 
+## Before you keep data in it
+
+The stack starts without a `.env` file, on two defaults that suit a trial and nothing more:
+
+- **Image tag `latest`.** It moves with every release, so the next `docker compose pull` upgrades you whether you meant to or not.
+- **Database password `botnote`.** It is public. Postgres is reachable only from the stack's own Docker network, but the password should still be yours.
+
+Set both in a `.env` file next to `docker-compose.yml` before the first start of an instance you intend to keep:
+
+```dotenv
+BOTNOTE_VERSION=0.5.16
+POSTGRES_PASSWORD=<letters and digits only>
+```
+
+`POSTGRES_PASSWORD` is stored in the `pgdata` volume when the database is first created. Changing it in `.env` afterwards does not change the stored password. [`.env.example`](https://github.com/botnote-dev/botnote/blob/main/.env.example) lists every setting, and [Upgrading](./upgrading.mdx) explains how to move to a new version.
+
 ## Changing the host port
 
 If port `4280` is already in use on your machine, put `BOTNOTE_PORT` in a `.env` file next to `docker-compose.yml`:
