@@ -39,9 +39,15 @@ services:
       BOTNOTE_CLIENT_IP_HEADER: ${BOTNOTE_CLIENT_IP_HEADER:-x-forwarded-for}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL: ${BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL:-}
+      # The built-in local embedding runtime and model weights (Settings -> Search)
+      # install into this directory on first use. Uncomment the model-cache volume
+      # below to keep both across container re-creation.
+      BOTNOTE_MODEL_CACHE_DIR: ${BOTNOTE_MODEL_CACHE_DIR:-/app/.cache/models}
       BOTNOTE_ENABLE_SWAGGER: ${BOTNOTE_ENABLE_SWAGGER:-}
     ports:
       - "${BOTNOTE_BIND:-127.0.0.1}:${BOTNOTE_PORT:-4280}:4280"
+    # volumes:
+    #   - model-cache:/app/.cache/models
 
   postgres:
     image: pgvector/pgvector:pg17
@@ -77,3 +83,5 @@ volumes:
   pgdata:
   caddy-data:
   caddy-config:
+  # Uncomment together with the model-cache mount on the botnote service.
+  # model-cache:

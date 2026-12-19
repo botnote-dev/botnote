@@ -31,7 +31,7 @@ Search runs up to three retrieval legs in parallel and merges them with Reciproc
 
 1. **Exact `KEY-SEQ` match.** If your query mentions one or more `KEY-SEQ` references (such as `OPS-12`), those exact entities score `1 / rank` and outrank every relevance-scored hit.
 2. **Lexical leg (BM25 + substring).** Postgres full-text search (`websearch_to_tsquery('simple', ...)` against `body_tsv`, where `title` has weight `A` and `body` has weight `B`) ranks matches with `ts_rank_cd`. For scripts written without spaces (Chinese, Japanese, Korean)—or whenever full-text finds zero matches—botnote also runs a case-insensitive substring match (`ILIKE`) across title and body.
-3. **Semantic leg (vector cosine).** When embeddings are enabled, botnote embeds the query and searches `body_vec` with pgvector HNSW cosine distance. Embeddings are generated asynchronously in the background (384 dimensions by default with OpenAI `text-embedding-3-small`, or an OpenAI-compatible provider).
+3. **Semantic leg (vector cosine).** When embeddings are enabled, botnote embeds the query and searches `body_vec` with pgvector HNSW cosine distance. Embeddings are generated asynchronously in the background (always stored at 384 dimensions, from the built-in local model, OpenAI `text-embedding-3-small`, or an OpenAI-compatible provider such as Ollama or Gemini; see [Semantic search](../self-hosting/embeddings.mdx)).
 
 Lexical and semantic ranks combine via `1 / (60 + rank)` for each leg where an entity appears, followed by four small adjustments:
 

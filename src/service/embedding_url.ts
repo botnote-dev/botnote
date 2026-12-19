@@ -191,20 +191,44 @@ function targetOf(input: unknown): URL {
   return new URL((input as { url: string }).url);
 }
 
+function headersOf(raw: unknown, stripAuthorization: boolean): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const entries =
+    raw == null
+      ? []
+      : typeof (raw as Headers).forEach === "function" && !Array.isArray(raw)
+        ? [...(raw as Headers).entries()]
+        : Array.isArray(raw)
+          ? (raw as Array<[string, string]>)
+          : Object.entries(raw as Record<string, string | null | undefined>);
+  for (const [name, value] of entries) {
+    if (value == null) continue;
+    if (stripAuthorization && name.toLowerCase() === "authorization") continue;
+    headers[name] = String(value);
+  }
+  return headers;
+}
+
 /**
  * HTTP for embedding calls. Redirects are an error, since a redirect would
  * carry the request (and its API key) to a host nobody approved, and names
- * are resolved through the guarded lookup above.
+ * are resolved through the guarded lookup above. A keyless endpoint (Ollama,
+ * vLLM, TEI) gets no Authorization header at all rather than the placeholder
+ * key the OpenAI client insists on.
  */
-export function createEmbeddingTransport(policy: EmbeddingUrlPolicy): EmbeddingTransport {
+export function createEmbeddingTransport(
+  policy: EmbeddingUrlPolicy,
+  opts: { stripAuthorization?: boolean } = {}
+): EmbeddingTransport {
   const dispatcher = new Agent({ connect: { lookup: guardedLookup(policy) } });
+  const strip = opts.stripAuthorization ?? false;
   return {
     fetch: async (input, init = {}) => {
       const url = targetOf(input);
       if (!policy.allowPrivate) assertHostAllowed(url);
       return undiciFetch(url, {
         method: init.method as string,
-        headers: init.headers as Record<string, string>,
+        headers: headersOf(init.headers, strip),
         body: init.body as string,
         signal: init.signal as AbortSignal,
         redirect: "error",

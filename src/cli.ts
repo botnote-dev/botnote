@@ -62,6 +62,10 @@ async function runRest(): Promise<void> {
     app.log.warn(
       "embeddings are off: the saved base URL is not allowed (a private, loopback or reserved address, or not http/https). Set BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL=1 to use a local embedding endpoint."
     );
+  } else if (embedding.runtimeStatus().reason === "invalid_model") {
+    app.log.warn(
+      `embeddings are off: the saved local model "${embedding.runtimeStatus().model}" is not a valid Hugging Face org/model id.`
+    );
   }
   if (!auth.required && !isLoopback(host) && host !== "localhost") {
     app.log.warn(
@@ -173,6 +177,7 @@ async function runRest(): Promise<void> {
     clearInterval(sessionTimer);
     clearInterval(notificationTimer);
     clearInterval(embeddingTimer);
+    await embedding.close();
     await app.close();
     process.exit(0);
   };

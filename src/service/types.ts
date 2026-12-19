@@ -391,7 +391,7 @@ export const CreateTokenInput = z.object({
 });
 export type CreateTokenInput = z.infer<typeof CreateTokenInput>;
 
-export const EmbeddingProviderEnum = z.enum(["openai", "openai_compatible"]);
+export const EmbeddingProviderEnum = z.enum(["openai", "local", "openai_compatible"]);
 export type EmbeddingProvider = z.infer<typeof EmbeddingProviderEnum>;
 
 export const UpdateEmbeddingSettingsInput = z.object({
@@ -439,6 +439,11 @@ export const EmbeddingBackfillInput = z.object({
   limit: z.number().int().min(1).max(100000).optional()
 });
 export type EmbeddingBackfillInput = z.infer<typeof EmbeddingBackfillInput>;
+
+export const EmbeddingReindexInput = z.object({
+  limit: z.number().int().min(1).max(100000).optional()
+});
+export type EmbeddingReindexInput = z.infer<typeof EmbeddingReindexInput>;
 
 export const ListTagsInput = z.object({
   projectId: Uuid.nullish()

@@ -110,7 +110,9 @@ describe("embedding settings are the owner's alone (M-1, L-5)", () => {
         })).statusCode
       ).toBe(403);
       expect((await call("POST", "/v1/settings/embedding/backfill", who, {})).statusCode).toBe(403);
+      expect((await call("POST", "/v1/settings/embedding/reindex", who, {})).statusCode).toBe(403);
     }
+    expect((await call("POST", "/v1/settings/embedding/reindex", {}, {})).statusCode).toBe(401);
     expect((await call("GET", "/v1/settings/embedding", {})).statusCode).toBe(401);
 
     const asOwner = await ok(call("GET", "/v1/settings/embedding", ann));

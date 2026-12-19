@@ -62,13 +62,23 @@ import {
   useEmbeddingSettings,
   useHealth,
   useMe,
+  useReindexEmbeddings,
   useRevokeToken,
   useTokens,
   useUpdateEmbeddingSettings,
   useUpdateWorkspaceSettings,
   useWorkspaceSettings
 } from "../api/hooks";
-import type { CreatedToken, EmbeddingProvider, EmbeddingStatusReason } from "../api/types";
+import type { CreatedToken, EmbeddingSettings, EmbeddingStatusReason } from "../api/types";
+import {
+  EMBEDDING_PRESETS,
+  VECTOR_DIMENSIONS,
+  compatibilityHint,
+  isValidLocalModelId,
+  presetById,
+  presetFor,
+  type EmbeddingPresetId
+} from "../lib/embeddingPresets";
 
 const MAX_EMBEDDING_BACKFILL = 100000;
 
@@ -879,53 +889,98 @@ function EmbeddingSection() {
   const { data, isLoading, error } = useEmbeddingSettings(isOwner);
   const update = useUpdateEmbeddingSettings();
   const backfill = useBackfillEmbeddings();
+  const reindex = useReindexEmbeddings();
   const [enabled, setEnabled] = useState(true);
-  const [provider, setProvider] = useState<EmbeddingProvider>("openai");
+  const [presetId, setPresetId] = useState<EmbeddingPresetId>("openai");
   const [model, setModel] = useState("text-embedding-3-small");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [clearKey, setClearKey] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [indexMessage, setIndexMessage] = useState<string | null>(null);
+  // Set when a save changed the model while vectors from the old one exist.
+  const [rebuildSuggested, setRebuildSuggested] = useState(false);
   const modelId = useId();
   const baseUrlId = useId();
   const apiKeyId = useId();
+  const datalistId = useId();
+
+  const savedPresetId = data ? presetFor(data.provider, data.baseUrl) : "openai";
 
   useEffect(() => {
     if (!data) return;
     setEnabled(data.enabled);
-    setProvider(data.provider);
+    setPresetId(presetFor(data.provider, data.baseUrl));
     setModel(data.model);
     setBaseUrl(data.baseUrl ?? "");
     setApiKey("");
     setClearKey(false);
   }, [data?.enabled, data?.provider, data?.model, data?.baseUrl]);
 
+  const preset = presetById(presetId);
+  const provider = preset.provider;
+  const compatible = provider === "openai_compatible";
+
+  function onPresetChange(next: EmbeddingPresetId) {
+    setPresetId(next);
+    if (data && next === savedPresetId) {
+      setModel(data.model);
+      setBaseUrl(data.baseUrl ?? "");
+      return;
+    }
+    const chosen = presetById(next);
+    setModel(chosen.models[0]?.id ?? "");
+    setBaseUrl(chosen.baseUrl ?? "");
+  }
+
   function onSave(e: FormEvent) {
     e.preventDefault();
+    if (!data) return;
     setMessage(null);
-    const trimmedKey = apiKey.trim();
+    const trimmedKey = provider === "local" ? "" : apiKey.trim();
+    const nextModel = model.trim();
     const input = {
       enabled,
       provider,
-      model: model.trim(),
-      baseUrl: provider === "openai_compatible" ? baseUrl.trim() || null : null,
+      model: nextModel,
+      baseUrl: compatible ? baseUrl.trim() || null : null,
       ...(trimmedKey ? { apiKey: trimmedKey } : clearKey ? { apiKey: null } : {})
     };
+    const modelChanged = provider !== data.provider || nextModel !== data.model;
+    const hadVectors = data.embeddedCount > 0;
     update.mutate(input, {
       onSuccess: () => {
         setApiKey("");
         setClearKey(false);
         setMessage("Search settings saved.");
+        if (modelChanged && hadVectors) setRebuildSuggested(true);
       }
     });
   }
 
   function onBackfill() {
-    setMessage(null);
+    setIndexMessage(null);
     const requested = Math.min(data?.missingCount ?? MAX_EMBEDDING_BACKFILL, MAX_EMBEDDING_BACKFILL);
     backfill.mutate(requested, {
       onSuccess: (result) =>
-        setMessage(`Added ${result.enqueued} to the queue. ${result.pendingCount} pending.`)
+        setIndexMessage(`Added ${result.enqueued} to the queue. ${result.pendingCount} pending.`)
+    });
+  }
+
+  function onRebuild() {
+    if (
+      !confirm(
+        "Rebuild the search index? Every stored vector is cleared and all notes and tasks are embedded again with the current model. Search uses keywords only until that finishes."
+      )
+    ) {
+      return;
+    }
+    setIndexMessage(null);
+    reindex.mutate(undefined, {
+      onSuccess: (result) => {
+        setRebuildSuggested(false);
+        setIndexMessage(`Cleared ${result.cleared} vectors and queued ${result.enqueued} for embedding.`);
+      }
     });
   }
 
@@ -942,18 +997,22 @@ function EmbeddingSection() {
     );
   }
   if (!data) return <Notice tone="error">{errorText(error)}</Notice>;
-  const status = data.effectiveEnabled ? "Active" : statusReasonText(data.statusReason);
+  const status = statusText(data);
   const savedEndpoint = data.provider === "openai_compatible" ? (data.baseUrl ?? "") : null;
-  const nextEndpoint = provider === "openai_compatible" ? baseUrl.trim() : null;
+  const nextEndpoint = compatible ? baseUrl.trim() : null;
   const keyWillClear =
-    data.settingsApiKeyConfigured && savedEndpoint !== nextEndpoint && !apiKey.trim();
+    provider !== "local" &&
+    data.settingsApiKeyConfigured &&
+    savedEndpoint !== nextEndpoint &&
+    !apiKey.trim();
   const changed =
     enabled !== data.enabled ||
     provider !== data.provider ||
     model.trim() !== data.model ||
-    (provider === "openai_compatible" && baseUrl.trim() !== (data.baseUrl ?? "")) ||
-    Boolean(apiKey.trim()) ||
-    clearKey;
+    (compatible && baseUrl.trim() !== (data.baseUrl ?? "")) ||
+    (provider !== "local" && (Boolean(apiKey.trim()) || clearKey));
+  const localModelInvalid = provider === "local" && model.trim() !== "" && !isValidLocalModelId(model.trim());
+  const hint = compatibilityHint(preset, model);
 
   return (
     <>
@@ -982,21 +1041,20 @@ function EmbeddingSection() {
           </div>
           <div className="grid gap-3 @2xl:grid-cols-2">
             <Field label="Provider">
-              <Select<EmbeddingProvider>
+              <Select<EmbeddingPresetId>
                 aria-label="Provider"
-                value={provider}
+                value={presetId}
                 onValueChange={(v) => {
-                  if (v !== null) setProvider(v);
+                  if (v !== null) onPresetChange(v);
                 }}
-                renderValue={(v) => providerLabel(v)}
+                renderValue={(v) => presetById(v).label}
                 className="w-full"
               >
-                <Select.Option value="openai" className="py-1 text-sm">
-                  OpenAI
-                </Select.Option>
-                <Select.Option value="openai_compatible" className="py-1 text-sm">
-                  OpenAI-compatible
-                </Select.Option>
+                {EMBEDDING_PRESETS.map((option) => (
+                  <Select.Option key={option.id} value={option.id} className="py-1 text-sm">
+                    {option.label}
+                  </Select.Option>
+                ))}
               </Select>
             </Field>
 
@@ -1004,87 +1062,140 @@ function EmbeddingSection() {
               <Input
                 id={modelId}
                 className="w-full font-mono"
-                list="embedding-models"
+                list={datalistId}
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                placeholder="text-embedding-3-small"
+                placeholder={preset.models[0]?.id ?? "model-name"}
               />
-              <datalist id="embedding-models">
-                <option value="text-embedding-3-small" />
-                <option value="text-embedding-3-large" />
+              <datalist id={datalistId}>
+                {preset.models.map((option) => (
+                  <option key={option.id} value={option.id} label={option.hint} />
+                ))}
               </datalist>
             </Field>
           </div>
-          <p className="text-xs text-kumo-subtle">
-            Models must support 384 dimensions. Changing models does not regenerate existing vectors.
-          </p>
+          {localModelInvalid ? (
+            <p className="text-xs text-kumo-danger" role="alert">
+              Use a Hugging Face model id of the form org/model, for example
+              Xenova/paraphrase-multilingual-MiniLM-L12-v2.
+            </p>
+          ) : (
+            <p className="text-xs text-kumo-subtle" data-testid="embedding-compatibility">
+              {hint ? (
+                <>
+                  <span className="font-medium text-kumo-default">{hint}</span>
+                  {" · "}
+                </>
+              ) : null}
+              The index stores {VECTOR_DIMENSIONS}-dimension vectors. Models that output{" "}
+              {VECTOR_DIMENSIONS} dimensions are used as is; longer Matryoshka (MRL) vectors are
+              shortened to {VECTOR_DIMENSIONS}; anything else is refused.
+            </p>
+          )}
+          {preset.models.length > 0 && (
+            <ul className="flex flex-wrap gap-1.5" aria-label="Suggested models">
+              {preset.models.map((option) => (
+                <li key={option.id}>
+                  <button
+                    type="button"
+                    onClick={() => setModel(option.id)}
+                    className={cn(
+                      "rounded-md border px-2 py-0.5 text-xxs",
+                      model.trim() === option.id
+                        ? "border-kumo-brand text-kumo-default"
+                        : "border-kumo-line text-kumo-subtle hover:text-kumo-default"
+                    )}
+                  >
+                    <span className="font-mono">{option.id}</span> · {option.hint}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {preset.note && <p className="text-xs text-kumo-subtle">{preset.note}</p>}
 
-          {provider === "openai_compatible" && (
+          {compatible && (
             <Field label="Base URL" htmlFor={baseUrlId}>
               <Input
                 id={baseUrlId}
                 className="w-full font-mono"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="https://api.example.com/v1"
+                placeholder={preset.baseUrl ?? "https://api.example.com/v1"}
               />
             </Field>
           )}
 
-          <Field label="API key" htmlFor={apiKeyId}>
-            <SensitiveInput
-              id={apiKeyId}
-              className="font-mono"
-              value={apiKey}
-              onValueChange={(v) => {
-                setApiKey(v);
-                if (v) setClearKey(false);
-              }}
-              placeholder={
-                data?.apiKeyConfigured
-                  ? `Configured (${data.apiKeySource ?? "unknown"}${data.apiKeyPreview ? ` · ${data.apiKeyPreview}` : ""})`
-                  : "sk-..."
-              }
-            />
-            {keyWillClear && (
-              <p className="text-xs text-kumo-warning" role="status">
-                The stored key was saved for the current endpoint and will be cleared. Enter the key
-                for the new one.
-              </p>
-            )}
-            <div className="flex items-center justify-between gap-3 text-xxs text-kumo-subtle">
-              <span>Stored on the server, never displayed again.</span>
-              {data?.settingsApiKeyConfigured && (
-                <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5">
-                  <Checkbox
-                    checked={clearKey}
-                    onCheckedChange={(checked) => {
-                      setClearKey(checked);
-                      if (checked) setApiKey("");
-                    }}
-                  />
-                  Clear stored key
-                </label>
+          {provider !== "local" && (
+            <Field label="API key" htmlFor={apiKeyId}>
+              <SensitiveInput
+                id={apiKeyId}
+                className="font-mono"
+                value={apiKey}
+                onValueChange={(v) => {
+                  setApiKey(v);
+                  if (v) setClearKey(false);
+                }}
+                placeholder={
+                  data?.apiKeyConfigured
+                    ? `Configured (${data.apiKeySource ?? "unknown"}${data.apiKeyPreview ? ` · ${data.apiKeyPreview}` : ""})`
+                    : preset.keyOptional
+                      ? "Optional"
+                      : "sk-..."
+                }
+              />
+              {keyWillClear && (
+                <p className="text-xs text-kumo-warning" role="status">
+                  The stored key was saved for the current endpoint and will be cleared.{" "}
+                  {preset.keyOptional
+                    ? "Enter a new key if this endpoint needs one."
+                    : "Enter the key for the new one."}
+                </p>
               )}
-            </div>
-          </Field>
+              <div className="flex items-center justify-between gap-3 text-xxs text-kumo-subtle">
+                <span>
+                  {preset.keyOptional
+                    ? "Optional for this endpoint. Stored on the server, never displayed again."
+                    : "Stored on the server, never displayed again."}
+                </span>
+                {data?.settingsApiKeyConfigured && (
+                  <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5">
+                    <Checkbox
+                      checked={clearKey}
+                      onCheckedChange={(checked) => {
+                        setClearKey(checked);
+                        if (checked) setApiKey("");
+                      }}
+                    />
+                    Clear stored key
+                  </label>
+                )}
+              </div>
+            </Field>
+          )}
 
           {!changed && message && <Notice tone="info">{message}</Notice>}
           {update.error && <Notice tone="error">{errorText(update.error)}</Notice>}
-          {backfill.error && <Notice tone="error">{errorText(backfill.error)}</Notice>}
 
           <div className="flex justify-end">
             <Button
               type="submit"
               variant="primary"
               icon={<CheckIcon size={12} weight="bold" />}
-              disabled={!changed || update.isPending || model.trim().length === 0}
+              disabled={!changed || update.isPending || model.trim().length === 0 || localModelInvalid}
             >
               {update.isPending ? "Saving..." : "Save changes"}
             </Button>
           </div>
         </fieldset>
       </form>
+      {rebuildSuggested && !changed && data.effectiveEnabled && data.embeddedCount > 0 && (
+        <Notice tone="warning">
+          The model changed, but the {data.embeddedCount} stored vectors came from the previous one and
+          will not match new searches. Click <strong>Rebuild index</strong> below to embed everything
+          again with {data.model}.
+        </Notice>
+      )}
       {data.effectiveEnabled && (
         <section className={cn(CARD, "space-y-4 p-5")}>
           <h2 className="text-lg font-semibold">Search index</h2>
@@ -1093,20 +1204,37 @@ function EmbeddingSection() {
             <span className="text-sm text-kumo-subtle">
               {data.missingCount} missing · {data.pendingCount} queued
             </span>
-            {canBackfill && (
-              <Button icon={<ArrowsClockwiseIcon />} disabled={backfill.isPending} onClick={onBackfill}>
-                Backfill all missing
+            <div className="flex flex-wrap gap-2">
+              {canBackfill && (
+                <Button icon={<ArrowsClockwiseIcon />} disabled={backfill.isPending} onClick={onBackfill}>
+                  Backfill missing
+                </Button>
+              )}
+              <Button
+                icon={<ArrowsClockwiseIcon />}
+                variant={rebuildSuggested ? "primary" : "secondary"}
+                disabled={reindex.isPending || data.totalCount === 0}
+                onClick={onRebuild}
+              >
+                {reindex.isPending ? "Rebuilding..." : "Rebuild index"}
               </Button>
-            )}
+            </div>
           </div>
+          {indexMessage && <Notice tone="info">{indexMessage}</Notice>}
+          {backfill.error && <Notice tone="error">{errorText(backfill.error)}</Notice>}
+          {reindex.error && <Notice tone="error">{errorText(reindex.error)}</Notice>}
         </section>
       )}
     </>
   );
 }
 
-function providerLabel(provider: EmbeddingProvider): string {
-  return provider === "openai_compatible" ? "OpenAI-compatible" : "OpenAI";
+function statusText(data: EmbeddingSettings): string {
+  if (!data.effectiveEnabled) return statusReasonText(data.statusReason);
+  if (data.modelStatus === "installing") return "Installing local runtime...";
+  if (data.modelStatus === "loading") return "Downloading model...";
+  if (data.modelStatus === "failed") return "Model failed to load; retrying";
+  return "Active";
 }
 
 function statusReasonText(reason: EmbeddingStatusReason): string {
@@ -1121,6 +1249,8 @@ function statusReasonText(reason: EmbeddingStatusReason): string {
       return "Needs base URL";
     case "blocked_base_url":
       return "Base URL not allowed (private address)";
+    case "invalid_model":
+      return "Model id not valid";
     case "injected":
       return "using injected test embedder";
     case "not_loaded":

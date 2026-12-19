@@ -239,7 +239,17 @@ export function useEmbeddingSettings(enabled = true) {
   return useQuery({
     queryKey: ["settings", "embedding"],
     queryFn: api.getEmbeddingSettings,
-    refetchInterval: POLL_INTERVAL,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (
+        data?.modelStatus === "installing" ||
+        data?.modelStatus === "loading" ||
+        (data?.pendingCount ?? 0) > 0
+      ) {
+        return 3_000;
+      }
+      return POLL_INTERVAL;
+    },
     enabled
   });
 }
@@ -259,6 +269,16 @@ export function useBackfillEmbeddings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (limit?: number) => api.backfillEmbeddings(limit),
+    onSuccess: (result) => {
+      qc.setQueryData(["settings", "embedding"], result.settings);
+    }
+  });
+}
+
+export function useReindexEmbeddings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.reindexEmbeddings(),
     onSuccess: (result) => {
       qc.setQueryData(["settings", "embedding"], result.settings);
     }

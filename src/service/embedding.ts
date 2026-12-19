@@ -3,11 +3,19 @@ import { and, asc, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { entities as entitiesTable, VECTOR_DIMENSIONS } from "../db/schema.js";
 import {
+  clearEmbeddings,
   DEFAULT_EMBEDDING_MODEL,
   DEFAULT_EMBEDDING_PROVIDER,
   getEmbeddingSettings,
   previewSecret
 } from "./embedding_settings.js";
+import {
+  createTransformersEmbedder,
+  type LocalEmbedder,
+  type LocalEmbedderFactory,
+  type LocalModelState
+} from "./embedding_local.js";
+import { DEFAULT_LOCAL_EMBEDDING_MODEL, fitEmbedding, isValidLocalModelId } from "./embedding_models.js";
 import {
   assertEmbeddingBaseUrl,
   createEmbeddingTransport,
@@ -45,6 +53,8 @@ export const EMBED_BATCH_MAX_CHARS = 200_000;
  */
 export const EMBED_MAX_TEXT_CHARS = 24_000;
 export const EMBED_REQUEST_TIMEOUT_MS = 15_000;
+/** A CPU batch of the built-in model takes longer than one HTTP round-trip. */
+export const EMBED_LOCAL_BATCH_TIMEOUT_MS = 120_000;
 /** A search waits less than a backfill batch before it goes on with BM25 alone. */
 export const EMBED_QUERY_TIMEOUT_MS = 5_000;
 /** Rows one sweep may queue. The next sweep takes the next slice. */
@@ -54,6 +64,8 @@ const MAX_ATTEMPTS = 3;
 export const EMBED_FAILURE_COOLDOWN_MS = 30 * 60 * 1000;
 export const EMBED_FAILURE_COOLDOWN_MAX_MS = 24 * 60 * 60 * 1000;
 const COOLDOWN_MAX_ENTRIES = 50_000;
+/** The OpenAI client refuses to start without a key; a keyless endpoint never sees this one. */
+const KEYLESS_PLACEHOLDER = "botnote-keyless";
 
 /**
  * Size of a text in ASCII-equivalent characters. Tokenizers spend roughly one
@@ -122,8 +134,11 @@ export interface EmbeddingRuntimeStatus {
     | "missing_api_key"
     | "missing_base_url"
     | "blocked_base_url"
+    | "invalid_model"
     | "injected"
     | "not_loaded";
+  /** The built-in model's download/load state; null for an HTTP provider. */
+  modelStatus: LocalModelState | null;
 }
 
 function assertVector(vec: number[] | undefined): number[] {
@@ -134,6 +149,29 @@ function assertVector(vec: number[] | undefined): number[] {
   return vec;
 }
 
+function storedProvider(value: string): EmbeddingProvider {
+  return value === "openai_compatible" || value === "local" ? value : "openai";
+}
+
+/**
+ * Voyage AI names the size parameter `output_dimension` (with no 384 size) and
+ * rejects `encoding_format: "float"`, accepting only `"base64"` or omitted.
+ */
+function isVoyageHost(baseUrl: string | null): boolean {
+  if (!baseUrl) return false;
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host === "voyageai.com" || host.endsWith(".voyageai.com");
+  } catch {
+    return false;
+  }
+}
+
+/** An endpoint that refuses a request parameter answers 400 or 422. */
+function refusedRequest(err: unknown): boolean {
+  return err instanceof OpenAI.APIError && (err.status === 400 || err.status === 422);
+}
+
 /**
  * Embedding worker. The queue is in-memory on purpose (a restart drops it);
  * durability comes from `enqueueMissing`, which the daemon runs at start and on
@@ -141,10 +179,27 @@ function assertVector(vec: number[] | undefined): number[] {
  */
 export class EmbeddingService {
   private embedBatch: EmbedCall | null;
+  /** Fits a provider vector to the stored size, or throws. Set with `embedBatch`. */
+  private fit: (vec: number[] | undefined) => number[] = assertVector;
+  /** Waited for, without a timeout, before a batch: the built-in model's first download. */
+  private prepareBatch: (() => Promise<void>) | null = null;
+  private batchTimeoutMs: number;
   private injected = false;
   private queue: Job[] = [];
   private pending = new Map<string, Job>();
-  private inFlight = new Set<string>();
+  /** Keyed by id; the value is the job object, so a batch from before a reindex cannot release its successor. */
+  private inFlight = new Map<string, Job>();
+  /**
+   * Bumped by every config reload and reindex. A batch started under an older
+   * generation throws its vectors away: they come from a model that is no
+   * longer configured, or for rows a reindex has just cleared.
+   */
+  private generation = 0;
+  /** The write of the batch that last passed its generation check; a reindex waits for it. */
+  private writing: Promise<unknown> = Promise.resolve();
+  private local: LocalEmbedder | null = null;
+  private localFactory: LocalEmbedderFactory;
+  private localBatchTimeoutMs: number;
   /** Ids embedded while a sweep SELECT is in flight, so the sweep does not re-queue them from its stale snapshot. */
   private activeSweepCompleted = new Set<Set<string>>();
   /** Rows the worker gave up on, and when a sweep may try each again. */
@@ -168,7 +223,8 @@ export class EmbeddingService {
     apiKeyConfigured: false,
     apiKeySource: null,
     apiKeyPreview: null,
-    reason: "not_loaded"
+    reason: "not_loaded",
+    modelStatus: null
   };
 
   constructor(
@@ -184,6 +240,9 @@ export class EmbeddingService {
       resolveHost?: ResolveHost;
       requestTimeoutMs?: number;
       queryTimeoutMs?: number;
+      /** Builds the in-process embedder for the `local` provider; tests pass a fake. */
+      localEmbedder?: LocalEmbedderFactory;
+      localBatchTimeoutMs?: number;
       now?: () => number;
     } = {}
   ) {
@@ -196,6 +255,10 @@ export class EmbeddingService {
     };
     this.requestTimeoutMs = opts.requestTimeoutMs ?? EMBED_REQUEST_TIMEOUT_MS;
     this.queryTimeoutMs = opts.queryTimeoutMs ?? EMBED_QUERY_TIMEOUT_MS;
+    this.batchTimeoutMs = this.requestTimeoutMs;
+    this.localBatchTimeoutMs = opts.localBatchTimeoutMs ?? EMBED_LOCAL_BATCH_TIMEOUT_MS;
+    this.localFactory =
+      opts.localEmbedder ?? ((model) => createTransformersEmbedder(model, { log: (msg) => this.log(msg) }));
     this.now = opts.now ?? Date.now;
     const single = opts.embedFn;
     const batch = opts.embedBatchFn ?? (single && ((texts) => Promise.all(texts.map((t) => single(t)))));
@@ -211,7 +274,8 @@ export class EmbeddingService {
         apiKeyConfigured: true,
         apiKeySource: "injected",
         apiKeyPreview: "injected",
-        reason: "injected"
+        reason: "injected",
+        modelStatus: null
       };
     } else {
       this.embedBatch = null;
@@ -233,25 +297,30 @@ export class EmbeddingService {
     if (this.injected) return this.status;
 
     const settings = await getEmbeddingSettings(this.scope, this.db);
-    const provider: EmbeddingProvider =
-      settings.provider === "openai_compatible" ? "openai_compatible" : "openai";
+    const provider = storedProvider(settings.provider);
     const custom = provider === "openai_compatible";
-    const settingsKey = settings.apiKey?.trim() || null;
+    const local = provider === "local";
+    const settingsKey = local ? null : settings.apiKey?.trim() || null;
     // The environment key is OpenAI's. A custom endpoint only ever gets a key
-    // that was saved for it.
-    const envKey = custom ? null : this.envApiKey?.trim() || null;
+    // that was saved for it, and the built-in model needs none.
+    const envKey = provider === "openai" ? this.envApiKey?.trim() || null : null;
     const apiKey = settingsKey ?? envKey;
     const apiKeySource = settingsKey ? "settings" : envKey ? "environment" : null;
-    const model = settings.model.trim() || EMBED_MODEL;
-    const baseUrl = settings.baseUrl?.trim() || null;
+    const model = settings.model.trim() || (local ? DEFAULT_LOCAL_EMBEDDING_MODEL : EMBED_MODEL);
+    const baseUrl = local ? null : settings.baseUrl?.trim() || null;
 
+    this.generation++;
     const previous = this.transport;
     this.transport = null;
     this.embedBatch = null;
+    this.prepareBatch = null;
+    this.fit = assertVector;
+    this.batchTimeoutMs = this.requestTimeoutMs;
     this.cooldown.clear();
     if (previous) void previous.close().catch(() => undefined);
 
     const off = (reason: EmbeddingRuntimeStatus["reason"]): EmbeddingRuntimeStatus => {
+      this.useLocalModel(null);
       this.status = {
         enabled: false,
         provider,
@@ -261,13 +330,16 @@ export class EmbeddingService {
         apiKeyConfigured: Boolean(apiKey),
         apiKeySource,
         apiKeyPreview: previewSecret(apiKey),
-        reason
+        reason,
+        modelStatus: null
       };
       return this.status;
     };
 
     if (!settings.enabled) return off("disabled");
-    if (!apiKey) return off("missing_api_key");
+    if (local) return this.startLocal(model, off);
+    this.useLocalModel(null);
+    if (!custom && !apiKey) return off("missing_api_key");
     if (custom && !baseUrl) return off("missing_base_url");
     if (custom && baseUrl) {
       try {
@@ -281,10 +353,11 @@ export class EmbeddingService {
     // Without a custom base URL the destination is OpenAI's, or whatever the
     // operator put in the SDK's own environment: neither is user input.
     const transport = createEmbeddingTransport(
-      custom ? this.urlPolicy : { ...this.urlPolicy, allowPrivate: true }
+      custom ? this.urlPolicy : { ...this.urlPolicy, allowPrivate: true },
+      { stripAuthorization: !apiKey }
     );
     const client = new OpenAI({
-      apiKey,
+      apiKey: apiKey ?? KEYLESS_PLACEHOLDER,
       ...(custom && baseUrl ? { baseURL: baseUrl } : {}),
       timeout: this.requestTimeoutMs,
       // The worker retries on its own schedule, and a search must not wait.
@@ -292,34 +365,120 @@ export class EmbeddingService {
       fetch: transport.fetch as unknown as NonNullable<ConstructorParameters<typeof OpenAI>[0]>["fetch"]
     });
     this.transport = transport;
-    this.embedBatch = async (texts, signal) => {
-      const res = await client.embeddings.create(
-        { model, input: texts, dimensions: EMBED_DIM },
+    const voyage = custom && isVoyageHost(baseUrl);
+    const request = (texts: string[], signal: AbortSignal, withDimensions: boolean) =>
+      client.embeddings.create(
+        {
+          model,
+          input: texts,
+          // openai-node defaults to base64 and unconditionally decodes it.
+          // Gemini rejects base64 (400) and several compatible servers mishandle
+          // it; Voyage rejects "float" and accepts base64.
+          ...(custom && !voyage ? { encoding_format: "float" as const } : {}),
+          ...(withDimensions ? { dimensions: EMBED_DIM } : {})
+        },
         { signal }
       );
+    // Asked for 384 dimensions first. An endpoint that refuses the parameter
+    // (older Ollama, Voyage) is asked again without it, once, and from then on
+    // its native size is fitted down instead.
+    let sendDimensions = !voyage;
+    this.embedBatch = async (texts, signal) => {
+      let res: Awaited<ReturnType<typeof request>>;
+      if (!sendDimensions) {
+        res = await request(texts, signal, false);
+      } else {
+        try {
+          res = await request(texts, signal, true);
+        } catch (err) {
+          if (!custom || !refusedRequest(err)) throw err;
+          try {
+            res = await request(texts, signal, false);
+          } catch {
+            throw err;
+          }
+          sendDimensions = false;
+          this.log(
+            `${baseUrl} refused the dimensions parameter for ${model}; requesting its native size and fitting it to ${EMBED_DIM}`
+          );
+        }
+      }
       if (res.data.length !== texts.length) {
         throw new Error(
           `embedding provider returned ${res.data.length} embeddings for ${texts.length} inputs`
         );
       }
       const ordered = [...res.data].sort((a, b) => a.index - b.index);
-      return ordered.map((d) => assertVector(d.embedding));
+      return ordered.map((d) => d.embedding);
     };
+    this.fit = (vec) => fitEmbedding(vec, model);
     this.status = {
       enabled: true,
       provider,
       model,
       baseUrl,
       dimensions: EMBED_DIM,
-      apiKeyConfigured: true,
+      apiKeyConfigured: Boolean(apiKey),
       apiKeySource,
       apiKeyPreview: previewSecret(apiKey),
-      reason: "ready"
+      reason: "ready",
+      modelStatus: null
+    };
+    return this.status;
+  }
+
+  /** Keep the loaded built-in model for `model`, or drop it to free its memory. */
+  private useLocalModel(model: string | null): LocalEmbedder | null {
+    if (this.local && this.local.model !== model) {
+      const old = this.local;
+      this.local = null;
+      void old.dispose().catch(() => undefined);
+    }
+    if (model && !this.local) this.local = this.localFactory(model);
+    return this.local;
+  }
+
+  private startLocal(
+    model: string,
+    off: (reason: EmbeddingRuntimeStatus["reason"]) => EmbeddingRuntimeStatus
+  ): EmbeddingRuntimeStatus {
+    if (!isValidLocalModelId(model)) {
+      this.log(`embeddings are off: "${model}" is not a Hugging Face model id (org/model)`);
+      return off("invalid_model");
+    }
+    const embedder = this.useLocalModel(model)!;
+    // Start the first download now, so the first search does not pay for it.
+    // A failure is logged; the next batch or search tries again.
+    void embedder.load().catch((err) => this.log(`local model ${model} failed to load: ${describeError(err)}`));
+    this.prepareBatch = () => embedder.load();
+    this.batchTimeoutMs = this.localBatchTimeoutMs;
+    this.embedBatch = async (texts, signal) => {
+      const vectors = await embedder.embed(texts, signal);
+      if (vectors.length !== texts.length) {
+        throw new Error(`local model returned ${vectors.length} embeddings for ${texts.length} inputs`);
+      }
+      return vectors;
+    };
+    this.fit = (vec) => fitEmbedding(vec, model);
+    this.status = {
+      enabled: true,
+      provider: "local",
+      model,
+      baseUrl: null,
+      dimensions: EMBED_DIM,
+      apiKeyConfigured: false,
+      apiKeySource: null,
+      apiKeyPreview: null,
+      reason: "ready",
+      modelStatus: null
     };
     return this.status;
   }
 
   runtimeStatus(): EmbeddingRuntimeStatus {
+    if (this.status.provider === "local" && this.status.enabled && this.local) {
+      return { ...this.status, modelStatus: this.local.state() };
+    }
     return this.status;
   }
 
@@ -369,15 +528,20 @@ export class EmbeddingService {
     return true;
   }
 
-  /** The query's vector, or null when there is none to be had in time: the caller searches with BM25 alone. */
+  /**
+   * The query's vector, or null when there is none to be had in time: the
+   * caller searches with BM25 alone. A timeout abandons the request, never the
+   * built-in model's download, which goes on for the next search.
+   */
   async embedQuery(text: string): Promise<number[] | null> {
     const embed = this.embedBatch;
+    const fit = this.fit;
     if (!embed) return null;
     const prepared = prepareEmbeddingText(text);
     if (!prepared) return null;
     try {
       const [vec] = await this.call(embed, [prepared], this.queryTimeoutMs);
-      return assertVector(vec);
+      return fit(vec);
     } catch (err) {
       this.log(`query embed failed: ${describeError(err)}`);
       return null;
@@ -398,6 +562,39 @@ export class EmbeddingService {
     return this.queue.length + this.inFlight.size;
   }
 
+  /**
+   * Throw away every stored vector in the workspace and embed it all again
+   * with the configured model. Work queued or in flight under the old config
+   * is dropped first, and a batch already writing is waited for, so no
+   * old-model vector lands after the clear.
+   */
+  async reindex(
+    scope: Scope,
+    limit = EMBED_SWEEP_LIMIT
+  ): Promise<{ cleared: number; enqueued: number; pendingCount: number }> {
+    this.generation++;
+    this.queue = [];
+    this.pending.clear();
+    this.inFlight.clear();
+    this.cooldown.clear();
+    await this.writing;
+    const cleared = await clearEmbeddings(scope, this.db);
+    const queued = await this.enqueueMissing(limit, { retryFailed: true });
+    return { cleared, ...queued };
+  }
+
+  private release(job: Job): void {
+    if (this.inFlight.get(job.id) === job) this.inFlight.delete(job.id);
+  }
+
+  /** A batch from an older generation: its rows go back on the queue, to be read and embedded afresh. */
+  private discard(batch: Job[]): void {
+    for (const job of batch) {
+      this.release(job);
+      this.add(job.id, null);
+    }
+  }
+
   private coolingDown(id: string): boolean {
     const entry = this.cooldown.get(id);
     return entry !== undefined && entry.until > this.now();
@@ -416,8 +613,26 @@ export class EmbeddingService {
     return delay;
   }
 
+  /** Drop queued work and release the HTTP transport and any loaded local model. */
+  async close(): Promise<void> {
+    this.generation++;
+    this.queue = [];
+    this.pending.clear();
+    this.inFlight.clear();
+    this.embedBatch = null;
+    this.prepareBatch = null;
+    const transport = this.transport;
+    this.transport = null;
+    const local = this.local;
+    this.local = null;
+    await Promise.all([
+      transport?.close().catch(() => undefined),
+      local?.dispose().catch(() => undefined)
+    ]);
+  }
+
   /**
-   * Queue up to `limit` tasks/notes whose body_vec is still NULL, skipping ids
+   * Queue up to `limit` entities whose body_vec is still NULL, skipping ids
    * already waiting or in flight. Safe to call repeatedly: the daemon runs it
    * at start and on a periodic sweep. Only ids are read here, a page at a
    * time; the worker loads each batch's text when it gets to it. A row the
@@ -441,7 +656,6 @@ export class EmbeddingService {
           .from(entitiesTable)
           .where(
             and(
-              inArray(entitiesTable.kind, ["task", "note"]),
               isNull(entitiesTable.bodyVec),
               sql`length(btrim(coalesce(${entitiesTable.title}, '') || ${entitiesTable.body}, E' \\n\\r\\t')) > 0`,
               after ? gt(entitiesTable.id, after) : undefined
@@ -507,7 +721,7 @@ export class EmbeddingService {
       if (next.solo && taken.length > 0) break;
       this.queue.shift();
       this.pending.delete(next.id);
-      this.inFlight.add(next.id);
+      this.inFlight.set(next.id, next);
       taken.push(next);
       if (next.solo) break;
     }
@@ -515,7 +729,7 @@ export class EmbeddingService {
       await this.hydrate(taken);
     } catch (err) {
       // The rows keep body_vec NULL, so the next sweep finds them again.
-      for (const job of taken) this.inFlight.delete(job.id);
+      for (const job of taken) this.release(job);
       throw err;
     }
 
@@ -524,7 +738,7 @@ export class EmbeddingService {
     let size = 0;
     for (const job of taken) {
       if (!job.text) {
-        this.inFlight.delete(job.id);
+        this.release(job);
         continue;
       }
       const jobSize = embeddingSize(job.text);
@@ -536,7 +750,7 @@ export class EmbeddingService {
       size += jobSize;
     }
     for (const job of overflow.reverse()) {
-      this.inFlight.delete(job.id);
+      this.release(job);
       // Queued again with newer text while this batch was being read.
       if (this.pending.has(job.id)) continue;
       this.queue.unshift(job);
@@ -554,36 +768,52 @@ export class EmbeddingService {
         this.pending.clear();
         return;
       }
+      const generation = this.generation;
       const batch = await this.takeBatch();
       // Read again: the settings may have been saved while the batch was loading.
       const embed = this.embedBatch;
-      if (!embed) {
-        for (const job of batch) this.inFlight.delete(job.id);
+      const fit = this.fit;
+      const prepare = this.prepareBatch;
+      const timeoutMs = this.batchTimeoutMs;
+      if (!embed || generation !== this.generation) {
+        this.discard(batch);
         continue;
       }
       if (batch.length === 0) continue;
       try {
+        if (prepare) await prepare();
         const vectors = await this.call(
           embed,
           batch.map((j) => j.text!),
-          this.requestTimeoutMs
+          timeoutMs
         );
         if (vectors.length !== batch.length) {
           throw new Error(`got ${vectors.length} embeddings for ${batch.length} texts`);
         }
-        await Promise.all(
-          batch.map((job, i) => setBodyVec(this.db, job.id, assertVector(vectors[i])))
-        );
+        const fitted = vectors.map((vec) => fit(vec));
+        // Nothing may await between this check and the start of the writes:
+        // a reindex bumps the generation and then waits for `writing`.
+        if (generation !== this.generation) {
+          this.discard(batch);
+          continue;
+        }
+        const write = Promise.all(batch.map((job, i) => setBodyVec(this.db, job.id, fitted[i]!)));
+        this.writing = write.catch(() => undefined);
+        await write;
         for (const job of batch) {
           for (const set of this.activeSweepCompleted) set.add(job.id);
-          this.inFlight.delete(job.id);
+          this.release(job);
           this.cooldown.delete(job.id);
         }
       } catch (err) {
+        if (generation !== this.generation) {
+          this.discard(batch);
+          continue;
+        }
         const reason = describeError(err);
         let maxAttempts = 0;
         for (const job of batch) {
-          this.inFlight.delete(job.id);
+          this.release(job);
           job.attempts += 1;
           maxAttempts = Math.max(maxAttempts, job.attempts);
           if (job.attempts >= MAX_ATTEMPTS) {
