@@ -1,6 +1,7 @@
 import * as NodePath from "node:path";
 
 import { defineConfig } from "blume";
+import { script } from "blume/analytics";
 
 const CONTENT_ROOT = NodePath.resolve(import.meta.dirname, "../docs/user");
 
@@ -103,6 +104,51 @@ export default defineConfig({
   },
   ai: { openInChat: false },
   feedback: false,
+  analytics: [
+    script({
+      src: "https://umami.mertwang.top/script.js",
+      strategy: "defer",
+      attributes: {
+        "data-website-id": "61ef4a19-0fee-4728-89bb-1e3992d7cb9f",
+        "data-domains": "botnote.net",
+        "data-performance": "true",
+      },
+    }),
+    script({
+      content: `(() => {
+  if (window.__botnoteUmamiWired) return;
+  window.__botnoteUmamiWired = true;
+  const track = (name, props) => {
+    try { window.umami?.track?.(name, props); } catch {}
+  };
+  window.addEventListener("blume:track", (e) => {
+    const detail = e && e.detail;
+    if (detail && detail.event) track(detail.event, detail.props);
+  });
+  document.addEventListener("click", (e) => {
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+    const link = target.closest("a[href]");
+    if (link) {
+      const href = link.getAttribute("href") || "";
+      if (href.startsWith("https://github.com/botnote-dev/botnote")) {
+        track("github_click", { placement: "docs", path: location.pathname });
+        return;
+      }
+    }
+    const copyBtn = target.closest("[data-blume-copy], [data-blume-copy-page], [data-mcp-copy-url], [data-mcp-copy-claude], [data-mcp-copy-codex], [data-mcp-copy-command]");
+    if (copyBtn) {
+      const kind = copyBtn.hasAttribute("data-blume-copy")
+        ? "code"
+        : copyBtn.hasAttribute("data-blume-copy-page")
+          ? "markdown"
+          : "mcp";
+      track("copy_code", { kind, path: location.pathname });
+    }
+  });
+})();`,
+    }),
+  ],
   // botnote.net serves the site-wide robots.txt; the docs live under /docs.
   seo: { robots: false },
   deployment: {
