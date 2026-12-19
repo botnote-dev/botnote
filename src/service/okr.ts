@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { edges, entities, projects, type Entity } from "../db/schema.js";
+import { toEntityRef, type EntityRef } from "./blockers.js";
 import { normalizeDueAt } from "./dates.js";
 import { addWorklogEntry, findByIdempotencyKey, get, resolveEntityId, update, write } from "./entities.js";
 import { entityInScope, projectVisible, type Scope } from "./scope.js";
@@ -720,6 +721,65 @@ export async function recordReview(
       .onConflictDoNothing();
   }
   return review;
+}
+
+export type ReviewWithRefs = Entity & { refs: Record<string, EntityRef> };
+
+/**
+ * Batch-resolve top5 `refIds` on one or more reviews into scope-checked
+ * `EntityRef` pointers (`KEY-SEQ`, title, status) so clients show real task
+ * keys instead of raw UUIDs. Entities outside the caller's scope or deleted
+ * are omitted.
+ */
+export async function attachReviewRefs(
+  scope: Scope,
+  db: Database["db"],
+  reviews: Entity[]
+): Promise<ReviewWithRefs[]> {
+  const allIds = new Set<string>();
+  for (const review of reviews) {
+    const meta = review.metadata as Partial<ReviewMeta> | null;
+    if (!Array.isArray(meta?.top5)) continue;
+    for (const item of meta.top5) {
+      if (!Array.isArray(item?.refIds)) continue;
+      for (const id of item.refIds) {
+        if (typeof id === "string" && id) allIds.add(id);
+      }
+    }
+  }
+  const byId = new Map<string, EntityRef>();
+  if (allIds.size > 0) {
+    const rows = await db
+      .select({
+        id: entities.id,
+        kind: entities.kind,
+        title: entities.title,
+        body: entities.body,
+        status: entities.status,
+        sequence_id: entities.sequenceId,
+        project_key: projects.key
+      })
+      .from(entities)
+      .leftJoin(projects, eq(entities.projectId, projects.id))
+      .where(and(entityInScope(scope), isNull(entities.deletedAt), inArray(entities.id, [...allIds])));
+    for (const row of rows) {
+      byId.set(row.id, toEntityRef(row));
+    }
+  }
+  return reviews.map((review) => {
+    const refs: Record<string, EntityRef> = {};
+    const meta = review.metadata as Partial<ReviewMeta> | null;
+    if (Array.isArray(meta?.top5)) {
+      for (const item of meta.top5) {
+        if (!Array.isArray(item?.refIds)) continue;
+        for (const id of item.refIds) {
+          const resolved = byId.get(id);
+          if (resolved) refs[id] = resolved;
+        }
+      }
+    }
+    return { ...review, refs };
+  });
 }
 
 export async function listReviews(

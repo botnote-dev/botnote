@@ -156,6 +156,14 @@ const REVIEWS = [
       quarter: "2026Q4",
       top5: [{ title: "Ship v0.5.18 security fixes", refIds: ["11111111-1111-1111-1111-111111111111"] }]
     },
+    refs: {
+      "11111111-1111-1111-1111-111111111111": {
+        id: "11111111-1111-1111-1111-111111111111",
+        ref: "BOT-332",
+        title: "Harden auth gate",
+        status: "done"
+      }
+    },
     actorKind: "agent",
     createdAt: "2026-12-14T00:00:00.000Z",
     updatedAt: "2026-12-14T00:00:00.000Z"
@@ -233,6 +241,11 @@ describe("OkrPage", () => {
     expect(await screen.findByText("Top 5 Focus")).toBeTruthy();
     expect(screen.getAllByText("Ship v0.5.18 security fixes").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Completed security audit and docs launch/)).toBeTruthy();
+    // Raw UUIDs are never shown; linked tasks stay collapsed behind a count toggle until expanded.
+    expect(screen.queryByText("11111111")).toBeNull();
+    expect(screen.queryByText("BOT-332")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "1 task" }));
+    expect(screen.getByText("BOT-332")).toBeTruthy();
     // Only the selected review's full body is rendered in the reader pane at a time.
     expect(screen.queryByText(/Deep monthly details only visible in the reader pane/)).toBeNull();
 

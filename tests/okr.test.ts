@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { edges } from "../src/db/schema.js";
 import { listWorklog, write } from "../src/service/entities.js";
 import {
+  attachReviewRefs,
   createKeyResult,
   createObjective,
   getOkr,
@@ -409,6 +410,14 @@ describe("reviews", () => {
       .from(edges)
       .where(and(eq(edges.fromId, review.id), eq(edges.kind, "references")));
     expect(links.map((l) => l.toId)).toEqual([task.id]);
+
+    const [enriched] = await attachReviewRefs(S, db, [review]);
+    expect(enriched!.refs[task.id]).toEqual({
+      id: task.id,
+      ref: `${project.key}-${task.sequenceId}`,
+      title: "Main figures",
+      status: "open"
+    });
   });
 
   it("replaces the review for the same period and drops stale links", async () => {

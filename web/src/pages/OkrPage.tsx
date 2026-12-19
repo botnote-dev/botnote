@@ -36,6 +36,7 @@ import {
 import {
   OKR_STATUSES,
   type Entity,
+  type EntityRef,
   type KeyResult,
   type Objective,
   type OkrStatus,
@@ -1106,30 +1107,15 @@ function ReviewsView({
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-kumo-subtle">
                     Top 5 Focus
                   </h3>
-                  <ol className="space-y-2">
+                  <ol className="space-y-2.5">
                     {reviewTop5Of(selected).map((item, i) => (
-                      <li key={i} className="flex items-start gap-2.5 text-sm">
-                        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-kumo-brand-tint font-mono text-xxs font-semibold text-kumo-link">
-                          {i + 1}
-                        </span>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="text-kumo-default wrap-anywhere">{item.title}</div>
-                          {item.refIds && item.refIds.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {item.refIds.map((refId) => (
-                                <button
-                                  key={refId}
-                                  type="button"
-                                  onClick={() => drawer.open(refId)}
-                                  className="rounded border border-kumo-line bg-kumo-canvas px-1.5 py-0.5 font-mono text-xxs text-kumo-link hover:border-kumo-brand/50 hover:bg-kumo-brand-tint/40"
-                                >
-                                  {refId.slice(0, 8)}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </li>
+                      <Top5ItemRow
+                        key={`${selected.id}-${i}`}
+                        index={i + 1}
+                        item={item}
+                        refsById={selected.refs}
+                        onOpenRef={(refId) => drawer.open(refId)}
+                      />
                     ))}
                   </ol>
                 </section>
@@ -1151,6 +1137,82 @@ function ReviewsView({
         </div>
       )}
     </div>
+  );
+}
+
+function Top5ItemRow({
+  index,
+  item,
+  refsById,
+  onOpenRef
+}: {
+  index: number;
+  item: ReviewTop5Item;
+  refsById: Record<string, EntityRef> | undefined;
+  onOpenRef: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const resolved = useMemo(() => {
+    if (!item.refIds?.length || !refsById) return [];
+    const out: EntityRef[] = [];
+    for (const id of item.refIds) {
+      const ref = refsById[id];
+      if (ref) out.push(ref);
+    }
+    return out;
+  }, [item.refIds, refsById]);
+
+  return (
+    <li className="flex items-start gap-2.5 text-sm">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-kumo-brand-tint font-mono text-xxs font-semibold text-kumo-link">
+        {index}
+      </span>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span className="text-kumo-default wrap-anywhere">{item.title}</span>
+          {resolved.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-xxs font-medium transition-colors",
+                open
+                  ? "bg-kumo-brand-tint text-kumo-link"
+                  : "bg-kumo-tint/80 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
+              )}
+            >
+              {resolved.length} {resolved.length === 1 ? "task" : "tasks"}
+              {open ? <CaretDownIcon size={11} /> : <CaretRightIcon size={11} />}
+            </button>
+          )}
+        </div>
+        {open && resolved.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {resolved.map((ref) => {
+              const done = ref.status === "done" || ref.status === "rejected";
+              const label = ref.ref.includes("/") ? ref.title : ref.ref;
+              return (
+                <button
+                  key={ref.id}
+                  type="button"
+                  title={`${ref.ref} · ${ref.title}`}
+                  onClick={() => onOpenRef(ref.id)}
+                  className={cn(
+                    "inline-flex max-w-52 items-center gap-1.5 rounded border border-kumo-line bg-kumo-canvas px-2 py-0.5 text-xxs transition-colors hover:border-kumo-brand/50 hover:bg-kumo-brand-tint/40",
+                    done ? "text-kumo-subtle line-through" : "text-kumo-link"
+                  )}
+                >
+                  <span className={ref.ref.includes("/") ? "truncate" : "font-mono font-medium"}>
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -1424,7 +1486,9 @@ function ReviewForm({
   const [items, setItems] = useState(() =>
     Array.from({ length: 5 }, (_, i) => ({
       title: existingTop[i]?.title ?? "",
-      refs: (existingTop[i]?.refIds ?? []).map((id) => id.slice(0, 8)).join(", ")
+      refs: (existingTop[i]?.refIds ?? [])
+        .map((id) => existing?.refs?.[id]?.ref ?? id.slice(0, 8))
+        .join(", ")
     }))
   );
   const save = useOkrMutation(async () => {

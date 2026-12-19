@@ -62,6 +62,7 @@ import {
 } from "../service/device_auth.js";
 import { listFeedback, submitFeedback } from "../service/feedback.js";
 import {
+  attachReviewRefs,
   createKeyResult,
   createObjective,
   currentPeriods,
@@ -1204,7 +1205,8 @@ export async function registerRoutes(
     },
     async (req) => {
       const input = ListReviewsInput.parse(ReviewsQuery.parse(req.query));
-      return serializeEntities(await listReviews(req.scope, ctx.db, input));
+      const reviews = await listReviews(req.scope, ctx.db, input);
+      return serializeEntities(await attachReviewRefs(req.scope, ctx.db, reviews));
     }
   );
 
@@ -1224,7 +1226,8 @@ export async function registerRoutes(
       const { type, period } = ReviewParams.parse(req.params);
       const review = await getReview(req.scope, ctx.db, type, period);
       if (!review) return reply.code(404).send({ message: `no ${type} review for ${period}` });
-      return serializeEntity(review);
+      const [withRefs] = await attachReviewRefs(req.scope, ctx.db, [review]);
+      return serializeEntity(withRefs!);
     }
   );
 

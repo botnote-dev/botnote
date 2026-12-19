@@ -103,6 +103,8 @@ export interface Entity {
   parent?: EntityRef | null;
   /** Present on tasks from list endpoints; null when the task has no sub-tasks. */
   subtasks?: SubtaskCounts | null;
+  /** Present on OKR reviews: resolved `refIds` pointers (`KEY-SEQ`, title, status). */
+  refs?: Record<string, EntityRef>;
 }
 
 /** Content of an entity as it was BEFORE update number `revision`. */
