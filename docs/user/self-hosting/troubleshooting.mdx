@@ -94,7 +94,15 @@ If multiple users hit `Too many requests. Try again in ...s.` together, botnote 
 
 ### `/docs` returns `404 not_found`
 
-Swagger UI at `/docs` and `/docs/json` is disabled whenever `NODE_ENV=production`, including in the official Docker image. This is expected in production; unset `NODE_ENV` (or run `pnpm dev` locally) if you want the interactive API explorer.
+Swagger UI at `/docs` and `/docs/json` is off unless the daemon is started with `BOTNOTE_ENABLE_SWAGGER=1`. With it on, both sit behind the same authentication as `/v1/*`, so an anonymous request gets `401`.
+
+### A write in the web UI fails with `403 cross_origin_request`
+
+botnote accepts cookie-authenticated writes only from the web UI's own origin. Behind a reverse proxy that rewrites the `Host` header, the address in your browser no longer matches the host botnote sees. Set `BOTNOTE_PUBLIC_URL` to the address you open in the browser, or make the proxy pass `Host` through. See [Cross-origin requests](./security.mdx#cross-origin-requests).
+
+### The CLI on the server host is asked for a token after setting `BOTNOTE_PUBLIC_URL`
+
+An instance with a non-loopback `BOTNOTE_PUBLIC_URL` no longer trusts loopback connections by default. Run `botnote login` with an API token, or set `BOTNOTE_TRUST_LOCALHOST=1` to keep the old behavior. See [Loopback trust](./security.mdx#loopback-trust-and-containers).
 
 ### `web/dist not found; UI not served`
 

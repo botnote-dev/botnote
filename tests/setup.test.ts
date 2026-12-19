@@ -391,6 +391,7 @@ describe("botnote setup next to an existing install", () => {
 
   it("keeps a Codex MCP entry that reads its token from the environment", async () => {
     box.env.BOTNOTE_TOKEN = TOKEN;
+    box.env.BOTNOTE_URL = REMOTE;
     mkdirSync(file(".codex"), { recursive: true });
     const existing = `[mcp_servers.botnote]\nurl = "${REMOTE}/mcp"\nbearer_token_env_var = "BOTNOTE_TOKEN"\n`;
     writeFileSync(file(".codex", "config.toml"), existing);

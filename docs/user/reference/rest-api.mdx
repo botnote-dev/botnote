@@ -7,12 +7,14 @@ The botnote daemon exposes a JSON REST API under `/v1/*`, plus `/health`,
 `/setup.md` and `/mcp`. Both the [CLI](./cli.mdx) and the
 [MCP server](./mcp.mdx) call this same API over the shared service layer.
 
-For interactive request and response schemas, open `/docs` (Swagger UI) or
-fetch `/docs/json` (OpenAPI 3) on a local or development instance.
+For interactive request and response schemas, start the daemon with
+`BOTNOTE_ENABLE_SWAGGER=1` and open `/docs` (Swagger UI) or fetch `/docs/json`
+(OpenAPI 3).
 
 > [!NOTE]
-> Swagger UI (`/docs`) and `/docs/json` are mounted only when `NODE_ENV` is not
-> `production`. Production deployments disable them and answer `404`.
+> Swagger UI (`/docs`) and `/docs/json` are off by default and answer `404`.
+> They are mounted only when `BOTNOTE_ENABLE_SWAGGER` is `1` or `true`, and
+> then sit behind the same authentication as `/v1/*`.
 
 ## Base URL
 
@@ -38,9 +40,25 @@ below.
    or avatar, and approving or denying device logins) require this cookie and
    refuse bearer tokens with `403`.
 3. **Trusted loopback (self-hosted):** a direct connection from the daemon's
-   own machine needs no credential while `BOTNOTE_TRUST_LOCALHOST` is enabled.
+   own machine, addressed as `localhost`, `127.0.0.1` or `[::1]`, needs no
+   credential while `BOTNOTE_TRUST_LOCALHOST` is enabled.
    Once accounts exist, trusted loopback requests act as the workspace owner.
    See [Authentication and security](../self-hosting/security.mdx).
+
+Every route is behind this gate unless the table below marks it **Open**. The
+gate is applied to the route a request resolves to, so a percent-encoded
+spelling of a path is treated exactly like the plain one, and a request whose
+target is a full URL (`GET http://host/v1/...`) is refused with `400`.
+
+### Cross-origin writes
+
+A `POST`, `PUT`, `PATCH` or `DELETE` that does not carry an accepted bearer
+token is refused with `403 cross_origin_request` when its `Origin` header (or,
+without one, its `Referer`) names another site. The accepted origins are the
+host the request was sent to, `BOTNOTE_PUBLIC_URL`, and the entries of
+`BOTNOTE_CORS_ORIGINS`. Requests without either header, which is every
+non-browser client, and requests authenticated by a bearer token are not
+affected.
 
 ### Rate limits
 
@@ -174,8 +192,8 @@ On a trusted local daemon (`http://127.0.0.1:4280`), you can omit the
 | `GET` | `/setup.md` | Open | Agent-readable Markdown setup instructions for this instance's origin. |
 | `GET` | `/v1/setup/status` | Auth | Last time an agent reached the instance for the caller (`agentSeenAt`, `via`). |
 | `POST` | `/mcp` | Auth | Stateless Streamable HTTP MCP endpoint (`GET` and `DELETE` return `405`). See [MCP tools and resources](./mcp.mdx). |
-| `GET` | `/docs` | Dev only | Swagger UI (disabled when `NODE_ENV=production`). |
-| `GET` | `/docs/json` | Dev only | OpenAPI 3 JSON document (disabled when `NODE_ENV=production`). |
+| `GET` | `/docs` | Auth, opt-in | Swagger UI. Mounted only with `BOTNOTE_ENABLE_SWAGGER=1`. |
+| `GET` | `/docs/json` | Auth, opt-in | OpenAPI 3 JSON document. Mounted only with `BOTNOTE_ENABLE_SWAGGER=1`. |
 
 ### Context
 

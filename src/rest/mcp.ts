@@ -3,14 +3,22 @@ import { handleMcpHttpRequest } from "botnote/mcp";
 
 export const MCP_PATH = "/mcp";
 
-export function isMcpPath(url: string): boolean {
-  return url === MCP_PATH || url.startsWith(`${MCP_PATH}?`) || url.startsWith(`${MCP_PATH}/`);
+/** For a decoded path no route matched. A matched request is recognised by
+ *  its route template instead: `matchedRoute(req) === MCP_PATH`. */
+export function isMcpPath(path: string): boolean {
+  return path === MCP_PATH || path.startsWith(`${MCP_PATH}/`);
 }
 
 // What the auth hook reads to decide who is calling. Replayed on every REST
 // call a tool makes, together with the caller's TCP peer address, so those
 // calls are trusted exactly as much as the /mcp request that caused them.
-const IDENTITY_HEADERS = ["authorization", "cookie", "x-forwarded-for", "cf-connecting-ip"] as const;
+const IDENTITY_HEADERS = [
+  "authorization",
+  "cookie",
+  "host",
+  "x-forwarded-for",
+  "cf-connecting-ip"
+] as const;
 
 /** Sent by the plugin's MCP config and session hook: the plugin's version. */
 export const PLUGIN_VERSION_HEADER = "x-botnote-plugin-version";

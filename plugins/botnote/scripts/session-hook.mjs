@@ -16,7 +16,7 @@
 // the way of the session.
 
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -36,11 +36,25 @@ function readStdin() {
   }
 }
 
+// Session files hold task refs, the working directory and the assistant's
+// last message, and ~/.cache is often world-readable: keep them to the user.
+// The explicit chmod covers a directory or file left looser by an older
+// version, which the `mode` option alone would not touch.
 function stateDir() {
   const base = process.env.CLAUDE_PLUGIN_DATA || join(homedir(), ".cache", "botnote");
   const dir = join(base, "sessions");
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    chmodSync(dir, 0o700);
+  } catch {}
   return dir;
+}
+
+function writePrivate(file, text) {
+  writeFileSync(file, text, { mode: 0o600 });
+  try {
+    chmodSync(file, 0o600);
+  } catch {}
 }
 
 function statePath(sessionId) {
@@ -56,7 +70,7 @@ function loadState(sessionId) {
 }
 
 function saveState(sessionId, state) {
-  writeFileSync(statePath(sessionId), JSON.stringify(state));
+  writePrivate(statePath(sessionId), JSON.stringify(state));
 }
 
 function pruneOldState() {
@@ -215,7 +229,7 @@ function changedFiles(cwd) {
 
 function handOffStop(event) {
   const file = join(stateDir(), `stop-${process.pid}-${Date.now()}.json`);
-  writeFileSync(file, JSON.stringify(event));
+  writePrivate(file, JSON.stringify(event));
   spawn(process.execPath, [process.argv[1], "stop-worker", file], {
     detached: true,
     stdio: "ignore"

@@ -233,6 +233,7 @@ export function writeRecords(env: NodeJS.ProcessEnv, records: SetupRecords): voi
   }
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify({ version: 1, agents: kept }, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(file, 0o600);
 }
 
 // ----- the CLI's own config, the file `botnote login` writes -----

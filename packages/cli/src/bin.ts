@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   createReadStream,
   createWriteStream,
   existsSync,
@@ -14,7 +15,7 @@ import readline from "node:readline/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { parseArgs, UsageError, type Args, type FlagSpec } from "./args.js";
-import { DEFAULT_BASE_URL, envValue, unreachableHint } from "./config.js";
+import { DEFAULT_BASE_URL, envValue, sameBaseUrl, unreachableHint } from "./config.js";
 import {
   colorEnabled,
   displayTitle,
@@ -47,24 +48,29 @@ function readConfig(): BotnoteConfig {
   const p = configPath();
   const envBaseUrl = envValue(process.env.BOTNOTE_URL);
   const envToken = envValue(process.env.BOTNOTE_TOKEN);
-  if (!existsSync(p)) {
-    return { baseUrl: envBaseUrl ?? DEFAULT_BASE_URL, token: envToken };
+  let saved: Partial<BotnoteConfig> = {};
+  if (existsSync(p)) {
+    try {
+      saved = JSON.parse(readFileSync(p, "utf8")) as Partial<BotnoteConfig>;
+    } catch {
+      // An unreadable config counts as no config.
+    }
   }
-  try {
-    const raw = JSON.parse(readFileSync(p, "utf8")) as Partial<BotnoteConfig>;
-    return {
-      baseUrl: envBaseUrl ?? raw.baseUrl ?? DEFAULT_BASE_URL,
-      token: envToken ?? raw.token
-    };
-  } catch {
-    return { baseUrl: envBaseUrl ?? DEFAULT_BASE_URL, token: envToken };
-  }
+  const baseUrl = envBaseUrl ?? saved.baseUrl ?? DEFAULT_BASE_URL;
+  // BOTNOTE_URL can point somewhere other than the instance the saved token
+  // was issued by; that host must not receive it.
+  const savedToken =
+    saved.token && sameBaseUrl(saved.baseUrl ?? DEFAULT_BASE_URL, baseUrl) ? saved.token : undefined;
+  return { baseUrl, token: envToken ?? savedToken };
 }
 
 function writeConfig(cfg: BotnoteConfig): void {
   const dir = configDir();
   mkdirSync(dir, { recursive: true });
-  writeFileSync(configPath(), JSON.stringify(cfg, null, 2), { mode: 0o600 });
+  const file = configPath();
+  writeFileSync(file, JSON.stringify(cfg, null, 2), { mode: 0o600 });
+  // `mode` only applies to a file that did not exist yet.
+  chmodSync(file, 0o600);
 }
 
 const VERBOSE =
@@ -235,7 +241,8 @@ Flags for every command:
 
 Env:
   BOTNOTE_URL     override the server base URL (default ${DEFAULT_BASE_URL}, the daemon on this machine)
-  BOTNOTE_TOKEN   override the saved bearer token (not needed for a trusted local daemon)
+  BOTNOTE_TOKEN   override the saved bearer token (not needed for a trusted local daemon);
+                  the saved token is only sent to the URL it was saved with
   BOTNOTE_PROJECT default project key for \`task\` and \`remember\`
   BOTNOTE_DEBUG   1 behaves like --verbose
   NO_COLOR        turn colour off (it is only used when the output is a terminal)

@@ -16,6 +16,23 @@ export function envValue(raw: string | undefined): string | undefined {
   return v ? v : undefined;
 }
 
+function canonicalBaseUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw.trim());
+    return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether two base URLs name the same daemon. A credential kept for one
+ *  instance is only ever sent to that instance, so every place that pairs a
+ *  URL from one source with a token from another asks this first. */
+export function sameBaseUrl(a: string, b: string): boolean {
+  const canonical = canonicalBaseUrl(a);
+  return canonical !== null && canonical === canonicalBaseUrl(b);
+}
+
 export function resolveBaseUrl(env: NodeJS.ProcessEnv = process.env): {
   baseUrl: string;
   explicit: boolean;

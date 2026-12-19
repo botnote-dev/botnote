@@ -438,16 +438,86 @@ describe("device authorization: limits", () => {
     await start();
   });
 
-  it("bounds pending requests in total", async () => {
+  async function pendingCount(where = sql`TRUE`): Promise<number> {
+    const res = await db.execute(
+      sql`SELECT count(*)::int AS n FROM device_authorizations
+           WHERE status = 'pending' AND expires_at > now() AND ${where}`
+    );
+    return (res.rows[0] as { n: number }).n;
+  }
+
+  /** `perAddress` pending requests from each of `addresses` flood addresses, oldest first. */
+  async function flood(addresses: number, perAddress: number) {
+    await db.execute(sql`
+      INSERT INTO device_authorizations
+        (device_code_hash, user_code_hash, client_name, hostname, requester_ip, interval_seconds, expires_at, created_at)
+      SELECT 'd' || n, 'u' || n, 'c', 'h', '192.0.2.' || (n % ${addresses}), 5,
+             now() + interval '10 minutes', now() - make_interval(secs => ${addresses * perAddress} - n)
+        FROM generate_series(1, ${addresses * perAddress}) AS n
+    `);
+  }
+
+  it("keeps serving new requests when a flood has filled the table", async () => {
+    await flood(MAX_PENDING_TOTAL / MAX_PENDING_PER_ADDRESS, MAX_PENDING_PER_ADDRESS);
+    expect(await pendingCount()).toBe(MAX_PENDING_TOTAL);
+
+    const started = await start();
+    expect(await pendingCount()).toBe(MAX_PENDING_TOTAL);
+
+    // The newcomer is approved and collected like any other request.
+    expect((await approve(started.userCode, owner)).statusCode).toBe(200);
+    expect((await poll(started.deviceCode)).json().token).toMatch(/^bn_/);
+  });
+
+  it("makes room by expiring the oldest request of the address that holds the most", async () => {
+    const mine = await start();
+    await flood(39, MAX_PENDING_PER_ADDRESS);
     await db.execute(sql`
       INSERT INTO device_authorizations
         (device_code_hash, user_code_hash, client_name, hostname, requester_ip, interval_seconds, expires_at)
-      SELECT 'd' || n, 'u' || n, 'c', 'h', '192.0.2.' || (n % 250), 5, now() + interval '10 minutes'
-        FROM generate_series(1, ${MAX_PENDING_TOTAL}) AS n
+      SELECT 'f' || n, 'g' || n, 'c', 'h', '198.51.100.20' || n, 5, now() + interval '10 minutes'
+        FROM generate_series(1, 4) AS n
     `);
-    const res = await call("POST", "/v1/auth/device", { from: CLI_ADDRESS }, REQUEST);
-    expect(res.statusCode).toBe(429);
-    expect(res.json().error).toBe("too_many_pending");
+    expect(await pendingCount()).toBe(MAX_PENDING_TOTAL);
+
+    await start("198.51.100.99");
+    expect(await pendingCount()).toBe(MAX_PENDING_TOTAL);
+    // Flood address .1 held five and the oldest of them: it lost that one.
+    expect(await pendingCount(sql`requester_ip = '192.0.2.1'`)).toBe(MAX_PENDING_PER_ADDRESS - 1);
+    expect(await pendingCount(sql`requester_ip = ${CLI_ADDRESS}`)).toBe(1);
+
+    // The earlier, single request of a real user survived the flood.
+    const pending = await poll(mine.deviceCode);
+    expect(pending.json().error).toBe("authorization_pending");
+  });
+
+  it("tells a displaced CLI to start again, like any expired request", async () => {
+    await flood(MAX_PENDING_TOTAL / MAX_PENDING_PER_ADDRESS, MAX_PENDING_PER_ADDRESS);
+    await db.execute(sql`
+      UPDATE device_authorizations SET device_code_hash = ${createHash("sha256").update("bnd_displaced").digest("hex")}
+       WHERE device_code_hash = 'd1'
+    `);
+    await start();
+    const res = await call("POST", "/v1/auth/device/token", { from: "192.0.2.1" }, { deviceCode: "bnd_displaced" });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("expired_token");
+  });
+
+  it("keeps a flood behind a proxy in one bucket however it forges x-forwarded-for", async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < MAX_PENDING_PER_ADDRESS + 2; i++) {
+      const res = await server.inject({
+        method: "POST",
+        url: "/v1/auth/device",
+        remoteAddress: "127.0.0.1",
+        headers: { "x-forwarded-for": `10.20.30.${i}, ${CLI_ADDRESS}` },
+        payload: REQUEST
+      });
+      statuses.push(res.statusCode);
+    }
+    expect(statuses.filter((s) => s === 200)).toHaveLength(MAX_PENDING_PER_ADDRESS);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(2);
+    expect(await pendingCount(sql`requester_ip = ${CLI_ADDRESS}`)).toBe(MAX_PENDING_PER_ADDRESS);
   });
 
   it("rate limits the start and poll routes per address", async () => {

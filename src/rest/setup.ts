@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { envValue } from "../config.js";
 import { lastAgentActivity } from "../service/agent_activity.js";
-import { isMcpPath } from "./mcp.js";
+import { MCP_PATH } from "./mcp.js";
+import { matchedRoute } from "./route_match.js";
 import type { ServerContext } from "./server.js";
 
 const HOST_PATTERN = /^(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
@@ -133,7 +134,7 @@ export function registerSetupRoutes(
   // Kept in memory: it is a hint for the first-run guide, and tokens and
   // agent writes still answer after a restart.
   app.addHook("onRequest", async (req) => {
-    if (req.method === "POST" && isMcpPath(req.url)) mcpSeenAt.set(mcpKey(req), new Date());
+    if (req.method === "POST" && matchedRoute(req) === MCP_PATH) mcpSeenAt.set(mcpKey(req), new Date());
   });
 
   app.get(

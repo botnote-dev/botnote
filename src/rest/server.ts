@@ -33,7 +33,8 @@ import {
   isTrustedWithoutCredential,
   type AuthConfig
 } from "./auth.js";
-import { isMcpPath, registerMcpRoute } from "./mcp.js";
+import { isMcpPath, MCP_PATH, registerMcpRoute } from "./mcp.js";
+import { decodedPath, matchedRoute } from "./route_match.js";
 import { registerRoutes } from "./routes.js";
 import { registerSetupRoutes } from "./setup.js";
 
@@ -57,11 +58,16 @@ export interface BuildServerOpts
   defaultScope?: Scope;
   /** Requests per minute per client address. Tests that make thousands raise it. */
   rateLimitMax?: number;
+  /** Serve the OpenAPI document and Swagger UI under /docs. Default: only
+   *  when BOTNOTE_ENABLE_SWAGGER is "1" or "true". */
+  swagger?: boolean;
 }
 
 declare module "fastify" {
   interface FastifyRequest {
-    /** Workspace the request is allowed to touch. Set by onRequest, never by a route. */
+    /** Workspace the request is allowed to touch. Set by the auth hook once
+     *  the caller is known, never by a route. It is unset on the public
+     *  routes, which take the workspace from the server context instead. */
     scope: Scope;
     /** API token that authenticated this request, for write attribution.
      *  null for session-cookie and trusted-loopback requests. */
@@ -73,17 +79,97 @@ declare module "fastify" {
   }
 }
 
-const OPEN_AUTH_PATHS = [
-  "/v1/auth/login",
-  "/v1/auth/logout",
-  "/v1/auth/status",
-  "/v1/auth/setup",
-  "/v1/auth/invite"
-];
+/** What @fastify/static registers for the built web UI. It serves files and
+ *  the SPA shell, and hands everything else to the not-found handler. */
+const STATIC_ROUTE = "/*";
 
-// Matched exactly and for POST only: the user-code routes under the same
-// prefix (/v1/auth/device/:userCode...) stay behind the gate.
-const OPEN_DEVICE_AUTH_PATHS = ["/v1/auth/device", "/v1/auth/device/token"];
+/**
+ * The only routes served without a credential, as "METHOD template" of the
+ * matched route. Everything else the router can match is behind the gate, so
+ * a route added later is private until it is listed here.
+ *
+ * The sign-in surface has to be open (gating it would be a chicken-and-egg
+ * loop), and so do the two device-authorization calls a CLI makes before it
+ * has a token. The user-code routes under /v1/auth/device/ are not listed.
+ */
+const PUBLIC_ROUTES = new Set([
+  "GET /health",
+  "GET /setup.md",
+  "GET /",
+  // @fastify/cors answers real preflights in its own hook. This is its
+  // catch-all for the rest, and its handler only ever answers 404.
+  "OPTIONS *",
+  "GET /v1/auth/status",
+  "POST /v1/auth/setup",
+  "POST /v1/auth/login",
+  "POST /v1/auth/logout",
+  "POST /v1/auth/invite/lookup",
+  "POST /v1/auth/invite/accept",
+  "POST /v1/auth/device",
+  "POST /v1/auth/device/token"
+]);
+
+function isPublicRoute(method: string, route: string): boolean {
+  return PUBLIC_ROUTES.has(`${method === "HEAD" ? "GET" : method} ${route}`);
+}
+
+const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function swaggerEnabledFromEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+  const flag = envValue(env.BOTNOTE_ENABLE_SWAGGER)?.toLowerCase();
+  return flag === "1" || flag === "true";
+}
+
+function headerValue(req: FastifyRequest, name: string): string | undefined {
+  const raw = req.headers[name];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return value?.trim() || undefined;
+}
+
+/**
+ * The origin a browser says a request came from, or null when it says
+ * nothing: the CLI, curl and every other non-browser client. "null" (a
+ * sandboxed or file: page) and an unreadable Referer are returned as "null"
+ * so they never match.
+ */
+function browserSource(req: FastifyRequest): string | null {
+  const origin = headerValue(req, "origin");
+  if (origin) return origin.toLowerCase();
+  const referer = headerValue(req, "referer");
+  if (!referer) return null;
+  try {
+    return new URL(referer).origin.toLowerCase();
+  } catch {
+    return "null";
+  }
+}
+
+function withoutDefaultPort(host: string): string {
+  return host.replace(/:(80|443)$/, "");
+}
+
+/**
+ * False for a request a browser sent from some other site. The session
+ * cookie and loopback trust are both attached by the browser no matter which
+ * page made the call, so a write that relies on either must come from the
+ * web UI itself: the host the request was sent to (scheme left out, because
+ * a proxy that terminates TLS may not say so), or an origin already allowed
+ * to call the API with credentials.
+ */
+function fromOwnOrigin(req: FastifyRequest, allowedOrigins: Set<string>): boolean {
+  const source = browserSource(req);
+  if (source === null) return true;
+  if (allowedOrigins.has(source)) return true;
+  let sourceHost: string;
+  try {
+    sourceHost = new URL(source).host;
+  } catch {
+    return false;
+  }
+  if (!sourceHost) return false;
+  const hosts = [req.host, headerValue(req, "host")];
+  return hosts.some((h) => h !== undefined && withoutDefaultPort(h.toLowerCase()) === sourceHost);
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -102,7 +188,7 @@ function resolveWebDist(explicit?: string): string | null {
 }
 
 export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstance> {
-  const isProduction = process.env.NODE_ENV === "production";
+  const swaggerEnabled = opts.swagger ?? swaggerEnabledFromEnv();
   const auth = opts.auth ?? authConfigFromEnv();
   const defaultScope = opts.defaultScope ?? DEFAULT_SCOPE;
   const accounts = { hasUsers: await hasUsers(opts.db) };
@@ -119,6 +205,18 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
+  // origin-form only ("/path"). The router would route the absolute form
+  // ("http://host/path") by its path, and nothing but a forward proxy is
+  // meant to receive it.
+  app.addHook("onRequest", async (req, reply) => {
+    const target = req.raw.url ?? "";
+    if (target.startsWith("/") || (target === "*" && req.method === "OPTIONS")) return;
+    return reply.code(400).send({
+      error: "bad_request",
+      message: "The request target must be a path starting with '/'."
+    });
+  });
+
   await app.register(cookie, {
     // No global secret/sign — session cookies carry an opaque random token
     // that maps to a row in `sessions`; tamper-detection isn't useful since
@@ -126,8 +224,11 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     hook: "onRequest"
   });
 
+  const allowedOrigins = corsOrigins();
+  const allowedOriginSet = new Set(allowedOrigins.map((o) => o.toLowerCase().replace(/\/+$/, "")));
+
   await app.register(cors, {
-    origin: corsOrigins(),
+    origin: allowedOrigins,
     // credentials: true so cookies can be sent across origins (browser will
     // refuse to attach cookies on a fetch to a different origin otherwise).
     credentials: true,
@@ -146,8 +247,9 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     // /health is a probe; /assets/* are dozens of static files per page load.
     // Counting them would cap real API headroom for no benefit.
     allowList: (req: FastifyRequest) => {
-      const u = req.url;
-      return u === "/health" || u.startsWith("/health?") || u.startsWith("/assets/");
+      const route = matchedRoute(req);
+      if (route === "/health") return true;
+      return route === STATIC_ROUTE && decodedPath(req.url).startsWith("/assets/");
     },
     errorResponseBuilder: (_req, ctx) => ({
       error: "rate_limited",
@@ -156,7 +258,10 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     })
   });
 
-  if (!isProduction) {
+  // Off unless asked for, in every environment: a daemon started with a bare
+  // `botnote serve` has no NODE_ENV and must not publish its API description.
+  // When on, /docs sits behind the same auth gate as /v1.
+  if (swaggerEnabled) {
     await app.register(swagger, {
       openapi: {
         info: {
@@ -191,9 +296,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
         deepLinking: false
       }
     });
-    app.log.info("swagger UI mounted at /docs (dev mode)");
-  } else {
-    app.log.info("swagger UI disabled (production)");
+    app.log.info("swagger UI mounted at /docs (BOTNOTE_ENABLE_SWAGGER)");
   }
 
   // ----- error handler -----
@@ -240,28 +343,25 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
   });
 
   // ----- scope -----
-  // Every request starts in the default workspace. The auth hook below
-  // narrows it to the credential's workspace when one is presented, so a
-  // route handler can always pass req.scope straight into the service layer.
-  // null (not an object literal) so every request shares one hidden-class
-  // shape; the hook right below assigns the real value before any handler.
+  // Fail closed: a request has no scope until the auth hook below has
+  // identified the caller. null (not an object literal) so every request
+  // shares one hidden-class shape. A handler that runs without the gate
+  // having passed throws on the first req.scope read instead of acting as an
+  // unrestricted caller.
   app.decorateRequest("scope", null as unknown as Scope);
   app.decorateRequest("actorTokenId", null);
   app.decorateRequest("userId", null);
   app.decorateRequest("sessionId", null);
-  app.addHook("onRequest", async (req) => {
-    req.scope = defaultScope;
-    req.actorTokenId = null;
-    req.userId = null;
-    req.sessionId = null;
-  });
 
   // ----- auth -----
-  // Every /v1 and /mcp request needs a session cookie or bearer token, except a direct
-  // loopback connection when BOTNOTE_TRUST_LOCALHOST is on. Whether a request
-  // is "loopback" is decided by the TCP peer address, never by headers: a LAN
-  // client hitting a 0.0.0.0 bind gets the same gate as the public internet,
-  // and forged x-forwarded-for from an untrusted peer changes nothing.
+  // Every route the router matched needs a session cookie or bearer token,
+  // except the PUBLIC_ROUTES allowlist and a direct loopback connection when
+  // BOTNOTE_TRUST_LOCALHOST is on. The decision is made on the matched route
+  // template, never on the raw request target (see matchedRoute). Whether a
+  // request is "loopback" is decided by the TCP peer address and the Host it
+  // asked for, never by forwarded headers: a LAN client hitting a 0.0.0.0
+  // bind gets the same gate as the public internet, and forged
+  // x-forwarded-for from an untrusted peer changes nothing.
   // IMPORTANT: register at onRequest, not preHandler. fastify-type-provider-zod
   // runs schema validation at preValidation, which is BEFORE preHandler — so
   // a preHandler auth gate lets an unauthenticated POST get a 400 zod error
@@ -272,15 +372,31 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
   // connection or when auth is off: that is what attributes the write to a
   // named token ("Claude Code @ MacBook"). Only the 401 depends on auth.required.
   app.addHook("onRequest", async (req, reply) => {
-    const mcp = isMcpPath(req.url);
-    if (!mcp && !req.url.startsWith("/v1/")) return;
-    // The sign-in surface is the entry point — gating it would be a
-    // chicken-and-egg loop. Logout is fine to leave open too (it's a noop
-    // when no cookie is present).
-    if (OPEN_AUTH_PATHS.some((p) => req.url.startsWith(p))) return;
-    if (req.method === "POST" && OPEN_DEVICE_AUTH_PATHS.includes(req.url.split("?")[0]!)) return;
+    const route = matchedRoute(req);
+    if (route === null || route === STATIC_ROUTE) {
+      // No API handler will run: the answer is a static file, the SPA shell
+      // or a 404. A path that reads like the API still goes through the gate,
+      // so an anonymous caller hears 401 rather than which routes exist.
+      const path = decodedPath(req.url);
+      if (!path.startsWith("/v1/") && !isMcpPath(path)) return;
+    }
 
-    // CLI / MCP path: bearer token.
+    const crossSiteWrite =
+      STATE_CHANGING_METHODS.has(req.method) && !fromOwnOrigin(req, allowedOriginSet);
+    const refuseCrossSite = () =>
+      reply.code(403).send({
+        error: "cross_origin_request",
+        message:
+          "This request came from a page on another origin. If that page is your botnote web UI, set BOTNOTE_PUBLIC_URL to the address you open it at."
+      });
+
+    if (route !== null && isPublicRoute(req.method, route)) {
+      if (crossSiteWrite) return refuseCrossSite();
+      return;
+    }
+
+    // CLI / MCP path: bearer token. A page on another site cannot read one,
+    // so the origin check below does not apply to it.
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith("Bearer ")) {
       const plaintext = authHeader.slice("Bearer ".length).trim();
@@ -299,6 +415,9 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
         return;
       }
     }
+
+    // Everything below is authority the browser attaches by itself.
+    if (crossSiteWrite) return refuseCrossSite();
 
     // Browser path: session cookie set by /v1/auth/login. Read before the
     // early returns so a signed-in person is known even on a trusted
@@ -324,7 +443,12 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     }
 
     if (!accounts.hasUsers) {
-      if (!auth.required || isTrustedWithoutCredential(req, auth)) return;
+      // No account yet: the instance is open unless auth is enforced, and
+      // then only to its own machine.
+      if (!auth.required || isTrustedWithoutCredential(req, auth)) {
+        req.scope = defaultScope;
+        return;
+      }
     } else if (isTrustedWithoutCredential(req, auth)) {
       // A direct connection from the daemon's own machine acts as the owner.
       const owner = await ownerMember(opts.db, defaultScope.workspaceId);
@@ -334,7 +458,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
       }
     }
 
-    if (mcp) {
+    if (route === MCP_PATH) {
       return reply.code(401).send({
         error: "unauthenticated",
         message:
@@ -382,7 +506,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
       return readIndex();
     });
     app.setNotFoundHandler(async (req, reply) => {
-      const url = req.url;
+      const url = decodedPath(req.url);
       if (
         url.startsWith("/v1") ||
         url.startsWith("/docs") ||
@@ -392,10 +516,9 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
         // of concluding there is no OAuth and using the bearer token.
         url.startsWith("/.well-known/") ||
         url === "/health" ||
-        url.startsWith("/health?") ||
         url.startsWith("/assets/")
       ) {
-        return reply.code(404).send({ error: "not_found", path: url });
+        return reply.code(404).send({ error: "not_found", path: req.url });
       }
       // SPA fallback for client-side routes (/today, /p/:key, etc.). Send the
       // file fresh from disk with no-cache so the browser never pins it to

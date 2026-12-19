@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import os from "node:os";
 import readline from "node:readline";
 import { Writable } from "node:stream";
-import { DEFAULT_BASE_URL, envValue, unreachableHint } from "../config.js";
+import { DEFAULT_BASE_URL, envValue, sameBaseUrl, unreachableHint } from "../config.js";
 import { VERSION } from "../version.js";
 import {
   AGENTS,
@@ -115,10 +115,23 @@ function resolveUrl(opts: Options, env: NodeJS.ProcessEnv): string {
   return normalizeUrl(opts.url ?? envValue(env.BOTNOTE_URL) ?? readCliConfig(env).baseUrl ?? DEFAULT_BASE_URL);
 }
 
-/** A token saved for one instance is never offered to another. */
+/**
+ * BOTNOTE_TOKEN belongs to the instance the environment already points at:
+ * BOTNOTE_URL, else the saved one, else the local default. `--url` naming
+ * any other host must not be handed it.
+ */
+function envTokenIsFor(url: string, env: NodeJS.ProcessEnv): boolean {
+  const configured = [envValue(env.BOTNOTE_URL), readCliConfig(env).baseUrl].filter(
+    (candidate): candidate is string => Boolean(candidate)
+  );
+  if (configured.length === 0) return sameBaseUrl(DEFAULT_BASE_URL, url);
+  return configured.some((candidate) => sameBaseUrl(candidate, url));
+}
+
+/** A token saved or exported for one instance is never offered to another. */
 function knownToken(url: string, env: NodeJS.ProcessEnv): { token: string; source: string } | null {
   const fromEnv = envValue(env.BOTNOTE_TOKEN);
-  if (fromEnv) return { token: fromEnv, source: "BOTNOTE_TOKEN" };
+  if (fromEnv && envTokenIsFor(url, env)) return { token: fromEnv, source: "BOTNOTE_TOKEN" };
   const saved = readCliConfig(env);
   if (saved.token && saved.baseUrl && normalizeUrl(saved.baseUrl) === url) {
     return { token: saved.token, source: tildePath(cliConfigPath(env), env) };
@@ -253,6 +266,11 @@ async function resolveToken(
   if (opts.tokenStdin) return saveVerified(deps, url, deps.readStdin());
 
   const known = knownToken(url, deps.env);
+  if (envValue(deps.env.BOTNOTE_TOKEN) && !envTokenIsFor(url, deps.env)) {
+    deps.out(
+      `BOTNOTE_TOKEN was not sent to ${url}: this environment is set up for another instance. If the token is for ${url}, set BOTNOTE_URL=${url} along with it.`
+    );
+  }
   let rejected = false;
   if (known) {
     const result = await probe(deps, url, known.token);
@@ -278,7 +296,7 @@ async function resolveToken(
   const how = `Create a token in Settings -> API tokens (${url}/settings)`;
   if (!deps.interactive) {
     throw new SetupError(
-      `${how}, then pipe it to \`botnote setup --token-stdin\`, save it with \`botnote login\`, or set BOTNOTE_TOKEN. Nothing was changed.`
+      `${how}, then pipe it to \`botnote setup --token-stdin\`, save it with \`botnote login\`, or set BOTNOTE_TOKEN together with BOTNOTE_URL. Nothing was changed.`
     );
   }
   deps.out(`${how} and paste it here.`);

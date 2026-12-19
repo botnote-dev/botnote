@@ -6,6 +6,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, type AuthStatus } from "../api/client";
 import { AuthHeader } from "../components/BrandLink";
 import { usePageTitle } from "../lib/pageTitle";
+import { safeNextPath } from "../lib/safeNextPath";
 
 const PASSWORD_MIN_LENGTH = 8;
 
@@ -44,7 +45,7 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const next = params.get("next") || "/";
+  const next = safeNextPath(params.get("next"));
 
   useEffect(() => {
     let cancelled = false;

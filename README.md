@@ -80,7 +80,7 @@ pnpm install
 # 3. Apply schema
 DATABASE_URL=postgres://botnote:botnote@127.0.0.1:55434/botnote pnpm db:migrate
 
-# 4. Boot REST + Swagger UI (http://localhost:4280/docs in dev)
+# 4. Boot REST (add BOTNOTE_ENABLE_SWAGGER=1 for Swagger UI at http://localhost:4280/docs)
 DATABASE_URL=postgres://botnote:botnote@127.0.0.1:55434/botnote pnpm dev
 ```
 

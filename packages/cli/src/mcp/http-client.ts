@@ -47,6 +47,22 @@ function isMissingRoute(err: unknown): boolean {
   }
 }
 
+/**
+ * One path segment of a REST route. Ids and keys come from tool arguments,
+ * which is text an agent, and so anything the agent has read, chose. Encoded,
+ * "/", "?" and "#" stay inside the segment they were put in and cannot turn
+ * the request into one for a different route. Encoding leaves dots alone and
+ * URL parsing would fold "." and ".." away, so those two are refused.
+ */
+export function pathSegment(value: string | number): string {
+  const text = String(value);
+  if (text === "" || text === "." || text === "..") {
+    throw new BotnoteHttpError(400, "Bad Request", `"${text}" is not a valid id or key`);
+  }
+  return encodeURIComponent(text);
+}
+const seg = pathSegment;
+
 export class BotnoteHttpClient {
   constructor(private opts: HttpClientOptions) {}
 
@@ -91,12 +107,12 @@ export class BotnoteHttpClient {
 
   private async worklogRequest<T>(method: string, id: string, body?: unknown): Promise<T> {
     try {
-      return await this.request<T>(method, `/v1/entities/${id}/worklog`, body);
+      return await this.request<T>(method, `/v1/entities/${seg(id)}/worklog`, body);
     } catch (err) {
       // Daemons before 0.2.16 only serve the old `/comments` path, and the
       // plugin can update before the daemon is redeployed.
       if (!isMissingRoute(err)) throw err;
-      return this.request<T>(method, `/v1/entities/${id}/comments`, body);
+      return this.request<T>(method, `/v1/entities/${seg(id)}/comments`, body);
     }
   }
 
@@ -108,16 +124,16 @@ export class BotnoteHttpClient {
     return this.request<ProjectDTO[]>("GET", `/v1/projects${suffix}`);
   }
   getProject(id: string) {
-    return this.request<ProjectDTO>("GET", `/v1/projects/${id}`);
+    return this.request<ProjectDTO>("GET", `/v1/projects/${seg(id)}`);
   }
   getProjectByKey(key: string) {
-    return this.request<ProjectDTO>("GET", `/v1/projects/by-key/${key}`);
+    return this.request<ProjectDTO>("GET", `/v1/projects/by-key/${seg(key)}`);
   }
   createProject(body: CreateProjectBody) {
     return this.request<ProjectDTO>("POST", "/v1/projects", body);
   }
   updateProject(id: string, body: UpdateProjectBody) {
-    return this.request<ProjectDTO>("PATCH", `/v1/projects/${id}`, body);
+    return this.request<ProjectDTO>("PATCH", `/v1/projects/${seg(id)}`, body);
   }
 
   // ----- opening brief -----
@@ -127,19 +143,19 @@ export class BotnoteHttpClient {
 
   // ----- entities (read) -----
   getEntity(id: string) {
-    return this.request<EntityDTO>("GET", `/v1/entities/${id}`);
+    return this.request<EntityDTO>("GET", `/v1/entities/${seg(id)}`);
   }
   getEntityByKey(projectKey: string, seq: number) {
     return this.request<EntityDTO>(
       "GET",
-      `/v1/projects/by-key/${projectKey}/entities/by-seq/${seq}`
+      `/v1/projects/by-key/${seg(projectKey)}/entities/by-seq/${seg(seq)}`
     );
   }
   listRelated(id: string) {
-    return this.request<EntityDTO[]>("GET", `/v1/entities/${id}/related`);
+    return this.request<EntityDTO[]>("GET", `/v1/entities/${seg(id)}/related`);
   }
   listChildren(id: string) {
-    return this.request<EntityDTO[]>("GET", `/v1/entities/${id}/children`);
+    return this.request<EntityDTO[]>("GET", `/v1/entities/${seg(id)}/children`);
   }
   listWorklog(id: string) {
     return this.worklogRequest<EntityDTO[]>("GET", id);
@@ -166,13 +182,13 @@ export class BotnoteHttpClient {
     return this.request<EntityDTO & { similar?: EntityDTO[] }>("POST", "/v1/notes", body);
   }
   updateEntity(id: string, body: UpdateEntityBody) {
-    return this.request<EntityDTO>("PATCH", `/v1/entities/${id}`, body);
+    return this.request<EntityDTO>("PATCH", `/v1/entities/${seg(id)}`, body);
   }
   deleteEntity(id: string) {
-    return this.request<void>("DELETE", `/v1/entities/${id}`);
+    return this.request<void>("DELETE", `/v1/entities/${seg(id)}`);
   }
   restoreEntity(id: string) {
-    return this.request<EntityDTO>("POST", `/v1/entities/${id}/restore`);
+    return this.request<EntityDTO>("POST", `/v1/entities/${seg(id)}/restore`);
   }
   addWorklogEntry(id: string, body: CreateWorklogEntryBody) {
     return this.worklogRequest<EntityDTO>("POST", id, body);
@@ -189,28 +205,28 @@ export class BotnoteHttpClient {
     return this.request<EntityDTO[]>("GET", `/v1/feedback${suffix}`);
   }
   configureRecurrence(taskId: string, body: RecurrenceBody) {
-    return this.request<RecurrenceRuleDTO>("POST", `/v1/tasks/${taskId}/recurrence`, body);
+    return this.request<RecurrenceRuleDTO>("POST", `/v1/tasks/${seg(taskId)}/recurrence`, body);
   }
   getRecurrence(taskId: string) {
-    return this.request<RecurrenceDetailsDTO>("GET", `/v1/tasks/${taskId}/recurrence`);
+    return this.request<RecurrenceDetailsDTO>("GET", `/v1/tasks/${seg(taskId)}/recurrence`);
   }
   skipOccurrence(taskId: string, body: SkipOccurrenceBody = {}) {
     return this.request<SkipOccurrenceDTO>(
       "POST",
-      `/v1/tasks/${taskId}/skip-occurrence`,
+      `/v1/tasks/${seg(taskId)}/skip-occurrence`,
       body
     );
   }
   stopRecurrence(ruleId: string, body: StopRecurrenceBody = {}) {
-    return this.request<RecurrenceRuleDTO>("POST", `/v1/recurrences/${ruleId}/stop`, body);
+    return this.request<RecurrenceRuleDTO>("POST", `/v1/recurrences/${seg(ruleId)}/stop`, body);
   }
   splitRecurrence(ruleId: string, body: SplitRecurrenceBody) {
-    return this.request<RecurrenceRuleDTO>("POST", `/v1/recurrences/${ruleId}/split`, body);
+    return this.request<RecurrenceRuleDTO>("POST", `/v1/recurrences/${seg(ruleId)}/split`, body);
   }
   link(fromId: string, body: { toId: string; kind: LinkKind }) {
     return this.request<{ created: boolean }>(
       "POST",
-      `/v1/entities/${fromId}/links`,
+      `/v1/entities/${seg(fromId)}/links`,
       body
     );
   }
@@ -228,7 +244,7 @@ export class BotnoteHttpClient {
     if (opts.kind) params.set("kind", opts.kind);
     if (opts.direction) params.set("direction", opts.direction);
     const suffix = params.size ? `?${params.toString()}` : "";
-    return this.request<LinkResultDTO[]>("GET", `/v1/entities/${id}/links${suffix}`);
+    return this.request<LinkResultDTO[]>("GET", `/v1/entities/${seg(id)}/links${suffix}`);
   }
   getContext() {
     return this.request<ContextDTO>("GET", "/v1/context");
@@ -250,16 +266,16 @@ export class BotnoteHttpClient {
     return this.request<EntityDTO>("POST", "/v1/okr/objectives", body);
   }
   updateObjective(id: string, body: Record<string, unknown>) {
-    return this.request<EntityDTO>("PATCH", `/v1/okr/objectives/${id}`, body);
+    return this.request<EntityDTO>("PATCH", `/v1/okr/objectives/${seg(id)}`, body);
   }
   createKeyResult(body: Record<string, unknown>) {
     return this.request<EntityDTO>("POST", "/v1/okr/key-results", body);
   }
   updateKeyResult(id: string, body: Record<string, unknown>) {
-    return this.request<EntityDTO>("PATCH", `/v1/okr/key-results/${id}`, body);
+    return this.request<EntityDTO>("PATCH", `/v1/okr/key-results/${seg(id)}`, body);
   }
   scoreKeyResult(id: string, body: { score: number | null; note?: string; actorKind?: string }) {
-    return this.request<EntityDTO>("POST", `/v1/okr/key-results/${id}/score`, body);
+    return this.request<EntityDTO>("POST", `/v1/okr/key-results/${seg(id)}/score`, body);
   }
   recordReview(body: Record<string, unknown>) {
     return this.request<EntityDTO>("POST", "/v1/okr/reviews", body);

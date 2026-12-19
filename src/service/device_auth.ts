@@ -24,7 +24,9 @@ import { createToken } from "./tokens.js";
 
 export const DEVICE_CODE_TTL_SECONDS = 600;
 export const DEVICE_POLL_INTERVAL_SECONDS = 5;
-/** Pending requests kept at once: per requester address, and in total. */
+/** Pending requests kept at once: per requester address, and in total. An
+ *  address at its limit is refused. The total is a ceiling on table growth,
+ *  not a reason to refuse: see evictPending. */
 export const MAX_PENDING_PER_ADDRESS = 5;
 export const MAX_PENDING_TOTAL = 200;
 
@@ -106,13 +108,15 @@ export async function startDeviceAuthorization(
     })
     .from(deviceAuthorizations)
     .where(and(eq(deviceAuthorizations.status, "pending"), gt(deviceAuthorizations.expiresAt, now)));
-  if ((counts?.fromAddress ?? 0) >= MAX_PENDING_PER_ADDRESS || (counts?.total ?? 0) >= MAX_PENDING_TOTAL) {
+  if ((counts?.fromAddress ?? 0) >= MAX_PENDING_PER_ADDRESS) {
     throw new DeviceAuthError(
       "too_many_pending",
       429,
-      "Too many sign-in requests are waiting for approval. Approve or let them expire, then try again."
+      "Too many sign-in requests from this address are waiting for approval. Approve or let them expire, then try again."
     );
   }
+  const overflow = (counts?.total ?? 0) - MAX_PENDING_TOTAL + 1;
+  if (overflow > 0) await evictPending(db, overflow);
 
   const deviceCode = `${DEVICE_CODE_PREFIX}${randomBytes(32).toString("hex")}`;
   const expiresAt = new Date(now.getTime() + DEVICE_CODE_TTL_SECONDS * 1000);
@@ -141,6 +145,33 @@ export async function startDeviceAuthorization(
     }
     if (attempt >= 4) throw new Error("could not allocate a user code");
   }
+}
+
+/**
+ * Makes room when the table is full. Start is open to anyone, so refusing at
+ * the ceiling would let a flood of requests lock every real `botnote setup`
+ * out until they expire. Instead the newcomer displaces a waiting request:
+ * the oldest one of whichever address holds the most, so a few addresses
+ * that fill the table lose their own requests first. A displaced request
+ * simply expires early and its CLI is told to start again.
+ */
+async function evictPending(db: Database["db"], count: number): Promise<void> {
+  await db.execute(sql`
+    UPDATE device_authorizations SET expires_at = now()
+     WHERE id IN (
+       SELECT d.id
+         FROM device_authorizations d
+         JOIN (
+           SELECT requester_ip, count(*) AS held
+             FROM device_authorizations
+            WHERE status = 'pending' AND expires_at > now()
+            GROUP BY requester_ip
+         ) a ON a.requester_ip = d.requester_ip
+        WHERE d.status = 'pending' AND d.expires_at > now()
+        ORDER BY a.held DESC, d.created_at ASC, d.id ASC
+        LIMIT ${count}
+     )
+  `);
 }
 
 export interface DeliveredToken {

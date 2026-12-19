@@ -169,6 +169,7 @@ import { VERSION } from "../version.js";
 import { PLUGIN_VERSION_HEADER } from "./mcp.js";
 import { attachActorLabels } from "./attribution.js";
 import { clientIp, requestOrigin, sessionCookieSecure } from "./auth.js";
+import { matchedRoute } from "./route_match.js";
 import type { ServerContext } from "./server.js";
 
 const IdParams = z.object({ id: Uuid });
@@ -308,7 +309,8 @@ export async function registerRoutes(
   // from the token that wrote it. Centralised here so the entity-returning
   // routes (and anything nested: hits, links, briefs) stay unaware of it.
   app.addHook("preSerialization", async (req, _reply, payload) => {
-    if (!req.url.startsWith("/v1/")) return payload;
+    // No scope: a public route, which serializes no entities.
+    if (!req.scope || !matchedRoute(req)?.startsWith("/v1/")) return payload;
     return attachActorLabels(
       payload,
       () => tokenLabels(req.scope, ctx.db),
@@ -1440,7 +1442,8 @@ export async function registerRoutes(
     req: FastifyRequest,
     reply: FastifyReply,
     userId: string | null,
-    scope: Scope = req.scope
+    // Sign-in runs before the gate has given the request a scope.
+    scope: Scope = ctx.defaultScope
   ): Promise<Date> {
     const ua = (req.headers["user-agent"] as string | undefined) ?? null;
     const { plaintext, session } = await createSession(scope, ctx.db, { userAgent: ua, userId });
@@ -1497,7 +1500,7 @@ export async function registerRoutes(
           message: "The setup code is the BOTNOTE_PASSWORD this instance was started with."
         });
       }
-      const account = await createOwner(req.scope, ctx.db, body);
+      const account = await createOwner(ctx.defaultScope, ctx.db, body);
       ctx.accounts.hasUsers = true;
       const expiresAt = await startSession(req, reply, account.id);
       return { ok: true, expiresAt, user: account };

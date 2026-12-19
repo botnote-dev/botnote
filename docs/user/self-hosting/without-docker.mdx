@@ -44,7 +44,6 @@ On startup, `botnote-server` runs all pending database migrations automatically 
 > - `BOTNOTE_HOST` defaults to `127.0.0.1` (Docker sets `0.0.0.0`).
 > - `BOTNOTE_TRUST_PROXY` defaults to `loopback` (Compose sets private Docker CIDRs).
 > - `BOTNOTE_CLIENT_IP_HEADER` defaults to `auto` (Compose sets `x-forwarded-for`).
-> - `NODE_ENV` is unset, so Swagger UI is served at `/docs`. Set `NODE_ENV=production` to disable `/docs`.
 >
 > See [Configuration reference](./configuration.mdx) for every variable.
 
