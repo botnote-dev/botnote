@@ -41,7 +41,7 @@ const OKR_DATA = {
       sequenceId: 10,
       key: "BOT-10",
       title: "Ship self-hosted launch",
-      body: "## Detailed context\nLong objective paragraph that stays collapsed by default.",
+      body: "Detailed objective notes hidden by default.",
       status: "open",
       priority: "none",
       dueAt: null,
@@ -58,14 +58,37 @@ const OKR_DATA = {
       ownerId: null,
       keyResults: [
         {
-          id: "kr-1",
+          id: "kr-oct",
+          kind: "key_result",
+          projectId: "p-bot",
+          parentId: "obj-1",
+          sequenceId: 9,
+          key: "BOT-9",
+          title: "Completed October milestone",
+          body: "",
+          status: "done",
+          priority: "none",
+          dueAt: "2026-10-20T12:00:00.000Z",
+          completedAt: "2026-10-19T00:00:00.000Z",
+          pinned: false,
+          tags: [],
+          metadata: {},
+          actorKind: "human",
+          createdAt: "2026-10-01T00:00:00.000Z",
+          updatedAt: "2026-10-19T00:00:00.000Z",
+          month: "2026-10",
+          score: 90,
+          refs: []
+        },
+        {
+          id: "kr-dec",
           kind: "key_result",
           projectId: "p-bot",
           parentId: "obj-1",
           sequenceId: 11,
           key: "BOT-11",
           title: "Publish docs and landing page",
-          body: "Hidden long KR body that only appears when Notes is toggled.",
+          body: "Hidden long KR body that only appears when expanded.",
           status: "open",
           priority: "none",
           dueAt: "2026-12-20T12:00:00.000Z",
@@ -77,8 +100,10 @@ const OKR_DATA = {
           createdAt: "2026-10-01T00:00:00.000Z",
           updatedAt: "2026-10-01T00:00:00.000Z",
           month: "2026-12",
-          score: 0.8,
-          scoredAt: "2026-12-10T00:00:00.000Z"
+          score: 80,
+          refs: [
+            { id: "t-1", ref: "BOT-286", title: "Build docs site", status: "done" }
+          ]
         }
       ]
     },
@@ -126,8 +151,8 @@ const OKR_DATA = {
           createdAt: "2026-10-01T00:00:00.000Z",
           updatedAt: "2026-10-18T00:00:00.000Z",
           month: "2026-10",
-          score: 0.9,
-          scoredAt: "2026-10-18T00:00:00.000Z"
+          score: 90,
+          refs: []
         }
       ]
     }
@@ -143,18 +168,36 @@ const REVIEWS = [
     sequenceId: null,
     key: null,
     title: "Weekly review 2026-W51",
-    body: "## Outcomes\nCompleted security audit and docs launch.",
-    status: null,
+    body: "Synthesized body.",
+    status: "done",
     priority: "none",
     dueAt: null,
     completedAt: null,
     pinned: false,
     tags: [],
     metadata: {
+      schemaVersion: 2,
       type: "weekly",
       period: "2026-W51",
+      outcomePeriod: "2026-W50",
       quarter: "2026Q4",
-      top5: [{ title: "Ship v0.5.18 security fixes", refIds: ["11111111-1111-1111-1111-111111111111"] }]
+      summary: "Security audit cleared; ready for OKR redesign.",
+      outcomes: [
+        {
+          title: "Ship security hardening patches",
+          status: "hit",
+          note: "All 4 PRs merged and deployed to v0.5.18.",
+          refIds: ["11111111-1111-1111-1111-111111111111"]
+        }
+      ],
+      top5: [
+        {
+          title: "Ship OKR v2 redesign",
+          refIds: ["11111111-1111-1111-1111-111111111111"]
+        }
+      ],
+      blockers: ["Waiting on domain email setup"],
+      decisions: ["Use 0-100% percentage scores across OKR"]
     },
     refs: {
       "11111111-1111-1111-1111-111111111111": {
@@ -176,8 +219,8 @@ const REVIEWS = [
     sequenceId: null,
     key: null,
     title: "Monthly check 2026-11",
-    body: "November check-in summary that is long enough to truncate cleanly in the sidebar list.\n\nDeep monthly details only visible in the reader pane.",
-    status: null,
+    body: "Legacy long monthly review paragraph that stays collapsed behind Show full review.\n\nDeep monthly details only visible when expanded.",
+    status: "done",
     priority: "none",
     dueAt: null,
     completedAt: null,
@@ -189,6 +232,7 @@ const REVIEWS = [
       quarter: "2026Q4",
       top5: []
     },
+    refs: {},
     actorKind: "agent",
     createdAt: "2026-11-30T00:00:00.000Z",
     updatedAt: "2026-11-30T00:00:00.000Z"
@@ -213,44 +257,47 @@ afterEach(() => {
 });
 
 describe("OkrPage", () => {
-  it("separates reviews out of Objectives and keeps notes collapsed by default", async () => {
+  it("shows percentage scores, current month first with earlier months collapsed, and keeps notes hidden until expanded", async () => {
     stubOkr();
     renderApp("/okr?q=2026Q4");
 
     expect(await screen.findByText("Ship self-hosted launch")).toBeTruthy();
     expect(screen.getByText("Publish docs and landing page")).toBeTruthy();
+    expect(screen.getByText("80%")).toBeTruthy();
 
-    // Long review body does not pollute the Objectives view.
-    expect(screen.queryByText(/Completed security audit and docs launch/)).toBeNull();
-    // Long KR body stays collapsed until toggled.
+    // Earlier completed KR is collapsed by default in "This month" focus view.
+    expect(screen.queryByText("Completed October milestone")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Earlier months · 1 KR/ }));
+    expect(screen.getByText("Completed October milestone")).toBeTruthy();
+
+    // Long KR body and linked task chips expand on click.
     expect(screen.queryByText(/Hidden long KR body/)).toBeNull();
-
     fireEvent.click(screen.getByRole("button", { name: "Notes" }));
     expect(screen.getByText(/Hidden long KR body/)).toBeTruthy();
-
-    // Filtering to Dec hides the Oct-only objective.
-    fireEvent.click(screen.getByRole("button", { name: /^Dec/ }));
-    expect(screen.queryByText("Migrate production database")).toBeNull();
-    expect(screen.getByText("Ship self-hosted launch")).toBeTruthy();
+    expect(screen.getByText("BOT-286")).toBeTruthy();
   });
 
-  it("opens the dedicated Reviews tab with master-detail switching and type filters", async () => {
+  it("renders structured v2 Reviews scorecard with outcomes, blockers, decisions, and collapsed KEY-SEQ refs", async () => {
     stubOkr();
     renderApp("/okr?q=2026Q4&tab=reviews");
 
-    expect(await screen.findByText("Top 5 Focus")).toBeTruthy();
-    expect(screen.getAllByText("Ship v0.5.18 security fixes").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Completed security audit and docs launch/)).toBeTruthy();
-    // Raw UUIDs are never shown; linked tasks stay collapsed behind a count toggle until expanded.
+    expect(await screen.findByText("Security audit cleared; ready for OKR redesign.")).toBeTruthy();
+    expect(screen.getByText("Ship security hardening patches")).toBeTruthy();
+    expect(screen.getByText("Ship OKR v2 redesign")).toBeTruthy();
+    expect(screen.getByText("Waiting on domain email setup")).toBeTruthy();
+    expect(screen.getByText("Use 0-100% percentage scores across OKR")).toBeTruthy();
+
+    // Raw UUIDs never appear; linked task opens on demand with real KEY-SEQ.
     expect(screen.queryByText("11111111")).toBeNull();
     expect(screen.queryByText("BOT-332")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "1 task" }));
     expect(screen.getByText("BOT-332")).toBeTruthy();
-    // Only the selected review's full body is rendered in the reader pane at a time.
-    expect(screen.queryByText(/Deep monthly details only visible in the reader pane/)).toBeNull();
 
+    // Legacy review keeps full Markdown collapsed until "Show full review" is clicked.
     fireEvent.click(screen.getByRole("button", { name: /Monthly 1/ }));
-    expect(await screen.findByText(/Deep monthly details only visible in the reader pane/)).toBeTruthy();
-    expect(screen.queryByText("Top 5 Focus")).toBeNull();
+    expect(await screen.findByText("Legacy review notes")).toBeTruthy();
+    expect(screen.queryByText(/Deep monthly details only visible when expanded/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show full review" }));
+    expect(screen.getByText(/Deep monthly details only visible when expanded/)).toBeTruthy();
   });
 });

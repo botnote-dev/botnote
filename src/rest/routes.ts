@@ -1281,8 +1281,20 @@ export async function registerRoutes(
         body: UpdateInput
       }
     },
-    async (req) => {
+    async (req, reply) => {
       const { id } = EntityIdParams.parse(req.params);
+      const existing = await get(req.scope, ctx.db, id);
+      if (
+        existing &&
+        (existing.kind === "objective" ||
+          existing.kind === "key_result" ||
+          existing.kind === "okr_review")
+      ) {
+        return reply.code(400).send({
+          error: "client_error",
+          message: `use /v1/okr/* endpoints to update ${existing.kind} entities`
+        });
+      }
       const fields = UpdateInput.parse(req.body);
       const updated = await update(req.scope, ctx.db, id, fields, {
         actorTokenId: req.actorTokenId

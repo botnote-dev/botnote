@@ -239,7 +239,7 @@ On a trusted local daemon (`http://127.0.0.1:4280`), you can omit the
 | `POST` | `/v1/notes` | Auth | Create a memory (`kind: note`). Supports `pinned` and `supersedes`; returns near-duplicate hints in `similar`. |
 | `GET` | `/v1/entities/:id` | Auth | Fetch an entity by UUID or unique prefix. Bumps `accessCount` and `lastAccessedAt`. |
 | `GET` | `/v1/projects/by-key/:key/entities/by-seq/:seq` | Auth | Fetch an entity by `KEY-SEQ` (for example `OPS` and `12`). Bumps access stats. |
-| `PATCH` | `/v1/entities/:id` | Auth | Update fields on a task or memory (`body` and `bodyAppend` are mutually exclusive). Worklog entries cannot be patched. |
+| `PATCH` | `/v1/entities/:id` | Auth | Update fields on a task or memory (`body` and `bodyAppend` are mutually exclusive). Worklog entries and OKR entities (`objective`, `key_result`, `okr_review`) cannot be patched here; use `/v1/okr/*` instead. |
 | `DELETE` | `/v1/entities/:id` | Auth | Soft-delete an entity to the trash (`204`). Pass `?purge=true` (or `1`) to permanently delete an already-trashed entity; `?purge=false` (or `0`) is a soft delete, and any other value returns `400`. |
 | `POST` | `/v1/entities/:id/restore` | Auth | Restore a trashed entity. |
 | `GET` | `/v1/trash` | Auth | List trashed entities, most recently deleted first (`?limit=100`, max `500`). |
@@ -285,11 +285,11 @@ See [OKRs](../concepts/okrs.mdx) for period formats and scoring rules.
 | `GET` | `/v1/okr/current` | Auth | Current `quarter`, `month` and ISO `week` in the workspace timezone. |
 | `POST` | `/v1/okr/objectives` | Auth | Create a quarterly objective for a project. |
 | `PATCH` | `/v1/okr/objectives/:id` | Auth | Update an objective; changes are recorded in its change log. |
-| `POST` | `/v1/okr/key-results` | Auth | Create a key result under an objective. |
+| `POST` | `/v1/okr/key-results` | Auth | Create a key result under an objective (supports linked task `refIds` and whole-percent `score` `0`–`100`). |
 | `PATCH` | `/v1/okr/key-results/:id` | Auth | Update a key result; changing title, body, month or due date requires `reason`. |
-| `POST` | `/v1/okr/key-results/:id/score` | Auth | Score a key result from `0` to `1` (`null` clears the score). |
-| `POST` | `/v1/okr/reviews` | Auth | Record a weekly review (with `top5`) or monthly check; replaces any existing review for the same period. |
-| `GET` | `/v1/okr/reviews` | Auth | List reviews newest period first (`?quarter=`, `?type=weekly\|monthly`, `?limit=20`). |
+| `POST` | `/v1/okr/key-results/:id/score` | Auth | Score a key result as a whole integer from `0` to `100` (`null` clears the score). |
+| `POST` | `/v1/okr/reviews` | Auth | Record a structured weekly review (`summary`, `outcomes`, `top5`, `blockers`, `decisions`) or monthly check; replaces any existing review for the same period. |
+| `GET` | `/v1/okr/reviews` | Auth | List reviews in chronological order newest first (`?quarter=`, `?type=weekly\|monthly`, `?limit=20`). |
 | `GET` | `/v1/okr/reviews/:type/:period` | Auth | Fetch the review for one week (`2026-W44`) or month (`2026-11`). |
 
 ### Inbox notifications

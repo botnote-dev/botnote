@@ -1,9 +1,9 @@
 ---
 title: OKRs
-description: Track quarterly project objectives, monthly key results with 0–1 scores, and weekly Top 5 or monthly reviews surfaced in opening briefs.
+description: Track quarterly project objectives, monthly key results scored 0–100%, and structured weekly or monthly reviews surfaced in opening briefs.
 ---
 
-botnote includes lightweight OKRs stored in the same workspace as your tasks and memories: quarterly **objectives** ranked by tier, monthly **key results** scored from `0` to `1`, and workspace-level **reviews** that carry each week's Top 5 priorities into every agent session.
+botnote includes lightweight, structured OKRs stored in the same workspace as your tasks and memories: quarterly **objectives** ranked by tier, monthly **key results** scored from `0%` to `100%` (with linked tasks), and workspace-level **reviews** that capture concise outcomes, Top 5 focus items, blockers, and decisions.
 
 ## Objectives
 
@@ -13,14 +13,14 @@ An objective (`kind = objective`) states a project's goal for one quarter.
 |---|---|---|
 | `projectId` | Required | Objectives belong to one [project](./projects.mdx) and cannot move to another project after creation. Receives a `KEY-SEQ` in that project. |
 | `quarter` | `YYYYQ1`–`YYYYQ4` (e.g. `2026Q4`) | Defaults to the current quarter in the workspace timezone. |
-| `title` | Required, 1–500 chars | Objective statement. |
-| `body` | `""` | Optional Markdown notes. |
+| `title` | Required, 1–100 chars (single line) | Crisp outcome sentence. Detailed plans belong in tasks or notes. |
+| `body` | `""` (max 240 chars) | Optional brief scope or guardrails. |
 | `tier` | Required, 1–40 chars | Priority tier label ranking projects against each other (suggested labels: `P0`–`P3`, `Side 1`–`Side 3`). |
 | `tierRank` | Derived from `tier` | Numeric sort order (lower ranks first): `P0`–`P3` default to `0`–`3`, `Side 1`–`Side 3` default to `11`–`13`, other labels default to `50`. Can be overridden (`0`–`999`). |
 | `ownerId` | `null` | Optional owner user ID. |
 | `status` | `open` | `open`, `in_progress`, `done`, or `rejected` (displayed as **dropped** on the OKR page). |
 
-Every update to an objective appends a structured change log entry (stored as a [worklog](./worklog.mdx) entry on the objective) recording the before/after values and an optional `reason`.
+Every update to an objective appends a structured change log entry (stored as a [worklog](./worklog.mdx) entry on the objective) recording the before/after values and an optional `reason` (max 240 chars).
 
 ## Key results
 
@@ -29,59 +29,60 @@ A key result (`kind = key_result`) is a measurable outcome under a parent object
 | Field | Format / default | Notes |
 |---|---|---|
 | `objectiveId` | Required | Parent objective. The key result inherits its project (cannot move projects) and receives a `KEY-SEQ`. |
-| `title` | Required, 1–500 chars | Key result statement. |
-| `body` | `""` | Optional Markdown details. |
+| `title` | Required, 1–100 chars (single line) | Measurable outcome statement. Task IDs like `OPS-12` are rejected in titles — attach them via `refIds`/`refs` instead. |
+| `body` | `""` (max 160 chars) | Optional short acceptance criteria. Progress logs belong in tasks or score notes. |
+| `refIds` / `refs` | `[]` (max 10) | Linked tasks or notes that deliver this key result (also creates `references` edges). |
 | `month` | `YYYY-MM` (e.g. `2026-10`) | Must fall inside the parent objective's quarter. Defaults to the current month on create. |
 | `dueAt` | `null` | Optional due date (date-only values store at noon UTC). |
-| `score` | `null` (unscored) | Number from `0` to `1`, where `0.7` means on target; `null` clears the score. Also records `scoredAt`. |
+| `score` | `null` (unscored) | Whole percentage from `0` to `100`, where `70%` or higher means **on target**; `null` clears the score. Also records `scoredAt`. |
 | `status` | `open` | `open`, `in_progress`, `done`, or `rejected` (**dropped**). |
 
 > [!IMPORTANT]
-> Changing a key result's `title`, `body`, `month`, or `dueAt` requires a `reason` explaining what new information triggered the plan change. Status-only edits do not require a reason. Every plan change and every score update is appended to the key result's change history.
+> Changing a key result's `title`, `body`, `month`, or `dueAt` requires a `reason` (max 240 chars) explaining what new information triggered the plan change. Status-only edits do not require a reason. Every plan change and every score update is appended to the key result's change history.
 
 ## Reviews
 
-A review (`kind = okr_review`) is workspace-wide (`projectId = null`, cannot move into a project). There is one review per `(type, period)`; recording again for the same type and period replaces it.
+A review (`kind = okr_review`) is workspace-wide (`projectId = null`, cannot move into a project) and strictly structured (total visible text budget: **1,000 characters**). There is one review per `(type, period)`; recording again for the same type and period replaces it.
 
-- **Weekly review (`type = "weekly"`):** Keyed by ISO week (`YYYY-Www`, e.g. `2026-W44`; its quarter is determined by that week's Thursday). Holds Markdown notes plus up to **5** Top 5 focus items, each with a title and optional task or entity references (`refs`, up to 20 per item, which also create `references` edges).
-- **Monthly check (`type = "monthly"`):** Keyed by month (`YYYY-MM`, e.g. `2026-11`). Holds Markdown review notes.
+- **Weekly review (`type = "weekly"`):** Keyed by ISO week (`YYYY-Www`, e.g. `2026-W51`; quarter determined by Thursday). Holds a one-line `summary` (≤ 140 chars), up to 5 prior-week `outcomes` (`hit` / `partial` / `missed` with optional 120-char note and task `refs`), up to 5 `top5` focus items (≤ 80 chars each with task `refs`), up to 3 `blockers`, and up to 3 `decisions` (≤ 100 chars each).
+- **Monthly check (`type = "monthly"`):** Keyed by month (`YYYY-MM`, e.g. `2026-11`). Uses `summary`, `outcomes`, `blockers`, and `decisions` (`top5` is weekly-only).
+
+Store detailed analysis in a project [memory](./memory.mdx) or task [worklog](./worklog.mdx) and link it via `refs` rather than writing long prose inside reviews.
 
 ## How OKRs appear in the opening brief
 
 When open objectives or weekly reviews exist for the current period, the [opening brief](./opening-brief.mdx) includes them automatically:
 
 - **Workspace brief:** Lists all open objectives for the current quarter across non-archived projects in tier order, plus this week's Top 5 (or the most recent earlier weekly review if this week has none yet).
-- **Project brief:** Lists that project's open objectives for the current quarter together with **this month's** key results, due dates, scores, and statuses.
+- **Project brief:** Lists that project's open objectives for the current quarter together with **this month's** key results, due dates, percentage scores, and statuses.
 
 ## Working with an agent
 
 ```text
-Show our 2026Q4 OKRs and add a November key result under OPS-20: cut deploy time under 3 minutes.
+Show our 2026Q4 OKRs and add a December key result under OPS-20: cut deploy time under 3 minutes.
 ```
 
 ```text
-Record this week's weekly review with our Top 5 priorities linked to OPS-12 and OPS-18.
+Record this week's weekly review with outcomes from last week and our Top 5 priorities linked to OPS-12 and OPS-18.
 ```
 
 Agents manage OKRs through six tools (see [MCP tools and resources](../reference/mcp.mdx)):
 
-- `get_okr` — reads one quarter's objectives and key results sorted by tier (defaults to the current quarter; filterable by `project` and `includeClosed`).
+- `get_okr` — reads one quarter's objectives and key results sorted by tier (defaults to current quarter, concise by default; pass `includeDetails: true` to include body notes).
 - `upsert_objective` — creates a quarterly objective (`id` omitted) or updates one (`id` passed, with optional `reason`).
-- `upsert_key_result` — creates a monthly key result under an objective or updates one (`reason` required when `title`, `body`, `month`, or `dueAt` changes).
-- `score_key_result` — sets a `0`–`1` score (or `null` to clear) with an optional `note`, logged to history.
-- `record_review` — creates or replaces a `weekly` review (with optional `top5`) or `monthly` check for the given or current period.
-- `list_reviews` — lists recent weekly reviews and monthly checks, newest period first, filterable by `quarter` and `type`.
+- `upsert_key_result` — creates a monthly key result under an objective (with optional `refs`) or updates one (`reason` required when plan fields change).
+- `score_key_result` — sets a `0`–`100` percentage score (or `null` to clear) with an optional short `note`, logged to history.
+- `record_review` — creates or replaces a structured `weekly` review or `monthly` check (`summary`, `outcomes`, `top5`, `blockers`, `decisions`).
+- `list_reviews` — lists recent weekly reviews and monthly checks chronologically, newest period first.
 
 ## In the web app
 
 Open **OKR** in the sidebar to switch quarters and move between two dedicated tabs:
 
-- **Objectives** — shows a quarter score summary bar, month/project filters, a **Hide closed** toggle, and collapsible tier-ranked **Objective** cards with monthly **Key result** rows. Notes on objectives and key results stay collapsed by default behind a compact **Notes** toggle so the board remains scannable; click any score badge to enter a `0`–`1` score, or open **Change history** to inspect the change log.
-- **Reviews** (`/okr?tab=reviews`) — separates **Weekly reviews** and **Monthly checks** from the objectives list in a two-pane master-detail reader with All/Weekly/Monthly filters, a highlighted **Top 5 Focus** card (with clickable task references), and formatted notes.
+- **Objectives** — shows a frameless quarter score header (`65% Average score`, score distribution bar, and quick link to the latest review), **This month** / **All months** / single-month filters, project filter, **Hide closed**, and collapsible tier-ranked **Objective** cards. In **This month** view, current-month key results and open earlier carry-over items appear first while completed earlier months fold neatly out of the way. Click any key result's percentage bar to open the quick score popover (`0%`, `25%`, `50%`, `70%`, `100%` presets + slider).
+- **Reviews** (`/okr?tab=reviews`) — separates reviews into a two-pane scorecard with a month-grouped period rail on the left and a conclusion-first reader on the right (**Summary → Outcomes (`Hit / Partial / Missed`) → Top 5 Focus with collapsible `KEY-SEQ` task chips → Blockers & Decisions**). Starting a new weekly review pre-fills last week's Top 5 into the Outcomes draft. See [Web app tour](../app/index.mdx).
 
-Keep objective and key result statements crisp (one short sentence; brief bullets in notes only when needed) and write reviews as concise bullet summaries — detailed plans and progress belong in tasks and worklogs. See [Web app tour](../app/index.mdx).
-
-{/* screenshot: OKR page showing Objectives and Reviews tabs, quarter summary bar, tiered Objective cards with score badges, and Reviews master-detail reader */}
+{/* screenshot: OKR page showing Objectives and Reviews tabs, percentage progress bars, score popover, and structured Reviews scorecard */}
 
 ## CLI
 

@@ -288,23 +288,66 @@ describe("key results", () => {
       S,
       db,
       kr.id,
-      ScoreKeyResultInput.parse({ score: 0.7, note: "On target" })
+      ScoreKeyResultInput.parse({ score: 70, note: "On target" })
     );
-    expect(keyResultMeta(scored).score).toBe(0.7);
+    expect(keyResultMeta(scored).score).toBe(70);
     expect(keyResultMeta(scored).scoredAt).not.toBeNull();
 
-    const again = await scoreKeyResult(S, db, kr.id, ScoreKeyResultInput.parse({ score: 0.7 }));
+    const again = await scoreKeyResult(S, db, kr.id, ScoreKeyResultInput.parse({ score: 70 }));
     expect(again.updatedAt.getTime()).toBe(scored.updatedAt.getTime());
 
     const log = await listWorklog(S, db, kr.id);
     expect(log).toHaveLength(1);
-    expect(log[0]!.body).toContain("score: — → 0.7");
+    expect(log[0]!.body).toContain("score: — → 70%");
     expect(log[0]!.body).toContain("Reason: On target");
   });
 
-  it("rejects scores outside 0..1", () => {
-    expect(ScoreKeyResultInput.safeParse({ score: 1.2 }).success).toBe(false);
-    expect(ScoreKeyResultInput.safeParse({ score: -0.1 }).success).toBe(false);
+  it("rejects scores outside 0..100 or non-integers, and enforces concise limits and KR refs", async () => {
+    expect(ScoreKeyResultInput.safeParse({ score: 101 }).success).toBe(false);
+    expect(ScoreKeyResultInput.safeParse({ score: -1 }).success).toBe(false);
+    expect(ScoreKeyResultInput.safeParse({ score: 0.7 }).success).toBe(false);
+    expect(
+      CreateKeyResultInput.safeParse({
+        objectiveId: "obj-1",
+        title: "Finish BOT-123 and BOT-124",
+        month: "2026-10"
+      }).success
+    ).toBe(false);
+    expect(
+      CreateKeyResultInput.safeParse({
+        objectiveId: "obj-1",
+        title: "x".repeat(101),
+        month: "2026-10"
+      }).success
+    ).toBe(false);
+
+    const { project, objective } = await objectiveFixture();
+    const task = await write(S, db, {
+      kind: "task",
+      projectId: project.id,
+      title: "Build consensus pipeline",
+      body: "",
+      tags: [],
+      status: "done",
+      actorKind: "human",
+      metadata: {}
+    });
+    const kr = await createKeyResult(
+      S,
+      db,
+      CreateKeyResultInput.parse({
+        objectiveId: objective.id,
+        title: "Finalize consensus rule",
+        month: "2026-10",
+        refIds: [task.id]
+      })
+    );
+    const view = await getOkr(S, db, { quarter: "2026Q4", includeClosed: true });
+    expect(view.objectives[0]!.keyResults[0]!.refs).toEqual([
+      expect.objectContaining({ id: task.id, ref: `${project.key}-${task.sequenceId}`, status: "done" })
+    ]);
+    const links = await db.select().from(edges).where(eq(edges.fromId, kr.id));
+    expect(links.map((l) => l.toId)).toEqual([task.id]);
   });
 });
 
@@ -389,22 +432,33 @@ describe("reviews", () => {
       RecordReviewInput.parse({
         type: "weekly",
         period: "2026-W44",
-        body: "Good week.",
-        top5: [{ title: "Main figures 1–2", refIds: [task.id.slice(0, 8)] }, { title: "Reply to Mitch" }]
+        summary: "Good week.",
+        outcomes: [{ title: "Previous milestone", status: "hit", note: "Delivered on time.", refIds: [task.id] }],
+        top5: [{ title: "Main figures 1–2", refIds: [task.id.slice(0, 8)] }, { title: "Reply to Mitch" }],
+        blockers: ["Waiting on PI sign-off"],
+        decisions: ["Freeze schema before launch"]
       })
     );
     expect(review.kind).toBe("okr_review");
     expect(review.title).toBe("Weekly review 2026-W44");
     expect(review.projectId).toBeNull();
     expect(reviewMeta(review)).toEqual({
+      schemaVersion: 2,
       type: "weekly",
       period: "2026-W44",
       quarter: "2026Q4",
+      outcomePeriod: "2026-W43",
+      summary: "Good week.",
+      outcomes: [{ title: "Previous milestone", status: "hit", note: "Delivered on time.", refIds: [task.id] }],
       top5: [
         { title: "Main figures 1–2", refIds: [task.id] },
         { title: "Reply to Mitch", refIds: [] }
-      ]
+      ],
+      blockers: ["Waiting on PI sign-off"],
+      decisions: ["Freeze schema before launch"]
     });
+    expect(review.body).toContain("Good week.");
+    expect(review.body).toContain("[hit] Previous milestone");
     const links = await db
       .select()
       .from(edges)
@@ -446,12 +500,13 @@ describe("reviews", () => {
       RecordReviewInput.parse({
         type: "weekly",
         period: "2026-W44",
-        body: "revised",
+        summary: "revised",
         top5: [{ title: "B", refIds: [b.id] }]
       })
     );
     expect(second.id).toBe(first.id);
-    expect(second.body).toBe("revised");
+    expect(reviewMeta(second).summary).toBe("revised");
+    expect(second.body).toContain("revised");
     const links = await db.select().from(edges).where(eq(edges.fromId, first.id));
     expect(links.map((l) => l.toId)).toEqual([b.id]);
     expect((await getReview(S, db, "weekly", "2026-W44"))?.id).toBe(first.id);
@@ -461,21 +516,38 @@ describe("reviews", () => {
     const input = RecordReviewInput.parse({
       type: "monthly",
       period: "2026-11",
-      body: "first",
+      summary: "first",
       idempotencyKey: "review-1"
     });
     const first = await recordReview(S, db, input);
-    const again = await recordReview(S, db, { ...input, body: "second" });
+    const again = await recordReview(S, db, { ...input, summary: "second" });
     expect(again.id).toBe(first.id);
-    expect(again.body).toBe("first");
+    expect(reviewMeta(again).summary).toBe("first");
   });
 
-  it("validates the period format for the review type", () => {
-    expect(RecordReviewInput.safeParse({ type: "weekly", period: "2026-11" }).success).toBe(false);
-    expect(RecordReviewInput.safeParse({ type: "monthly", period: "2026-W44" }).success).toBe(false);
+  it("validates structured review format, rejects freeform body, monthly top5, empty or over-budget reviews", () => {
+    expect(RecordReviewInput.safeParse({ type: "weekly", period: "2026-11", summary: "x" }).success).toBe(false);
+    expect(RecordReviewInput.safeParse({ type: "monthly", period: "2026-W44", summary: "x" }).success).toBe(false);
+    expect(RecordReviewInput.safeParse({ type: "weekly", period: "2026-W44", body: "essay" }).success).toBe(false);
+    expect(RecordReviewInput.safeParse({ type: "weekly", period: "2026-W44" }).success).toBe(false);
+    expect(
+      RecordReviewInput.safeParse({ type: "monthly", period: "2026-11", top5: [{ title: "not allowed" }] }).success
+    ).toBe(false);
     expect(
       RecordReviewInput.safeParse({ type: "weekly", period: "2026-W44", top5: Array(6).fill({ title: "x" }) })
         .success
+    ).toBe(false);
+    expect(
+      RecordReviewInput.safeParse({
+        type: "weekly",
+        period: "2026-W44",
+        summary: "s".repeat(140),
+        outcomes: Array.from({ length: 5 }, (_, i) => ({
+          title: `Outcome ${i} ${"a".repeat(70)}`,
+          status: "partial" as const,
+          note: "n".repeat(120)
+        }))
+      }).success
     ).toBe(false);
   });
 
@@ -493,16 +565,16 @@ describe("reviews", () => {
     ).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  it("lists reviews by quarter and type, newest period first", async () => {
-    await recordReview(S, db, RecordReviewInput.parse({ type: "weekly", period: "2026-W44" }));
-    await recordReview(S, db, RecordReviewInput.parse({ type: "weekly", period: "2026-W45" }));
-    await recordReview(S, db, RecordReviewInput.parse({ type: "monthly", period: "2026-11" }));
-    await recordReview(S, db, RecordReviewInput.parse({ type: "weekly", period: "2027-W02" }));
+  it("lists reviews by quarter and type, interleaving monthly and weekly chronologically", async () => {
+    await recordReview(S, db, RecordReviewInput.parse({ type: "weekly", period: "2026-W44", summary: "w44" }));
+    await recordReview(S, db, RecordReviewInput.parse({ type: "weekly", period: "2026-W50", summary: "w50" }));
+    await recordReview(S, db, RecordReviewInput.parse({ type: "monthly", period: "2026-11", summary: "nov" }));
+    await recordReview(S, db, RecordReviewInput.parse({ type: "weekly", period: "2027-W02", summary: "w02" }));
 
     const weekly = await listReviews(S, db, { quarter: "2026Q4", type: "weekly", limit: 20 });
-    expect(weekly.map((r) => reviewMeta(r).period)).toEqual(["2026-W45", "2026-W44"]);
+    expect(weekly.map((r) => reviewMeta(r).period)).toEqual(["2026-W50", "2026-W44"]);
     const all = await listReviews(S, db, { quarter: "2026Q4", limit: 20 });
-    expect(all).toHaveLength(3);
+    expect(all.map((r) => reviewMeta(r).period)).toEqual(["2026-W50", "2026-11", "2026-W44"]);
   });
 });
 
@@ -530,7 +602,7 @@ describe("OKR in opening briefs", () => {
         title: "Figures 1–2",
         month: "2026-10",
         dueAt: "2026-10-31",
-        score: 0.5
+        score: 50
       })
     );
     await createKeyResult(
@@ -554,7 +626,7 @@ describe("OKR in opening briefs", () => {
     const md = formatOpeningBrief(brief);
     expect(md).toContain("## OKR 2026Q4 — this month (2026-10)");
     expect(md).toContain("**P0 objective:** Results paper [RES-1]");
-    expect(md).toContain("- [RES-2] Figures 1–2 (due 2026-10-31) · score 0.5");
+    expect(md).toContain("- [RES-2] Figures 1–2 (due 2026-10-31) · 50%");
     expect(md).not.toContain("[RES-3] Remaining figures");
   });
 

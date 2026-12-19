@@ -263,7 +263,7 @@ function formatOkrSection(okr: BriefOkr, isProject: boolean): string[] {
       for (const kr of o.keyResults) {
         const parts = [`- [${kr.key ?? kr.id.slice(0, 8)}] ${kr.title ?? "(untitled)"}`];
         if (kr.dueAt) parts.push(`(due ${kr.dueAt.toISOString().slice(0, 10)})`);
-        parts.push(kr.score === null ? "· unscored" : `· score ${kr.score}`);
+        parts.push(kr.score === null ? "· unscored" : `· ${kr.score}%`);
         if (kr.status !== "open") parts.push(`· ${kr.status}`);
         lines.push(parts.join(" "));
       }
