@@ -360,12 +360,15 @@ export interface EntityDTO {
   updatedAt: string;
   /** Present on tasks from /v1/tasks/range: unfinished tasks that block this one. */
   blockedBy?: BlockerDTO[];
+  /** Present on OKR reviews: resolved `refIds` pointers (`KEY-SEQ`, title, status). */
+  refs?: Record<string, BlockerDTO>;
 }
 
 export type KeyResultDTO = EntityDTO & {
   key: string | null;
   month: string;
   score: number | null;
+  refs?: BlockerDTO[];
 };
 
 export type ObjectiveDTO = EntityDTO & {

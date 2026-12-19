@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { edges, entities, projects, type Entity } from "../db/schema.js";
+import { toEntityRef, type EntityRef } from "./blockers.js";
 import { normalizeDueAt } from "./dates.js";
 import { addWorklogEntry, findByIdempotencyKey, get, resolveEntityId, update, write } from "./entities.js";
 import { entityInScope, projectVisible, type Scope } from "./scope.js";
@@ -9,6 +10,7 @@ import type {
   CreateObjectiveInput,
   GetOkrInput,
   ListReviewsInput,
+  OkrOutcomeItem,
   OkrTopItem,
   RecordReviewInput,
   ScoreKeyResultInput,
@@ -21,14 +23,15 @@ import { getWorkspaceSettings } from "./workspace_settings.js";
 /**
  * OKRs live in the entities table as three kinds:
  * - objective: one per project per quarter; metadata {quarter, tier, tierRank, ownerId}
- * - key_result: child of an objective; dueAt column plus metadata {month, score}
- * - okr_review: workspace-scoped weekly review (with Top 5) or monthly check;
- *   metadata {type, period, quarter, top5}
+ * - key_result: child of an objective; dueAt column plus metadata {month, score (0-100), scoreScale, scoredAt, refIds}
+ * - okr_review: workspace-scoped structured weekly review or monthly check;
+ *   metadata {schemaVersion: 2, type, period, quarter, outcomePeriod, summary, outcomes, top5, blockers, decisions}
  * Plan changes are kept as worklog entries on the changed entity, each with
  * metadata.okrChange = {changes: {field: {from, to}}, reason}.
  */
 
 export type ReviewType = "weekly" | "monthly";
+export type OutcomeStatus = "hit" | "partial" | "missed";
 
 export interface ObjectiveMeta {
   quarter: string;
@@ -39,8 +42,11 @@ export interface ObjectiveMeta {
 
 export interface KeyResultMeta {
   month: string;
+  /** Whole percentage 0-100 (70+ is on target), or null when unscored. */
   score: number | null;
+  scoreScale: "percent";
   scoredAt: string | null;
+  refIds: string[];
 }
 
 export interface StoredTopItem {
@@ -48,17 +54,31 @@ export interface StoredTopItem {
   refIds: string[];
 }
 
+export interface StoredOutcomeItem {
+  title: string;
+  status: OutcomeStatus;
+  note?: string;
+  refIds: string[];
+}
+
 export interface ReviewMeta {
+  schemaVersion: number;
   type: ReviewType;
   period: string;
   quarter: string;
+  outcomePeriod: string | null;
+  summary: string;
+  outcomes: StoredOutcomeItem[];
   top5: StoredTopItem[];
+  blockers: string[];
+  decisions: string[];
 }
 
 export type KeyResultView = Entity & {
   key: string | null;
   month: string;
   score: number | null;
+  refs: EntityRef[];
 };
 
 export type ObjectiveView = Entity & {
@@ -146,6 +166,31 @@ function isoWeekThursday(period: string): Date {
   return thursday;
 }
 
+/** ISO week immediately preceding `period` (e.g. `2026-W51` → `2026-W50`). */
+export function previousIsoWeek(period: string): string {
+  const prevThursday = new Date(isoWeekThursday(period).getTime() - 7 * 86_400_000);
+  return isoWeekOfUtcDay(
+    prevThursday.getUTCFullYear(),
+    prevThursday.getUTCMonth() + 1,
+    prevThursday.getUTCDate()
+  );
+}
+
+/** Chronological sort timestamp (UTC ms at end of period) so weekly & monthly reviews interleave accurately. */
+export function reviewSortTimestamp(type: ReviewType, period: string): number {
+  if (type === "monthly") {
+    const [y, m] = period.split("-").map(Number);
+    if (!y || !m) return 0;
+    return Date.UTC(y, m, 0, 23, 59, 59, 999);
+  }
+  try {
+    // Sunday of the ISO week (Thursday + 3 days)
+    return isoWeekThursday(period).getTime() + 3 * 86_400_000;
+  } catch {
+    return 0;
+  }
+}
+
 export function quarterOfMonth(month: string): string {
   const [y, m] = month.split("-").map(Number) as [number, number];
   return `${y}Q${Math.ceil(m / 3)}`;
@@ -182,22 +227,38 @@ export function objectiveMeta(entity: Entity): ObjectiveMeta {
   };
 }
 
+function normalizeScore(raw: unknown, scoreScale: unknown): number | null {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
+  if (scoreScale !== "percent" && raw >= 0 && raw <= 1) {
+    return Math.round(raw * 100);
+  }
+  return Math.max(0, Math.min(100, Math.round(raw)));
+}
+
 export function keyResultMeta(entity: Entity): KeyResultMeta {
   const m = entity.metadata as Partial<KeyResultMeta>;
   return {
     month: typeof m.month === "string" ? m.month : "",
-    score: typeof m.score === "number" ? m.score : null,
-    scoredAt: typeof m.scoredAt === "string" ? m.scoredAt : null
+    score: normalizeScore(m.score, m.scoreScale),
+    scoreScale: "percent",
+    scoredAt: typeof m.scoredAt === "string" ? m.scoredAt : null,
+    refIds: Array.isArray(m.refIds) ? m.refIds.filter((id): id is string => typeof id === "string") : []
   };
 }
 
 export function reviewMeta(entity: Entity): ReviewMeta {
   const m = entity.metadata as Partial<ReviewMeta>;
   return {
+    schemaVersion: typeof m.schemaVersion === "number" ? m.schemaVersion : 1,
     type: m.type === "monthly" ? "monthly" : "weekly",
     period: typeof m.period === "string" ? m.period : "",
     quarter: typeof m.quarter === "string" ? m.quarter : "",
-    top5: Array.isArray(m.top5) ? m.top5 : []
+    outcomePeriod: typeof m.outcomePeriod === "string" ? m.outcomePeriod : null,
+    summary: typeof m.summary === "string" ? m.summary : "",
+    outcomes: Array.isArray(m.outcomes) ? m.outcomes : [],
+    top5: Array.isArray(m.top5) ? m.top5 : [],
+    blockers: Array.isArray(m.blockers) ? m.blockers.filter((b): b is string => typeof b === "string") : [],
+    decisions: Array.isArray(m.decisions) ? m.decisions.filter((d): d is string => typeof d === "string") : []
   };
 }
 
@@ -215,8 +276,9 @@ async function requireKind(
   return entity;
 }
 
-function formatValue(value: unknown): string {
+function formatValue(value: unknown, field?: string): string {
   if (value === null || value === undefined || value === "") return "—";
+  if (field === "score" && typeof value === "number") return `${value}%`;
   if (value instanceof Date) return value.toISOString().slice(0, 10);
   if (typeof value === "string" && value.length > 80) return `${value.slice(0, 77)}…`;
   return String(value);
@@ -234,7 +296,9 @@ async function logChange(
   const lines = Object.entries(changes).map(([field, { from, to }]) =>
     field === "body"
       ? "- body edited"
-      : `- ${field}: ${formatValue(from)} → ${formatValue(to)}`
+      : field === "refIds"
+        ? "- linked tasks updated"
+        : `- ${field}: ${formatValue(from, field)} → ${formatValue(to, field)}`
   );
   const body = [`OKR change`, ...lines, ...(reason ? [`Reason: ${reason}`] : [])].join("\n");
   const serializable = Object.fromEntries(
@@ -258,6 +322,69 @@ async function logChange(
     },
     attribution
   );
+}
+
+async function resolveRefIds(
+  scope: Scope,
+  db: Database["db"],
+  refs: string[],
+  contextLabel: string
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const ref of refs) {
+    const id = await resolveEntityId(scope, db, ref);
+    const entity = id ? await get(scope, db, id) : null;
+    if (!entity) throw clientError(`${contextLabel} reference ${ref} not found`, 404);
+    if (!out.includes(entity.id)) out.push(entity.id);
+  }
+  return out;
+}
+
+async function syncReferenceEdges(
+  db: Database["db"],
+  fromId: string,
+  previousRefs: string[],
+  nextRefs: string[]
+): Promise<void> {
+  const dropped = previousRefs.filter((id) => !nextRefs.includes(id));
+  if (dropped.length) {
+    await db
+      .delete(edges)
+      .where(and(eq(edges.fromId, fromId), eq(edges.kind, "references"), inArray(edges.toId, dropped)));
+  }
+  if (nextRefs.length) {
+    await db
+      .insert(edges)
+      .values(nextRefs.map((toId) => ({ fromId, toId, kind: "references" as const })))
+      .onConflictDoNothing();
+  }
+}
+
+async function fetchEntityRefs(
+  scope: Scope,
+  db: Database["db"],
+  ids: Iterable<string>
+): Promise<Map<string, EntityRef>> {
+  const unique = [...new Set(ids)].filter(Boolean);
+  const byId = new Map<string, EntityRef>();
+  if (!unique.length) return byId;
+  const rows = await db
+    .select({
+      id: entities.id,
+      kind: entities.kind,
+      title: entities.title,
+      body: entities.body,
+      status: entities.status,
+      sequence_id: entities.sequenceId,
+      project_key: projects.key
+    })
+    .from(entities)
+    .leftJoin(projects, eq(entities.projectId, projects.id))
+    .where(and(entityInScope(scope), isNull(entities.deletedAt), inArray(entities.id, unique)));
+  for (const row of rows) {
+    byId.set(row.id, toEntityRef(row));
+  }
+  return byId;
 }
 
 export async function createObjective(
@@ -373,12 +500,15 @@ export async function createKeyResult(
   if (quarterOfMonth(input.month) !== quarter) {
     throw clientError(`month ${input.month} is outside the objective's quarter ${quarter}`, 400);
   }
+  const refIds = await resolveRefIds(scope, db, input.refIds, "Key result");
   const meta: KeyResultMeta = {
     month: input.month,
     score: input.score ?? null,
-    scoredAt: input.score != null ? new Date().toISOString() : null
+    scoreScale: "percent",
+    scoredAt: input.score != null ? new Date().toISOString() : null,
+    refIds
   };
-  return write(scope, db, {
+  const kr = await write(scope, db, {
     kind: "key_result",
     projectId: objective.projectId,
     title: input.title,
@@ -394,6 +524,8 @@ export async function createKeyResult(
     pinned: false,
     idempotencyKey: input.idempotencyKey
   });
+  await syncReferenceEdges(db, kr.id, [], refIds);
+  return kr;
 }
 
 export async function updateKeyResult(
@@ -439,8 +571,19 @@ export async function updateKeyResult(
   if (input.status !== undefined && input.status !== kr.status) {
     changes.status = { from: kr.status, to: input.status };
   }
+  let nextRefIds: string[] | undefined;
+  if (input.refIds !== undefined) {
+    nextRefIds = await resolveRefIds(scope, db, input.refIds, "Key result");
+    const same =
+      nextRefIds.length === meta.refIds.length &&
+      nextRefIds.every((v, i) => v === meta.refIds[i]);
+    if (!same) {
+      changes.refIds = { from: meta.refIds, to: nextRefIds };
+    }
+  }
   if (Object.keys(changes).length === 0) return kr;
 
+  const metaUpdated = Boolean(changes.month || changes.refIds);
   const row = await update(
     scope,
     db,
@@ -450,10 +593,21 @@ export async function updateKeyResult(
       ...(changes.body ? { body: input.body } : {}),
       ...(changes.status ? { status: input.status } : {}),
       ...(changes.dueAt ? { dueAt: input.dueAt } : {}),
-      ...(changes.month ? { metadata: { ...metaOf(kr), month: input.month } } : {})
+      ...(metaUpdated
+        ? {
+            metadata: {
+              ...metaOf(kr),
+              ...(changes.month ? { month: input.month } : {}),
+              ...(changes.refIds ? { refIds: nextRefIds } : {})
+            }
+          }
+        : {})
     },
     attribution
   );
+  if (changes.refIds && nextRefIds) {
+    await syncReferenceEdges(db, kr.id, meta.refIds, nextRefIds);
+  }
   await logChange(scope, db, kr.id, changes, input.reason, input.actorKind, attribution);
   return row;
 }
@@ -467,7 +621,7 @@ export async function scoreKeyResult(
 ): Promise<Entity> {
   const kr = await requireKind(scope, db, id, "key_result");
   const meta = keyResultMeta(kr);
-  if (input.score === meta.score) return kr;
+  if (input.score === meta.score && !input.note) return kr;
   const row = await update(
     scope,
     db,
@@ -476,6 +630,7 @@ export async function scoreKeyResult(
       metadata: {
         ...metaOf(kr),
         score: input.score,
+        scoreScale: "percent",
         scoredAt: input.score === null ? null : new Date().toISOString()
       }
     },
@@ -564,15 +719,28 @@ export async function getOkr(
     : [];
   const projectById = new Map(projectRows.map((p) => [p.id, p]));
 
-  const krsByObjective = new Map<string, KeyResultView[]>();
+  const allKrRefIds: string[] = [];
+  const parsedKrMetas = new Map<string, KeyResultMeta>();
   for (const kr of krRows) {
     const meta = keyResultMeta(kr);
+    parsedKrMetas.set(kr.id, meta);
+    for (const refId of meta.refIds) allKrRefIds.push(refId);
+  }
+  const refsById = await fetchEntityRefs(scope, db, allKrRefIds);
+
+  const krsByObjective = new Map<string, KeyResultView[]>();
+  for (const kr of krRows) {
+    const meta = parsedKrMetas.get(kr.id)!;
     const projectKey = kr.projectId ? projectById.get(kr.projectId)?.key : undefined;
+    const refs = meta.refIds
+      .map((id) => refsById.get(id))
+      .filter((r): r is EntityRef => Boolean(r));
     const view: KeyResultView = {
       ...kr,
       key: entityKey(kr, projectKey),
       month: meta.month,
-      score: meta.score
+      score: meta.score,
+      refs
     };
     const list = krsByObjective.get(kr.parentId!) ?? [];
     list.push(view);
@@ -610,16 +778,87 @@ async function resolveTopItems(
 ): Promise<StoredTopItem[]> {
   const resolved: StoredTopItem[] = [];
   for (const item of items) {
-    const refIds: string[] = [];
-    for (const ref of item.refIds) {
-      const id = await resolveEntityId(scope, db, ref);
-      const entity = id ? await get(scope, db, id) : null;
-      if (!entity) throw clientError(`Top 5 reference ${ref} not found`, 404);
-      if (!refIds.includes(entity.id)) refIds.push(entity.id);
-    }
+    const refIds = await resolveRefIds(scope, db, item.refIds, "Top 5");
     resolved.push({ title: item.title, refIds });
   }
   return resolved;
+}
+
+async function resolveOutcomeItems(
+  scope: Scope,
+  db: Database["db"],
+  items: OkrOutcomeItem[]
+): Promise<StoredOutcomeItem[]> {
+  const resolved: StoredOutcomeItem[] = [];
+  for (const item of items) {
+    const refIds = await resolveRefIds(scope, db, item.refIds, "Outcome");
+    resolved.push({
+      title: item.title,
+      status: item.status,
+      ...(item.note ? { note: item.note } : {}),
+      refIds
+    });
+  }
+  return resolved;
+}
+
+function collectReviewRefIds(meta: Partial<ReviewMeta> | null): string[] {
+  const ids: string[] = [];
+  if (Array.isArray(meta?.top5)) {
+    for (const item of meta.top5) {
+      if (Array.isArray(item?.refIds)) {
+        for (const id of item.refIds) if (typeof id === "string" && id) ids.push(id);
+      }
+    }
+  }
+  if (Array.isArray(meta?.outcomes)) {
+    for (const item of meta.outcomes) {
+      if (Array.isArray(item?.refIds)) {
+        for (const id of item.refIds) if (typeof id === "string" && id) ids.push(id);
+      }
+    }
+  }
+  return [...new Set(ids)];
+}
+
+/** Synthesize a clean, concise Markdown representation for FTS, embeddings, and exports. */
+export function synthesizeReviewBody(
+  meta: ReviewMeta,
+  refsById: Map<string, EntityRef>
+): string {
+  const lines: string[] = [];
+  if (meta.summary) lines.push(meta.summary);
+  if (meta.outcomes.length) {
+    const heading = meta.outcomePeriod ? `## Outcomes (${meta.outcomePeriod})` : "## Outcomes";
+    lines.push("", heading);
+    for (const o of meta.outcomes) {
+      const refStr = o.refIds
+        .map((id) => refsById.get(id)?.ref)
+        .filter(Boolean)
+        .join(", ");
+      const tail = [o.note, refStr ? `(${refStr})` : ""].filter(Boolean).join(" ");
+      lines.push(`- [${o.status}] ${o.title}${tail ? ` — ${tail}` : ""}`);
+    }
+  }
+  if (meta.top5.length) {
+    lines.push("", `## Top 5 (${meta.period})`);
+    meta.top5.forEach((t, i) => {
+      const refStr = t.refIds
+        .map((id) => refsById.get(id)?.ref)
+        .filter(Boolean)
+        .join(", ");
+      lines.push(`${i + 1}. ${t.title}${refStr ? ` (${refStr})` : ""}`);
+    });
+  }
+  if (meta.blockers.length) {
+    lines.push("", "## Blockers");
+    for (const b of meta.blockers) lines.push(`- ${b}`);
+  }
+  if (meta.decisions.length) {
+    lines.push("", "## Decisions");
+    for (const d of meta.decisions) lines.push(`- ${d}`);
+  }
+  return lines.join("\n").trim();
 }
 
 async function findReview(
@@ -670,19 +909,47 @@ export async function recordReview(
   }
 
   const quarter = quarterOfPeriod(input.type, input.period);
+  if (input.outcomePeriod) {
+    // Validate that the specified outcomePeriod is a real week/month.
+    quarterOfPeriod(input.type, input.outcomePeriod);
+  }
+  const outcomePeriod =
+    input.outcomePeriod ??
+    (input.outcomes.length > 0
+      ? input.type === "weekly"
+        ? previousIsoWeek(input.period)
+        : input.period
+      : null);
+
   const top5 = await resolveTopItems(scope, db, input.top5);
-  const meta: ReviewMeta = { type: input.type, period: input.period, quarter, top5 };
+  const outcomes = await resolveOutcomeItems(scope, db, input.outcomes);
+  const meta: ReviewMeta = {
+    schemaVersion: 2,
+    type: input.type,
+    period: input.period,
+    quarter,
+    outcomePeriod,
+    summary: input.summary ?? "",
+    outcomes,
+    top5,
+    blockers: input.blockers,
+    decisions: input.decisions
+  };
+
+  const nextRefs = collectReviewRefIds(meta);
+  const refsById = await fetchEntityRefs(scope, db, nextRefs);
+  const body = synthesizeReviewBody(meta, refsById);
   const existing = await findReview(scope, db, input.type, input.period);
 
   let review: Entity;
   let previousRefs: string[] = [];
   if (existing) {
-    previousRefs = reviewMeta(existing).top5.flatMap((t) => t.refIds);
+    previousRefs = collectReviewRefIds(reviewMeta(existing));
     review = await update(
       scope,
       db,
       existing.id,
-      { body: input.body, metadata: { ...metaOf(existing), ...meta } },
+      { body, metadata: { ...metaOf(existing), ...meta } },
       attribution
     );
   } else {
@@ -690,7 +957,7 @@ export async function recordReview(
       kind: "okr_review",
       projectId: null,
       title: reviewTitle(input.type, input.period),
-      body: input.body,
+      body,
       tags: [],
       status: "done",
       parentId: null,
@@ -704,22 +971,35 @@ export async function recordReview(
     });
   }
 
-  const nextRefs = [...new Set(top5.flatMap((t) => t.refIds))];
-  const dropped = previousRefs.filter((id) => !nextRefs.includes(id));
-  if (dropped.length) {
-    await db
-      .delete(edges)
-      .where(
-        and(eq(edges.fromId, review.id), eq(edges.kind, "references"), inArray(edges.toId, dropped))
-      );
-  }
-  if (nextRefs.length) {
-    await db
-      .insert(edges)
-      .values(nextRefs.map((toId) => ({ fromId: review.id, toId, kind: "references" as const })))
-      .onConflictDoNothing();
-  }
+  await syncReferenceEdges(db, review.id, previousRefs, nextRefs);
   return review;
+}
+
+export type ReviewWithRefs = Entity & { refs: Record<string, EntityRef> };
+
+/**
+ * Batch-resolve `top5` and `outcomes` `refIds` on one or more reviews into
+ * scope-checked `EntityRef` pointers (`KEY-SEQ`, title, status) so clients show
+ * real task keys instead of raw UUIDs. Entities outside scope or deleted are omitted.
+ */
+export async function attachReviewRefs(
+  scope: Scope,
+  db: Database["db"],
+  reviews: Entity[]
+): Promise<ReviewWithRefs[]> {
+  const allIds: string[] = [];
+  for (const review of reviews) {
+    allIds.push(...collectReviewRefIds(review.metadata as Partial<ReviewMeta> | null));
+  }
+  const byId = await fetchEntityRefs(scope, db, allIds);
+  return reviews.map((review) => {
+    const refs: Record<string, EntityRef> = {};
+    for (const id of collectReviewRefIds(review.metadata as Partial<ReviewMeta> | null)) {
+      const resolved = byId.get(id);
+      if (resolved) refs[id] = resolved;
+    }
+    return { ...review, refs };
+  });
 }
 
 export async function listReviews(
@@ -734,12 +1014,15 @@ export async function listReviews(
   ];
   if (input.quarter) conds.push(sql`${entities.metadata} ->> 'quarter' = ${input.quarter}`);
   if (input.type) conds.push(sql`${entities.metadata} ->> 'type' = ${input.type}`);
-  return db
-    .select()
-    .from(entities)
-    .where(and(...conds))
-    .orderBy(sql`${entities.metadata} ->> 'period' DESC`, sql`${entities.metadata} ->> 'type' DESC`)
-    .limit(input.limit);
+  const rows = await db.select().from(entities).where(and(...conds));
+  rows.sort((a, b) => {
+    const ma = reviewMeta(a);
+    const mb = reviewMeta(b);
+    const diff = reviewSortTimestamp(mb.type, mb.period) - reviewSortTimestamp(ma.type, ma.period);
+    if (diff !== 0) return diff;
+    return mb.period.localeCompare(ma.period) || mb.type.localeCompare(ma.type);
+  });
+  return rows.slice(0, input.limit);
 }
 
 export interface BriefKeyResult {
@@ -783,18 +1066,8 @@ async function refLabels(
   db: Database["db"],
   ids: string[]
 ): Promise<Map<string, string>> {
-  if (!ids.length) return new Map();
-  const rows = await db
-    .select({ id: entities.id, kind: entities.kind, seq: entities.sequenceId, key: projects.key })
-    .from(entities)
-    .leftJoin(projects, eq(entities.projectId, projects.id))
-    .where(and(entityInScope(scope), inArray(entities.id, ids)));
-  return new Map(
-    rows.map((r) => [
-      r.id,
-      r.key && r.seq != null ? `${r.key}-${r.seq}` : `${r.kind}/${r.id.slice(0, 8)}`
-    ])
-  );
+  const refs = await fetchEntityRefs(scope, db, ids);
+  return new Map([...refs.entries()].map(([id, ref]) => [id, ref.ref]));
 }
 
 /**

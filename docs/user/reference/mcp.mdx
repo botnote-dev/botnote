@@ -164,12 +164,12 @@ or stop a repeat schedule on an existing task, pass `recurrence` (or
 
 | Tool | Annotations | Purpose | Key parameters |
 |---|---|---|---|
-| `get_okr` | `readOnly`, `idempotent` | Read one quarter's objectives and key results sorted by tier. | `quarter` (e.g. `2026Q4`), `project`, `includeClosed` (`true`) |
-| `upsert_objective` | `destructive`, `idempotent` | Create a quarterly objective (omit `id`; requires `project`, `title`, `tier`) or update one (pass `id`). | `id`, `project`, `quarter`, `title`, `body`, `tier`, `tierRank`, `ownerId`, `status`, `reason`, `actorKind`, `idempotencyKey` |
-| `upsert_key_result` | `destructive`, `idempotent` | Create a key result under an objective (omit `id`; requires `objectiveId`, `title`) or update one (pass `id`; plan changes require `reason`). | `id`, `objectiveId`, `title`, `body`, `month` (e.g. `2026-11`), `dueAt`, `status`, `score` (create only), `reason`, `actorKind`, `idempotencyKey` |
-| `score_key_result` | `destructive`, `idempotent` | Score a key result from `0` to `1` (`null` clears the score) and record the change with an optional note. | **`id`**, **`score`**, `note`, `actorKind` |
-| `record_review` | `destructive`, `idempotent` | Record a weekly review (with up to 5 `top5` items) or monthly check; replaces any existing review for the same period. | **`type`** (`weekly` \| `monthly`), `period` (`2026-W44` or `2026-11`), `body`, `top5` (`[{ title, refs }]`), `actorKind`, `idempotencyKey` |
-| `list_reviews` | `readOnly`, `idempotent` | List recent weekly reviews and monthly checks, newest period first. | `quarter`, `type`, `limit` (1–50, default `5`) |
+| `get_okr` | `readOnly`, `idempotent` | Read one quarter's objectives and key results sorted by tier. | `quarter` (e.g. `2026Q4`), `project`, `includeClosed` (`true`), `includeDetails` (`false`) |
+| `upsert_objective` | `destructive`, `idempotent` | Create a quarterly objective (omit `id`; requires `project`, `title`, `tier`) or update one (pass `id`). | `id`, `project`, `quarter`, `title` (≤ 100), `body` (≤ 240), `tier`, `tierRank`, `ownerId`, `status`, `reason`, `actorKind`, `idempotencyKey` |
+| `upsert_key_result` | `destructive`, `idempotent` | Create a monthly key result under an objective (omit `id`; requires `objectiveId`, `title`) or update one (pass `id`; plan changes require `reason`). | `id`, `objectiveId`, `title` (≤ 100, no task IDs), `body` (≤ 160), `month`, `dueAt`, `refs` (≤ 10), `status`, `score` (`0`–`100`, create only), `reason`, `actorKind`, `idempotencyKey` |
+| `score_key_result` | `destructive`, `idempotent` | Score a key result from `0` to `100` (`null` clears the score) and record the change with an optional short note. | **`id`**, **`score`** (`0`–`100` \| `null`), `note` (≤ 160), `actorKind` |
+| `record_review` | `destructive`, `idempotent` | Record a structured weekly review or monthly check (≤ 1,000 total chars); replaces any existing review for the same period. | **`type`** (`weekly` \| `monthly`), `period`, `outcomePeriod`, `summary` (≤ 140), `outcomes` (`[{ title, status, note?, refs }]`), `top5` (`[{ title, refs }]`, weekly only), `blockers`, `decisions`, `actorKind`, `idempotencyKey` |
+| `list_reviews` | `readOnly`, `idempotent` | List recent weekly reviews and monthly checks chronologically, newest first. | `quarter`, `type`, `limit` (1–50, default `5`) |
 
 ### Product feedback
 

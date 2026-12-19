@@ -103,6 +103,8 @@ export interface Entity {
   parent?: EntityRef | null;
   /** Present on tasks from list endpoints; null when the task has no sub-tasks. */
   subtasks?: SubtaskCounts | null;
+  /** Present on OKR reviews: resolved `refIds` pointers (`KEY-SEQ`, title, status). */
+  refs?: Record<string, EntityRef>;
 }
 
 /** Content of an entity as it was BEFORE update number `revision`. */
@@ -433,11 +435,14 @@ export interface UpdateWorkspaceSettingsInput {
 export type OkrStatus = "open" | "in_progress" | "done" | "rejected";
 export const OKR_STATUSES: OkrStatus[] = ["open", "in_progress", "done", "rejected"];
 export type ReviewType = "weekly" | "monthly";
+export type OutcomeStatus = "hit" | "partial" | "missed";
 
 export type KeyResult = Entity & {
   key: string | null;
   month: string;
+  /** Whole percentage 0-100, or null when unscored. */
   score: number | null;
+  refs?: EntityRef[];
 };
 
 export type Objective = Entity & {
@@ -485,6 +490,7 @@ export interface CreateKeyResultInput {
   body?: string;
   month: string;
   dueAt?: string | null;
+  refIds?: string[];
 }
 
 export interface UpdateKeyResultInput {
@@ -492,6 +498,7 @@ export interface UpdateKeyResultInput {
   body?: string;
   month?: string;
   dueAt?: string | null;
+  refIds?: string[];
   status?: OkrStatus;
   reason?: string;
 }
@@ -501,11 +508,22 @@ export interface ReviewTopItem {
   refIds: string[];
 }
 
+export interface ReviewOutcomeItem {
+  title: string;
+  status: OutcomeStatus;
+  note?: string;
+  refIds: string[];
+}
+
 export interface RecordReviewInput {
   type: ReviewType;
   period: string;
-  body: string;
-  top5: ReviewTopItem[];
+  outcomePeriod?: string;
+  summary?: string;
+  outcomes?: ReviewOutcomeItem[];
+  top5?: ReviewTopItem[];
+  blockers?: string[];
+  decisions?: string[];
 }
 
 export type NotificationType = "assigned" | "status_changed" | "worklog_added" | "decision_requested";

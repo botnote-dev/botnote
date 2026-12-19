@@ -1914,14 +1914,14 @@ describe("OKR over MCP and REST", () => {
 
     const scored = await client.callTool({
       name: "score_key_result",
-      arguments: { id: "OKRM-2", score: 0.4, note: "Service layer only" }
+      arguments: { id: "OKRM-2", score: 40, note: "Service layer only" }
     });
-    expect(text(scored)).toMatch(/scored OKRM-2 .*: 0.4/);
+    expect(text(scored)).toMatch(/scored OKRM-2 .*: 40%/);
 
     const okr = text(await client.callTool({ name: "get_okr", arguments: { quarter: "2026Q4", project: "OKRM" } }));
     expect(okr).toContain("# OKR 2026Q4 (2026-10 · 2026-11 · 2026-12)");
     expect(okr).toContain("## Side 2 · OKRM OKR MCP — Ship OKR v1 [OKRM-1] (open)");
-    expect(okr).toContain("- 2026-11 · [OKRM-2] v1 released · due 2026-11-14 · score 0.4 · open");
+    expect(okr).toContain("- 2026-11 · [OKRM-2] v1 released · due 2026-11-14 · 40% · open");
 
     const log = text(await client.callTool({ name: "list_worklog", arguments: { id: "OKRM-2" } }));
     expect(log).toContain("Design checkpoint slipped");
@@ -1932,8 +1932,10 @@ describe("OKR over MCP and REST", () => {
       arguments: {
         type: "weekly",
         period: "2026-W44",
-        body: "First review on v1.",
-        top5: [{ title: "Finish OKR v1", refs: ["OKRM-1"] }]
+        summary: "First review on v1.",
+        outcomes: [{ title: "Shipped core schema", status: "hit", refs: ["OKRM-2"] }],
+        top5: [{ title: "Finish OKR v1", refs: ["OKRM-1"] }],
+        decisions: ["Use 0-100 percentage scores"]
       }
     });
     expect(text(review)).toMatch(/recorded Weekly review 2026-W44/);
@@ -1942,6 +1944,7 @@ describe("OKR over MCP and REST", () => {
       await client.callTool({ name: "list_reviews", arguments: { quarter: "2026Q4", type: "weekly" } })
     );
     expect(reviews).toContain("1. Finish OKR v1 (OKRM-1)");
+    expect(reviews).toContain("[hit] Shipped core schema (OKRM-2)");
     expect(reviews).toContain("First review on v1.");
 
     const rest = (await (await fetch(`${baseUrl}/v1/okr?quarter=2026Q4&includeClosed=false`)).json()) as {
@@ -1951,12 +1954,22 @@ describe("OKR over MCP and REST", () => {
     expect(rest.quarter).toBe("2026Q4");
     const objective = rest.objectives.find((o) => o.key === "OKRM-1")!;
     expect(objective.bodyVec).toBeUndefined();
-    expect(objective.keyResults).toEqual([expect.objectContaining({ key: "OKRM-2", score: 0.4, month: "2026-11" })]);
+    expect(objective.keyResults).toEqual([expect.objectContaining({ key: "OKRM-2", score: 40, month: "2026-11" })]);
 
     const byPeriod = await fetch(`${baseUrl}/v1/okr/reviews/weekly/2026-W44`);
     expect(byPeriod.status).toBe(200);
-    expect(((await byPeriod.json()) as { body: string }).body).toBe("First review on v1.");
+    const byPeriodJson = (await byPeriod.json()) as { body: string; metadata: { summary: string } };
+    expect(byPeriodJson.metadata.summary).toBe("First review on v1.");
+    expect(byPeriodJson.body).toContain("First review on v1.");
     expect((await fetch(`${baseUrl}/v1/okr/reviews/weekly/2026-W45`)).status).toBe(404);
+
+    // Direct PATCH /v1/entities/:id on OKR entities must be rejected so validation is not bypassed.
+    const directPatch = await fetch(`${baseUrl}/v1/entities/${(objective as unknown as { id: string }).id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "bypass" })
+    });
+    expect(directPatch.status).toBe(400);
 
     const current = (await (await fetch(`${baseUrl}/v1/okr/current`)).json()) as { quarter: string; week: string };
     expect(current.quarter).toMatch(/^\d{4}Q[1-4]$/);

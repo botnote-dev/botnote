@@ -321,11 +321,11 @@ type RecurrenceSpec = z.infer<typeof RecurrenceSpec>;
 const OKR_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function formatScore(score: number | null): string {
-  return score === null ? "unscored" : `score ${score}`;
+  return score === null ? "unscored" : `${score}%`;
 }
 
 /** Markdown view of one quarter's OKR, tier by tier. */
-export function formatOkr(view: OkrQuarterDTO): string {
+export function formatOkr(view: OkrQuarterDTO, includeDetails = false): string {
   const lines = [`# OKR ${view.quarter} (${view.months.join(" · ")})`];
   if (!view.objectives.length) {
     lines.push("", "No objectives for this quarter yet.");
@@ -335,7 +335,7 @@ export function formatOkr(view: OkrQuarterDTO): string {
     const project = o.project ? `${o.project.key} ${o.project.name}` : "no project";
     const ref = o.key ?? `objective/${o.id.slice(0, 8)}`;
     lines.push("", `## ${o.tier} · ${project} — ${o.title ?? "(untitled)"} [${ref}] (${o.status})`);
-    if (o.body.trim()) lines.push(o.body.trim());
+    if (includeDetails && o.body.trim()) lines.push(o.body.trim());
     if (!o.keyResults.length) {
       lines.push("- (no key results)");
       continue;
@@ -343,10 +343,11 @@ export function formatOkr(view: OkrQuarterDTO): string {
     for (const kr of o.keyResults) {
       const krRef = kr.key ?? `key_result/${kr.id.slice(0, 8)}`;
       const due = kr.dueAt ? ` · due ${kr.dueAt.slice(0, 10)}` : "";
+      const refs = kr.refs?.length ? ` (${kr.refs.map((r) => r.ref).join(", ")})` : "";
       lines.push(
-        `- ${kr.month} · [${krRef}] ${kr.title ?? "(untitled)"}${due} · ${formatScore(kr.score)} · ${kr.status}`
+        `- ${kr.month} · [${krRef}] ${kr.title ?? "(untitled)"}${refs}${due} · ${formatScore(kr.score)} · ${kr.status}`
       );
-      if (kr.body.trim()) {
+      if (includeDetails && kr.body.trim()) {
         lines.push(...kr.body.trim().split("\n").map((l) => `  ${l}`));
       }
     }
@@ -354,18 +355,52 @@ export function formatOkr(view: OkrQuarterDTO): string {
   return lines.join("\n");
 }
 
+interface ReviewMetaDTO {
+  schemaVersion?: number;
+  type?: string;
+  period?: string;
+  outcomePeriod?: string | null;
+  summary?: string;
+  outcomes?: Array<{ title: string; status: string; note?: string; refIds?: string[] }>;
+  top5?: Array<{ title: string; refIds?: string[] }>;
+  blockers?: string[];
+  decisions?: string[];
+}
+
 function formatReview(e: EntityDTO, refLabels: Map<string, string>): string {
-  const meta = e.metadata as { top5?: Array<{ title: string; refIds?: string[] }> };
+  const meta = e.metadata as ReviewMetaDTO;
+  const labelFor = (id: string) => e.refs?.[id]?.ref ?? refLabels.get(id) ?? id.slice(0, 8);
   const lines = [`## ${e.title ?? "Review"} (review/${e.id.slice(0, 8)})`];
+  if (meta.summary?.trim()) lines.push(meta.summary.trim());
+  const outcomes = meta.outcomes ?? [];
+  if (outcomes.length) {
+    lines.push(meta.outcomePeriod ? `Outcomes (${meta.outcomePeriod}):` : "Outcomes:");
+    for (const o of outcomes) {
+      const refs = o.refIds?.length ? ` (${o.refIds.map(labelFor).join(", ")})` : "";
+      const note = o.note ? ` — ${o.note}` : "";
+      lines.push(`- [${o.status}] ${o.title}${refs}${note}`);
+    }
+  }
   const top5 = meta.top5 ?? [];
   if (top5.length) {
     lines.push("Top 5:");
     top5.forEach((t, i) => {
-      const refs = t.refIds?.length ? ` (${t.refIds.map((r) => refLabels.get(r) ?? r.slice(0, 8)).join(", ")})` : "";
+      const refs = t.refIds?.length ? ` (${t.refIds.map(labelFor).join(", ")})` : "";
       lines.push(`${i + 1}. ${t.title}${refs}`);
     });
   }
-  if (e.body.trim()) lines.push("", e.body.trim());
+  if (meta.blockers?.length) {
+    lines.push("Blockers:");
+    for (const b of meta.blockers) lines.push(`- ${b}`);
+  }
+  if (meta.decisions?.length) {
+    lines.push("Decisions:");
+    for (const d of meta.decisions) lines.push(`- ${d}`);
+  }
+  if ((meta.schemaVersion ?? 1) < 2 && e.body.trim()) {
+    const trimmed = e.body.trim();
+    lines.push("", trimmed.length > 400 ? `${trimmed.slice(0, 397)}…` : trimmed);
+  }
   return lines.join("\n");
 }
 
@@ -1914,7 +1949,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Get OKR",
       description:
-        "Read one quarter's objectives and key results, sorted by tier (P0 first, then Side tiers). Defaults to the current quarter; pass project to narrow to one project.",
+        "Read one quarter's objectives and key results sorted by tier. Defaults to the current quarter.",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -1922,16 +1957,17 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        quarter: z.string().regex(QUARTER_RE).optional().describe("Quarter such as 2026Q4."),
+        quarter: z.string().regex(QUARTER_RE).optional().describe("e.g. 2026Q4."),
         project: ProjectRef.optional(),
-        includeClosed: z.boolean().default(true).describe("Include done and rejected objectives and key results.")
+        includeClosed: z.boolean().default(true),
+        includeDetails: z.boolean().default(false).describe("Include objective/KR body notes.")
       }
     },
-    async ({ quarter, project, includeClosed }) => {
+    async ({ quarter, project, includeClosed, includeDetails }) => {
       try {
         const projectId = project ? await resolveProjectRef(project) : undefined;
         const view = await c.getOkr({ quarter, projectId, includeClosed });
-        return { content: [{ type: "text", text: formatOkr(view) }] };
+        return { content: [{ type: "text", text: formatOkr(view, includeDetails) }] };
       } catch (err: unknown) {
         return formatToolError(err);
       }
@@ -1943,7 +1979,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Create or Update Objective",
       description:
-        "Create a quarterly objective for a project (omit id), or update one (pass id). Objectives stay fixed for the quarter, so give a reason when changing one.",
+        "Create a quarterly objective (omit id) or update one (pass id). Provide a reason when changing an objective.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -1951,16 +1987,16 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        id: EntityRef.optional().describe("Objective to update. Omit to create."),
-        project: ProjectRef.optional().describe("Required on create: project UUID or key such as BOT."),
-        quarter: z.string().regex(QUARTER_RE).optional().describe("Create only. Defaults to the current quarter."),
-        title: z.string().min(1).max(500).optional(),
-        body: z.string().optional(),
-        tier: z.string().min(1).max(40).optional().describe("Tier label such as P0, P3 or Side 1. Required on create."),
-        tierRank: z.number().int().min(0).max(999).nullable().optional().describe("Override sort rank; lower ranks first. Null re-derives it from the tier."),
+        id: EntityRef.optional(),
+        project: ProjectRef.optional().describe("Required on create."),
+        quarter: z.string().regex(QUARTER_RE).optional(),
+        title: z.string().trim().min(1).max(100).optional().describe("Single-line outcome (<=100 chars)."),
+        body: z.string().trim().max(240).optional().describe("Optional scope notes (<=240 chars)."),
+        tier: z.string().min(1).max(40).optional().describe("e.g. P0, P1, Side 1. Required on create."),
+        tierRank: z.number().int().min(0).max(999).nullable().optional(),
         ownerId: z.guid().nullable().optional(),
-        status: z.enum(TASK_STATUSES).optional().describe("Update only."),
-        reason: z.string().min(1).max(2000).optional().describe("Update only: why it changed. Kept in the change log."),
+        status: z.enum(TASK_STATUSES).optional(),
+        reason: z.string().trim().min(1).max(240).optional(),
         actorKind: z.enum(ACTOR_KINDS).default("agent"),
         idempotencyKey: z.string().min(1).max(200).optional()
       }
@@ -2019,7 +2055,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Create or Update Key Result",
       description:
-        "Create a key result under an objective (omit id, pass objectiveId), or update one (pass id). Changing the title, body, month or due date requires a reason: new information, not a new idea.",
+        "Create a monthly key result under an objective (omit id) or update one (pass id). Plan edits require a reason; put linked task IDs in refs, not title.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -2027,21 +2063,27 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         openWorldHint: false
       },
       inputSchema: {
-        id: EntityRef.optional().describe("Key result to update. Omit to create."),
-        objectiveId: EntityRef.optional().describe("Required on create: the parent objective."),
-        title: z.string().min(1).max(500).optional(),
-        body: z.string().optional(),
-        month: z.string().regex(MONTH_RE).optional().describe("Month such as 2026-11, inside the objective's quarter. Defaults to the current month on create."),
-        dueAt: z.string().datetime().nullable().optional().describe("ISO datetime; date-only intents use noon UTC."),
-        status: z.enum(TASK_STATUSES).optional().describe("Update only."),
-        score: z.number().min(0).max(1).optional().describe("Create only; use score_key_result afterwards."),
-        reason: z.string().min(1).max(2000).optional().describe("Update only: why the plan changed."),
+        id: EntityRef.optional(),
+        objectiveId: EntityRef.optional().describe("Required on create."),
+        title: z.string().trim().min(1).max(100).optional().describe("Single-line outcome (<=100 chars, no task IDs)."),
+        body: z.string().trim().max(160).optional().describe("Optional criteria (<=160 chars)."),
+        month: z.string().regex(MONTH_RE).optional().describe("YYYY-MM inside the objective's quarter."),
+        dueAt: z.string().datetime().nullable().optional(),
+        refs: z.array(EntityRef).max(10).optional().describe("Linked task/note IDs, e.g. BOT-42."),
+        status: z.enum(TASK_STATUSES).optional(),
+        score: z.number().int().min(0).max(100).optional().describe("Create only (0-100%)."),
+        reason: z.string().trim().min(1).max(240).optional(),
         actorKind: z.enum(ACTOR_KINDS).default("agent"),
         idempotencyKey: z.string().min(1).max(200).optional()
       }
     },
     async (input) => {
       try {
+        let refIds: string[] | undefined;
+        if (input.refs !== undefined) {
+          refIds = [];
+          for (const ref of input.refs) refIds.push(await resolveEntityRef(c, ref));
+        }
         if (input.id) {
           const id = await resolveEntityRef(c, input.id);
           const updated = await c.updateKeyResult(
@@ -2051,6 +2093,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
               body: input.body,
               month: input.month,
               dueAt: input.dueAt,
+              refIds,
               status: input.status,
               reason: input.reason,
               actorKind: input.actorKind
@@ -2073,6 +2116,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
             body: input.body,
             month,
             dueAt: input.dueAt,
+            refIds,
             score: input.score,
             actorKind: input.actorKind,
             idempotencyKey: input.idempotencyKey
@@ -2092,7 +2136,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Score Key Result",
       description:
-        "Score a key result from 0 to 1, where about 0.7 means on target; null clears the score. The score change is kept in the change log with the note.",
+        "Score a key result from 0 to 100% (70%+ is on target; null clears it) and record a short note in its change log.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -2101,8 +2145,8 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       },
       inputSchema: {
         id: EntityRef,
-        score: z.number().min(0).max(1).nullable(),
-        note: z.string().max(2000).optional().describe("Why this score, e.g. what was delivered."),
+        score: z.number().int().min(0).max(100).nullable().describe("Whole percentage 0-100, or null to clear."),
+        note: z.string().trim().max(160).optional().describe("Short rationale (<=160 chars)."),
         actorKind: z.enum(ACTOR_KINDS).default("agent")
       }
     },
@@ -2111,7 +2155,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         const resolved = await resolveEntityRef(c, id);
         const updated = await c.scoreKeyResult(resolved, { score, note, actorKind });
         return {
-          content: [{ type: "text", text: `scored ${await summarize(updated)}: ${score ?? "cleared"}` }]
+          content: [{ type: "text", text: `scored ${await summarize(updated)}: ${score === null ? "cleared" : `${score}%`}` }]
         };
       } catch (err: unknown) {
         return formatToolError(err);
@@ -2124,7 +2168,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Record OKR Review",
       description:
-        "Record a weekly review with that week's Top 5, or a monthly check. Recording again for the same period replaces it; period defaults to the current week or month.",
+        "Record a structured weekly review or monthly check (replaces same period). Uses concise fields (total <=1000 chars); store long analysis in a linked note.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -2133,36 +2177,73 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       },
       inputSchema: {
         type: z.enum(["weekly", "monthly"]),
-        period: z.string().max(20).optional().describe("2026-W44 for weekly, 2026-11 for monthly."),
-        body: z.string().default("").describe("Review notes in markdown."),
-        top5: z
+        period: z.string().max(20).optional().describe("2026-W44 or 2026-11."),
+        outcomePeriod: z.string().max(20).optional().describe("Reviewed period (defaults to previous week / current month)."),
+        summary: z.string().trim().max(140).optional().describe("One-line headline (<=140 chars)."),
+        outcomes: z
           .array(
             z.object({
-              title: z.string().min(1).max(500),
-              refs: z.array(EntityRef).max(20).default([]).describe("Tasks this item covers, e.g. BOT-55.")
+              title: z.string().trim().min(1).max(80),
+              status: z.enum(["hit", "partial", "missed"]),
+              note: z.string().trim().max(120).optional(),
+              refs: z.array(EntityRef).max(10).default([])
             })
           )
           .max(5)
           .default([]),
+        top5: z
+          .array(
+            z.object({
+              title: z.string().trim().min(1).max(80),
+              refs: z.array(EntityRef).max(10).default([])
+            })
+          )
+          .max(5)
+          .default([])
+          .describe("Weekly only."),
+        blockers: z.array(z.string().trim().min(1).max(100)).max(3).default([]),
+        decisions: z.array(z.string().trim().min(1).max(100)).max(3).default([]),
         actorKind: z.enum(ACTOR_KINDS).default("agent"),
         idempotencyKey: z.string().min(1).max(200).optional()
       }
     },
-    async ({ type, period, body, top5, actorKind, idempotencyKey }) => {
+    async ({ type, period, outcomePeriod, summary, outcomes, top5, blockers, decisions, actorKind, idempotencyKey }) => {
       try {
         let resolvedPeriod = period;
         if (!resolvedPeriod) {
           const current = await c.currentOkrPeriods();
           resolvedPeriod = type === "weekly" ? current.week : current.month;
         }
-        const items = [];
+        const resolvedTop5 = [];
         for (const item of top5) {
           const refIds = [];
           for (const ref of item.refs) refIds.push(await resolveEntityRef(c, ref));
-          items.push({ title: item.title, refIds });
+          resolvedTop5.push({ title: item.title, refIds });
+        }
+        const resolvedOutcomes = [];
+        for (const item of outcomes) {
+          const refIds = [];
+          for (const ref of item.refs) refIds.push(await resolveEntityRef(c, ref));
+          resolvedOutcomes.push({
+            title: item.title,
+            status: item.status,
+            ...(item.note ? { note: item.note } : {}),
+            refIds
+          });
         }
         const review = await c.recordReview(
-          defined({ type, period: resolvedPeriod, body, top5: items, actorKind, idempotencyKey })
+          defined({
+            type,
+            period: resolvedPeriod,
+            outcomePeriod,
+            summary,
+            outcomes: resolvedOutcomes,
+            top5: resolvedTop5,
+            blockers,
+            decisions,
+            actorKind,
+            idempotencyKey
+          })
         );
         return { content: [{ type: "text", text: `recorded ${review.title} (${await refLabel(review)})` }] };
       } catch (err: unknown) {
@@ -2176,7 +2257,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "List OKR Reviews",
       description:
-        "Read recent weekly reviews and monthly checks with their Top 5 and notes, newest period first. Filter by quarter or type.",
+        "List recent weekly reviews and monthly checks, newest first. Filter by quarter or type.",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -2192,9 +2273,13 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     async ({ quarter, type, limit }) => {
       try {
         const reviews = await c.listReviews({ quarter, type, limit });
-        const refIds = reviews.flatMap((r) =>
-          ((r.metadata as { top5?: Array<{ refIds?: string[] }> }).top5 ?? []).flatMap((t) => t.refIds ?? [])
-        );
+        const refIds = reviews.flatMap((r) => {
+          const meta = r.metadata as ReviewMetaDTO;
+          return [
+            ...(meta.top5 ?? []).flatMap((t) => t.refIds ?? []),
+            ...(meta.outcomes ?? []).flatMap((o) => o.refIds ?? [])
+          ];
+        });
         const labels = await refLabelsFor(refIds);
         const text = reviews.length ? reviews.map((r) => formatReview(r, labels)).join("\n\n") : "no reviews";
         return { content: [{ type: "text", text }] };
