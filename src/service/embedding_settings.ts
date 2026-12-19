@@ -6,6 +6,11 @@ import {
   VECTOR_DIMENSIONS,
   type EmbeddingSettings
 } from "../db/schema.js";
+import {
+  DEFAULT_LOCAL_EMBEDDING_MODEL,
+  invalidLocalModelError,
+  isValidLocalModelId
+} from "./embedding_models.js";
 import { assertEmbeddingBaseUrl, systemResolve, type EmbeddingUrlPolicy } from "./embedding_url.js";
 import type { Scope } from "./scope.js";
 import type { UpdateEmbeddingSettingsInput } from "./types.js";
@@ -69,6 +74,13 @@ function destination(provider: string, baseUrl: string | null): string | null {
   return provider === "openai_compatible" ? baseUrl : null;
 }
 
+/** The model a provider switch lands on when the request names none. */
+function modelAfterSwitch(provider: string, currentModel: string): string {
+  if (provider === "local") return DEFAULT_LOCAL_EMBEDDING_MODEL;
+  if (provider === "openai") return DEFAULT_EMBEDDING_MODEL;
+  return currentModel;
+}
+
 const STRICT_URL_POLICY: EmbeddingUrlPolicy = { allowPrivate: false, resolve: systemResolve };
 
 /**
@@ -91,10 +103,14 @@ export async function updateEmbeddingSettings(
   const target = destination(provider, nextBaseUrl);
   const moved = target !== destination(current.provider, current.baseUrl);
   if (moved && target) await assertEmbeddingBaseUrl(target, urlPolicy);
+  const model =
+    input.model?.trim() ||
+    (provider !== current.provider ? modelAfterSwitch(provider, current.model) : current.model);
+  if (provider === "local" && !isValidLocalModelId(model)) throw invalidLocalModelError(model);
   const set = {
     enabled: input.enabled ?? current.enabled,
     provider,
-    model: input.model?.trim() || current.model,
+    model,
     baseUrl: nextBaseUrl,
     apiKey: apiKey !== undefined ? apiKey : moved ? null : current.apiKey,
     dimensions: VECTOR_DIMENSIONS
@@ -124,9 +140,8 @@ export async function embeddingCoverage(
         count(body_vec)::int AS embedded_count,
         count(*) FILTER (WHERE body_vec IS NULL)::int AS missing_count
       FROM ${entities}
-      WHERE kind IN ('task', 'note')
-        AND workspace_id = ${scope.workspaceId}::uuid
-        AND length(trim(coalesce(title, '') || E'\n' || coalesce(body, ''))) > 0
+      WHERE workspace_id = ${scope.workspaceId}::uuid
+        AND length(btrim(coalesce(title, '') || coalesce(body, ''), E' \n\r\t')) > 0
     `)
   ).rows;
 
@@ -135,4 +150,20 @@ export async function embeddingCoverage(
     embeddedCount: Number(row?.embedded_count ?? 0),
     missingCount: Number(row?.missing_count ?? 0)
   };
+}
+
+/**
+ * Drop every stored entity vector in the workspace, so the worker embeds them
+ * again with the configured model. Workspace-wide on purpose, like
+ * `embeddingCoverage`: it is the owner's maintenance of the search index, it
+ * reveals no content, and every row is rebuilt from its own text.
+ */
+export async function clearEmbeddings(scope: Scope, db: Database["db"]): Promise<number> {
+  const result = await db.execute(sql`
+    UPDATE ${entities}
+    SET body_vec = NULL
+    WHERE workspace_id = ${scope.workspaceId}::uuid
+      AND body_vec IS NOT NULL
+  `);
+  return result.rowCount ?? 0;
 }

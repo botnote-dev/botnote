@@ -64,6 +64,7 @@
     "@fastify/static": "^10.1.12",
     "@fastify/swagger": "^9.7.0",
     "@fastify/swagger-ui": "^6.1.5",
+    "@huggingface/transformers": "^4.3.2",
     "botnote": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",

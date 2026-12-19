@@ -1,13 +1,39 @@
 ---
 title: Semantic search
-description: Configure OpenAI or OpenAI-compatible embeddings for hybrid search, check index coverage, and backfill existing items.
+description: Run the built-in local embedding model, or use OpenAI, Ollama, Gemini, Voyage AI, OpenRouter or any OpenAI-compatible endpoint for hybrid search. Check index coverage, backfill, and rebuild the index.
 ---
 
 Embeddings are optional. Without an embedding provider configured, botnote falls back to BM25 keyword search automatically and never fails queries. When embeddings are active, search merges BM25 keyword matches with vector cosine similarity (see [Search](../concepts/search.mdx) for how results are ranked).
 
-You can configure embeddings either with an environment variable or in the web app.
+There are three ways to turn semantic search on:
 
-## Option 1: Environment variable (OpenAI)
+- **Built-in local model**: runs inside the botnote server, needs no API key and sends note text nowhere. Choose it in **Settings → Search**.
+- **`OPENAI_API_KEY`** in the daemon's environment: OpenAI's `text-embedding-3-small`, on from the first boot.
+- **Settings → Search** with any of the provider presets: OpenAI, Ollama, Google Gemini, Voyage AI, OpenRouter, or a custom OpenAI-compatible endpoint.
+
+## Option 1: Built-in local model (no API key)
+
+In **Settings → Search**, choose the provider **Built-in Local (ONNX · no API key)** and click **Save changes**.
+
+botnote runs the model in-process with [Transformers.js](https://huggingface.co/docs/transformers.js) and ONNX Runtime on the CPU. Nothing is sent to a third party: the only network access is the one-time model download from Hugging Face.
+
+| Model | Size | Notes |
+| --- | --- | --- |
+| `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (default) | 384d native | 50+ languages, including English and Chinese. About 120 MB (8-bit). |
+| `Xenova/all-MiniLM-L6-v2` | 384d native | English. Smallest and fastest. |
+| `Xenova/bge-small-en-v1.5` | 384d native | English. |
+
+You can enter any other Hugging Face model id of the form `org/model` that ships ONNX weights for feature extraction. botnote accepts only that form: no URLs, file paths or `..`.
+
+What to expect:
+
+- **Zero cost until chosen.** The library is loaded only when a workspace picks the local provider, so OpenAI and keyword-only installs pay no start-up time or memory for it.
+- **First use downloads the model.** The download starts as soon as you save. Until it finishes, searches answer from BM25 (a search waits at most 5 seconds for a vector and never cancels the download), and **Settings → Search** shows **Downloading model...**. Background indexing waits for the download instead of failing.
+- **The model is cached on disk** in `BOTNOTE_MODEL_CACHE_DIR`. When unset, botnote uses `~/.cache/botnote/models`, or `/app/.cache/models` if the home directory is not writable. The Docker image sets `BOTNOTE_MODEL_CACHE_DIR=/app/.cache/models`; mount a volume there to keep the download across container re-creation (see the commented `model-cache` volume in `docker-compose.yml`).
+- **Memory.** Expect roughly 150–300 MB of extra resident memory with the default model loaded. Switching away from the local provider releases it.
+- **Platform.** ONNX Runtime ships prebuilt binaries for Linux (glibc, x64 and arm64), macOS and Windows. The official image (`node:24-bookworm-slim`) is supported; Alpine/musl images are not.
+
+## Option 2: Environment variable (OpenAI)
 
 Set `OPENAI_API_KEY` in `.env` (for Docker Compose) or in the daemon's environment:
 
@@ -17,25 +43,35 @@ OPENAI_API_KEY=sk-...
 
 Restart the daemon (`docker compose up -d` for Compose). On boot, botnote enables semantic search automatically using OpenAI's `text-embedding-3-small` model at 384 dimensions and queues any existing tasks and memories that do not yet have vectors.
 
-## Option 2: Web app (**Settings → Search**)
+## Option 3: Web app (**Settings → Search**)
 
 The **owner** can configure embeddings at runtime without restarting the daemon under **Settings → Search** (also accessible via `PATCH /v1/settings/embedding`). Reading and changing these settings is owner-only: the embedding endpoint receives the text of every task and memory on the instance, including what other members keep private, so admins and members see only a notice there.
 
-{/* screenshot: Settings -> Search showing Semantic search toggle, Provider, Model, API key, and Search index coverage meter */}
+{/* screenshot: Settings -> Search showing Semantic search toggle, Provider preset, Model with compatibility hint, API key, and Search index card with Rebuild index */}
 
 1. Turn **Semantic search** on.
-2. Choose a **Provider**:
-   - **OpenAI** — uses the standard OpenAI embeddings API.
-   - **OpenAI-compatible** — sends requests to a custom **Base URL** (for example `https://api.example.com/v1` for LiteLLM, OpenRouter, or a hosted embedding gateway). For an endpoint on your own machine or network, such as Ollama, see [Local and private endpoints](#local-and-private-endpoints).
-3. Set **Model** (default `text-embedding-3-small`; `text-embedding-3-large` is also suggested, or enter any model your provider serves).
-4. If you chose **OpenAI-compatible**, enter **Base URL** (required).
-5. Enter your **API key** and click **Save changes**.
+2. Choose a **Provider**. Each preset fills in the endpoint and suggests models, with a hint showing how each one fits the 384-dimension index:
+
+   | Preset | Sends to | Suggested models | API key |
+   | --- | --- | --- | --- |
+   | **Built-in Local (ONNX · no API key)** | nowhere (in-process) | `Xenova/paraphrase-multilingual-MiniLM-L12-v2`, `Xenova/all-MiniLM-L6-v2`, `Xenova/bge-small-en-v1.5` (384d native) | none |
+   | **OpenAI** | OpenAI | `text-embedding-3-small`, `text-embedding-3-large` (MRL → 384d) | required (or `OPENAI_API_KEY`) |
+   | **Ollama (Local)** | `http://127.0.0.1:11434/v1` | `all-minilm` (384d native); `nomic-embed-text`, `qwen3-embedding:0.6b`, `snowflake-arctic-embed2` (MRL → 384d) | optional |
+   | **Google Gemini** | `https://generativelanguage.googleapis.com/v1beta/openai/` | `gemini-embedding-001` (MRL → 384d) | required |
+   | **Voyage AI** | `https://api.voyageai.com/v1` | `voyage-4-lite`, `voyage-3.5-lite`, `voyage-3.5` (MRL → 384d) | required |
+   | **OpenRouter** | `https://openrouter.ai/api/v1` | `openai/text-embedding-3-small`, `google/gemini-embedding-001`, `qwen/qwen3-embedding-8b` (MRL → 384d) | required |
+   | **Custom (OpenAI-compatible)** | your **Base URL** | any | optional |
+
+   Ollama and other endpoints on your own machine or network need the opt-in described in [Local and private endpoints](#local-and-private-endpoints).
+3. Adjust **Model** and, for an OpenAI-compatible preset, **Base URL** if needed.
+4. Enter an **API key** if the endpoint needs one, and click **Save changes**.
 
 An API key saved in **Settings → Search** is stored in Postgres (never displayed again in full) and takes precedence over `OPENAI_API_KEY`. To fall back to `OPENAI_API_KEY` (or remove the key), check **Clear stored key** and click **Save changes**.
 
-Two rules keep a key with the endpoint it was issued for:
+Three rules keep a key with the endpoint it was issued for:
 
-- **`OPENAI_API_KEY` is only ever sent to OpenAI.** An **OpenAI-compatible** endpoint needs its own key saved in **Settings → Search**; without one the status reads **Needs API key**. If your endpoint needs no key (a local Ollama, for example), save any placeholder such as `ollama`.
+- **`OPENAI_API_KEY` is only ever sent to OpenAI.** Never to an OpenAI-compatible endpoint and never used by the built-in model.
+- **An OpenAI-compatible endpoint without a saved key is called without one.** Keyless servers such as Ollama, vLLM and Text Embeddings Inference work as is: requests carry no `Authorization` header at all. An endpoint that does need a key answers `401`, and the daemon logs it.
 - **Changing where requests go clears the stored key.** If you change the **Base URL**, or switch **Provider** so that requests go to a different endpoint, the saved key is removed unless you enter a key in the same save. The form warns you before you save.
 
 ## Local and private endpoints
@@ -48,49 +84,68 @@ To use a model server on the same host or private network (Ollama, vLLM, LiteLLM
 BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL=1
 ```
 
-Under Docker Compose, put the line in `.env` next to `docker-compose.yml` and run `docker compose up -d`; from inside the container the host's Ollama is usually `http://host.docker.internal:11434/v1`.
+Under Docker Compose, put the line in `.env` next to `docker-compose.yml` and run `docker compose up -d`. From inside the container, the host's Ollama is at `http://host.docker.internal:11434/v1` rather than `127.0.0.1` (on Linux, add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `botnote` service).
 
 The address is checked again every time the daemon connects, so a hostname cannot pass the check and later point somewhere private. HTTP redirects from the embedding endpoint are never followed; give the final URL as the base URL.
 
+The built-in local model needs no opt-in: it makes no request to a configurable address.
+
 ## 384-dimension requirement
 
-Postgres stores vectors in a fixed `vector(384)` column. For every embedding request, botnote passes `dimensions: 384` to the provider and verifies the returned vector length. If a provider ignores `dimensions` and returns a different length, the daemon logs an error (`embedding provider returned <N> dimensions; expected 384`) and does not store the vector.
+Postgres stores vectors in a fixed `vector(384)` column, whatever the provider. botnote makes every supported model fit it:
 
-> [!NOTE]
-> Changing **Model** or **Provider** applies to newly embedded items and queries only. It does not clear or regenerate vectors that were already stored. If you switch to a different model family, clear `body_vec` in Postgres (`UPDATE entities SET body_vec = NULL WHERE kind IN ('task', 'note');`) and run a backfill so stored vectors match query vectors.
+- **384 dimensions natively** (`all-minilm`, the built-in models): stored as returned.
+- **Matryoshka (MRL) models** return a longer vector whose first dimensions are themselves a usable embedding: `text-embedding-3-*`, `nomic-embed-text`, `qwen3-embedding`, `gemini-embedding`, `voyage-4*`, `voyage-3.5*`, `voyage-3-large`, `voyage-code-3`, `snowflake-arctic-embed` (including `snowflake-arctic-embed2`), `mxbai-embed-large`, `embeddinggemma`. botnote keeps the first 384 dimensions and rescales the result to unit length, so cosine similarity stays accurate.
+- **Anything else** (a different length from a model not in that list, or fewer than 384 dimensions) is refused. The daemon logs `embedding model "<model>" returned <N> dimensions; expected 384 ...` and stores nothing, and search falls back to BM25.
+
+For HTTP providers, botnote asks for `dimensions: 384`. If an OpenAI-compatible endpoint rejects that parameter (HTTP `400` or `422`, as older Ollama versions do), botnote retries the request once without it, logs `refused the dimensions parameter`, and from then on requests the model's native size and fits it as above. Voyage AI is never sent `dimensions`: it names the parameter differently and has no 384 size, so its vectors are shortened instead.
+
+## Changing models: rebuild the index
+
+Vectors from two different models cannot be compared. After you change **Provider** or **Model** while some items are already indexed, **Settings → Search** shows a banner asking you to **Rebuild index**.
+
+**Rebuild index** (in the **Search index** card, after a confirmation) or `POST /v1/settings/embedding/reindex` (owner only, 10 per hour):
+
+1. Drops every queued and in-flight embedding job. A batch that was already with the provider under the old settings has its result discarded rather than written.
+2. Clears the stored vector of every indexed entity in the workspace. Their `updated_at` is not changed.
+3. Queues them all again with the current model.
+
+Until the rebuild finishes, search answers with BM25 for the items that have no vector yet. Rebuilding needs semantic search to be active (`409 embeddings_disabled` otherwise).
 
 ## Backfill and background indexing
 
-New and edited tasks and memories (`kind` `task` or `note`) are embedded asynchronously in the background:
+New and edited items (tasks, memories, worklogs, OKRs, feedback) are embedded asynchronously in the background:
 
-- Requests are batched up to 100 items or 200,000 characters per API call.
-- Each item's text is cut to about 24,000 characters before it is sent (fewer for non-Latin scripts, which use more tokens per character), so a very long entry is indexed by its opening part instead of being rejected by the model's input limit.
-- Each request times out after 15 seconds. If a batch fails or times out, each item is retried individually up to 3 times with exponential backoff so one bad entry cannot block the rest.
-- An item that still fails is left alone for 30 minutes, then 1 hour, and so on up to 24 hours between retries, so an entry the provider keeps rejecting does not use up API quota on every sweep. Editing the item, saving the search settings, or clicking **Backfill all missing** retries it right away.
+- Requests are batched up to 100 items or 200,000 characters per API call. The built-in model runs them 16 at a time.
+- Each item's text is cut to about 24,000 characters before it is sent (fewer for non-Latin scripts, which use more tokens per character), so a very long entry is indexed by its opening part instead of being rejected by the model's input limit. The built-in model truncates further to its own token limit.
+- Each request times out after 15 seconds (2 minutes for a batch on the built-in model). If a batch fails or times out, each item is retried individually up to 3 times with exponential backoff so one bad entry cannot block the rest.
+- An item that still fails is left alone for 30 minutes, then 1 hour, and so on up to 24 hours between retries, so an entry the provider keeps rejecting does not use up API quota on every sweep. Editing the item, saving the search settings, or clicking **Backfill missing** retries it right away.
 - On startup and every 10 minutes, the daemon automatically sweeps tasks and memories whose `body_vec` is `NULL` and queues up to 10,000 of them per sweep — so items created during a restart or provider outage catch up on their own.
+- Saving the search settings discards the result of any batch still in flight under the previous settings and queues those items again.
 
 To trigger a backfill right away after enabling embeddings or importing data:
 
-- Open **Settings → Search** and click **Backfill all missing** in the **Search index** card, or
+- Open **Settings → Search** and click **Backfill missing** in the **Search index** card, or
 - Call `POST /v1/settings/embedding/backfill` (owner only).
 
 ## Checking status and fallback behavior
 
 Check embedding status in two places:
 
-- **Settings → Search** (owner only) shows `Active` or a status reason (`Disabled`, `Needs API key`, `Needs base URL`, `Base URL not allowed (private address)`), along with the **Search index** meter (`indexed`, `missing`, and `queued` counts).
-- `GET /health` includes an `embedding` object:
+- **Settings → Search** (owner only) shows `Active`, `Downloading model...` (built-in model, first use), or a status reason (`Disabled`, `Needs API key`, `Needs base URL`, `Base URL not allowed (private address)`, `Model id not valid`), along with the **Search index** card (`indexed`, `missing`, and `queued` counts).
+- `GET /health` includes an `embedding` object. `modelStatus` is the built-in model's state (`idle`, `loading`, `ready`, `failed`) and `null` for HTTP providers:
 
 ```json
 {
   "ok": true,
-  "version": "0.5.16",
+  "version": "0.5.20",
   "embedding": {
     "enabled": true,
-    "provider": "openai",
-    "model": "text-embedding-3-small",
+    "provider": "local",
+    "model": "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
     "dimensions": 384,
-    "reason": "ready"
+    "reason": "ready",
+    "modelStatus": "ready"
   }
 }
 ```

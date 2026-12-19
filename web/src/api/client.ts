@@ -29,6 +29,7 @@ import type {
   TasksRangeResult,
   Token,
   EmbeddingBackfillResponse,
+  EmbeddingReindexResponse,
   EmbeddingSettings,
   UpdateEmbeddingSettingsInput,
   UpdateEntityInput,
@@ -270,6 +271,11 @@ export const api = {
     request<EmbeddingBackfillResponse>("/v1/settings/embedding/backfill", {
       method: "POST",
       body: JSON.stringify(limit == null ? {} : { limit })
+    }),
+  reindexEmbeddings: () =>
+    request<EmbeddingReindexResponse>("/v1/settings/embedding/reindex", {
+      method: "POST",
+      body: JSON.stringify({})
     }),
 
   getWorkspaceSettings: () =>

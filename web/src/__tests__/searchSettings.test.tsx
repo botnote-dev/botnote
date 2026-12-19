@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp, stubBrowser } from "../test/app";
 
@@ -14,6 +15,7 @@ const EMBEDDING = {
   apiKeySource: "settings",
   apiKeyPreview: "configured",
   statusReason: "ready",
+  modelStatus: null,
   pendingCount: 0,
   totalCount: 3,
   embeddedCount: 3,
@@ -21,9 +23,10 @@ const EMBEDDING = {
   updatedAt: "2026-01-01T00:00:00.000Z"
 };
 
-function instance(role: "owner" | "admin" | "member" | null, embedding: Record<string, unknown> = EMBEDDING) {
+function instance(role: "owner" | "admin" | "member" | null, initial: Record<string, unknown> = EMBEDDING) {
   const requested: string[] = [];
-  stubBrowser((url) => {
+  let embedding = initial;
+  stubBrowser((url, init) => {
     requested.push(url.pathname);
     if (url.pathname === "/v1/auth/status") {
       return { body: { setupRequired: false, setupCodeRequired: false, login: role ? "email" : "none" } };
@@ -38,7 +41,18 @@ function instance(role: "owner" | "admin" | "member" | null, embedding: Record<s
         }
       };
     }
-    if (url.pathname === "/v1/settings/embedding") return { body: embedding };
+    if (url.pathname === "/v1/settings/embedding") {
+      if (init?.method === "PATCH") {
+        const input = JSON.parse(String(init.body)) as Record<string, unknown>;
+        embedding = { ...embedding, ...input };
+      }
+      return { body: embedding };
+    }
+    if (url.pathname === "/v1/settings/embedding/reindex") {
+      return {
+        body: { cleared: Number(embedding.embeddedCount), enqueued: Number(embedding.totalCount), pendingCount: 3, settings: embedding }
+      };
+    }
     return undefined;
   });
   return requested;
@@ -86,5 +100,137 @@ describe("Settings · Search", () => {
     instance("owner", { ...EMBEDDING, effectiveEnabled: false, statusReason: "blocked_base_url", baseUrl: "http://127.0.0.1:11434/v1" });
     renderApp("/settings/search");
     expect(await screen.findByText("Base URL not allowed (private address)")).toBeTruthy();
+  });
+
+  it("offers every provider preset and fills in Ollama's endpoint and models", async () => {
+    instance("owner");
+    renderApp("/settings/search");
+    await screen.findByLabelText("Base URL");
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Provider" }));
+    for (const label of [
+      "Built-in Local (ONNX · no API key)",
+      "OpenAI",
+      "Ollama (Local)",
+      "Google Gemini",
+      "Voyage AI",
+      "OpenRouter",
+      "Custom (OpenAI-compatible)"
+    ]) {
+      expect(await screen.findByRole("option", { name: label })).toBeTruthy();
+    }
+    await userEvent.click(screen.getByRole("option", { name: "Ollama (Local)" }));
+
+    expect((screen.getByLabelText("Base URL") as HTMLInputElement).value).toBe("http://127.0.0.1:11434/v1");
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("all-minilm");
+    expect(screen.getByText(/host\.docker\.internal:11434/)).toBeTruthy();
+    expect(screen.getByTestId("embedding-compatibility").textContent).toContain("384d native");
+    expect(screen.getByText(/Optional for this endpoint/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: /nomic-embed-text/ }));
+    expect(screen.getByTestId("embedding-compatibility").textContent).toContain("MRL → 384d");
+
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      const writes = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "PATCH");
+      expect(writes).toHaveLength(1);
+      const body = JSON.parse(String(writes[0]![1]!.body));
+      expect(body).toMatchObject({
+        provider: "openai_compatible",
+        baseUrl: "http://127.0.0.1:11434/v1",
+        model: "nomic-embed-text"
+      });
+      expect(body).not.toHaveProperty("apiKey");
+    });
+    // Vectors from the old model exist: the owner is told to rebuild.
+    expect(await screen.findByText(/stored vectors came from the previous one/)).toBeTruthy();
+  });
+
+  it("runs the built-in model without a key or base URL and checks its model id", async () => {
+    instance("owner");
+    renderApp("/settings/search");
+    await screen.findByLabelText("Base URL");
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Provider" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Built-in Local (ONNX · no API key)" }));
+
+    expect(screen.queryByLabelText("Base URL")).toBeNull();
+    expect(screen.queryByLabelText("API key")).toBeNull();
+    const model = screen.getByLabelText("Model") as HTMLInputElement;
+    expect(model.value).toBe("Xenova/paraphrase-multilingual-MiniLM-L12-v2");
+    expect(screen.getByTestId("embedding-compatibility").textContent).toContain("384d native · 50+ languages");
+
+    fireEvent.change(model, { target: { value: "../../etc/passwd" } });
+    expect(await screen.findByText(/Use a Hugging Face model id of the form org\/model/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(model, { target: { value: "Xenova/bge-small-en-v1.5" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      const writes = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "PATCH");
+      expect(writes).toHaveLength(1);
+      const body = JSON.parse(String(writes[0]![1]!.body));
+      expect(body).toEqual({ enabled: true, provider: "local", model: "Xenova/bge-small-en-v1.5", baseUrl: null });
+    });
+  });
+
+  it("does not suggest a rebuild when nothing was indexed yet or semantic search is inactive", async () => {
+    instance("owner", { ...EMBEDDING, embeddedCount: 0, missingCount: 3 });
+    renderApp("/settings/search");
+    const model = (await screen.findByLabelText("Model")) as HTMLInputElement;
+    fireEvent.change(model, { target: { value: "another-384" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Search settings saved.")).toBeTruthy();
+    expect(screen.queryByText(/stored vectors came from the previous one/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Backfill missing" })).toBeTruthy();
+  });
+
+  it("does not show the rebuild banner while semantic search is disabled", async () => {
+    instance("owner", { ...EMBEDDING, effectiveEnabled: false, statusReason: "disabled", enabled: false });
+    renderApp("/settings/search");
+    const model = (await screen.findByLabelText("Model")) as HTMLInputElement;
+    fireEvent.change(model, { target: { value: "another-384" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Search settings saved.")).toBeTruthy();
+    expect(screen.queryByText(/stored vectors came from the previous one/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rebuild index" })).toBeNull();
+  });
+
+  it("rebuilds the index only after the owner confirms", async () => {
+    instance("owner");
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    renderApp("/settings/search");
+    const rebuild = await screen.findByRole("button", { name: "Rebuild index" });
+    expect(screen.queryByRole("button", { name: "Backfill missing" })).toBeNull();
+
+    await userEvent.click(rebuild);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const reindexCalls = () =>
+      vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes("/v1/settings/embedding/reindex"));
+    expect(reindexCalls()).toHaveLength(0);
+
+    confirm.mockReturnValue(true);
+    await userEvent.click(rebuild);
+    await waitFor(() => expect(reindexCalls()).toHaveLength(1));
+    expect(reindexCalls()[0]![1]!.method).toBe("POST");
+    expect(await screen.findByText("Cleared 3 vectors and queued 3 for embedding.")).toBeTruthy();
+  });
+
+  it("says when the built-in model is still downloading", async () => {
+    instance("owner", {
+      ...EMBEDDING,
+      provider: "local",
+      model: "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
+      baseUrl: null,
+      apiKeyConfigured: false,
+      settingsApiKeyConfigured: false,
+      apiKeySource: null,
+      apiKeyPreview: null,
+      modelStatus: "loading"
+    });
+    renderApp("/settings/search");
+    expect(await screen.findByText("Downloading model...")).toBeTruthy();
+    expect(screen.queryByLabelText("API key")).toBeNull();
   });
 });

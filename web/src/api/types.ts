@@ -246,7 +246,8 @@ export interface SearchResponse {
   embeddingUsed: boolean;
 }
 
-export type EmbeddingProvider = "openai" | "openai_compatible";
+export type EmbeddingProvider = "openai" | "local" | "openai_compatible";
+export type EmbeddingModelStatus = "idle" | "loading" | "ready" | "failed";
 export type EmbeddingApiKeySource = "settings" | "environment" | "injected" | null;
 export type EmbeddingStatusReason =
   | "ready"
@@ -254,6 +255,7 @@ export type EmbeddingStatusReason =
   | "missing_api_key"
   | "missing_base_url"
   | "blocked_base_url"
+  | "invalid_model"
   | "injected"
   | "not_loaded";
 
@@ -269,6 +271,8 @@ export interface EmbeddingSettings {
   apiKeySource: EmbeddingApiKeySource;
   apiKeyPreview: string | null;
   statusReason: EmbeddingStatusReason;
+  /** The built-in model's download/load state; null for an HTTP provider. */
+  modelStatus: EmbeddingModelStatus | null;
   pendingCount: number;
   totalCount: number;
   embeddedCount: number;
@@ -285,6 +289,13 @@ export interface UpdateEmbeddingSettingsInput {
 }
 
 export interface EmbeddingBackfillResponse {
+  enqueued: number;
+  pendingCount: number;
+  settings: EmbeddingSettings;
+}
+
+export interface EmbeddingReindexResponse {
+  cleared: number;
   enqueued: number;
   pendingCount: number;
   settings: EmbeddingSettings;

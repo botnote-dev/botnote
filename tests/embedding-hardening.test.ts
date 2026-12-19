@@ -279,8 +279,14 @@ describe("embedding settings: the saved key stays with its endpoint", () => {
     expect(moved.baseUrl).toBe("https://two.example.com/v1");
     expect(moved.apiKey).toBeNull();
 
+    // The endpoint now runs keyless: the environment's OpenAI key is not lent to it.
     const svc = new EmbeddingService(db, { apiKey: "sk-from-environment", resolveHost: strict.resolve });
-    expect((await svc.reloadConfig()).reason).toBe("missing_api_key");
+    expect(await svc.reloadConfig()).toMatchObject({
+      reason: "ready",
+      apiKeyConfigured: false,
+      apiKeySource: null,
+      apiKeyPreview: null
+    });
   });
 
   it("keeps a key that arrives in the same request as the new base URL", async () => {
@@ -348,22 +354,25 @@ describe("embedding runtime: keys and destinations", () => {
     });
     await storeSettings({ provider: "openai_compatible", baseUrl: target.url, apiKey: null });
 
+    // Keyless (Ollama, vLLM, TEI): the request goes out with no Authorization
+    // header at all, neither the environment's key nor a placeholder.
     const svc = new EmbeddingService(db, { apiKey: "sk-from-environment", allowPrivateUrls: true });
     const status = await svc.reloadConfig();
     expect(status).toMatchObject({
-      enabled: false,
-      reason: "missing_api_key",
+      enabled: true,
+      reason: "ready",
       apiKeyConfigured: false,
       apiKeySource: null,
       apiKeyPreview: null
     });
-    expect(await svc.embedQuery("hello")).toBeNull();
-    expect(target.requests.length).toBe(0);
+    expect(await svc.embedQuery("hello")).toEqual(VECTOR);
+    expect(target.requests.length).toBe(1);
+    expect(seen).toEqual(["undefined"]);
 
     await storeSettings({ provider: "openai_compatible", baseUrl: target.url, apiKey: "saved-for-this-host" });
     expect((await svc.reloadConfig()).apiKeySource).toBe("settings");
     expect(await svc.embedQuery("hello")).toEqual(VECTOR);
-    expect(seen).toEqual(["Bearer saved-for-this-host"]);
+    expect(seen).toEqual(["undefined", "Bearer saved-for-this-host"]);
   });
 
   it("still uses the environment key for OpenAI itself", async () => {

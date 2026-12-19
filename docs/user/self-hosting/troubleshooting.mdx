@@ -116,18 +116,23 @@ Check `curl -fsS http://127.0.0.1:4280/health` and inspect `embedding.reason`:
 
 | `reason` | Cause and fix |
 |---|---|
-| `missing_api_key` | Neither `OPENAI_API_KEY` nor a key in **Settings → Search** is set. Add one. With the **OpenAI-compatible** provider, `OPENAI_API_KEY` is not used and a key must be saved in **Settings → Search**; changing the base URL clears the saved key, so enter it again. |
+| `missing_api_key` | Provider is **OpenAI** and neither `OPENAI_API_KEY` nor a key in **Settings → Search** is set. Add one, or choose the **Built-in Local** provider, which needs no key. (OpenAI-compatible endpoints run without a key when none is saved; one that needs a key answers `401`, logged as `query embed failed`.) |
 | `blocked_base_url` | The **Base URL** is not `http(s)`, or it points at a loopback, private or reserved address. For a local model server, set `BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL=1` and restart. See [Local and private endpoints](./embeddings.mdx#local-and-private-endpoints). |
 | `missing_base_url` | Provider is `openai_compatible` without a **Base URL**. Set it in **Settings → Search**. |
 | `disabled` | **Semantic search** toggle is switched off in **Settings → Search**. Turn it on. |
+| `invalid_model` | Provider is **Built-in Local** and the model is not a Hugging Face `org/model` id. Pick one of the suggested models. |
 
-### `embedding provider returned <N> dimensions; expected 384`
+### The built-in model stays on `Downloading model...` or `failed`
 
-botnote requires 384-dimension vectors. Choose a model and provider that honor the `dimensions: 384` parameter (such as OpenAI `text-embedding-3-small` or `text-embedding-3-large`, or a 384-dim local model). Search continues working with BM25 in the meantime.
+`/health` shows `embedding.modelStatus`. `loading` lasts as long as the first download from Hugging Face (about 120 MB for the default model); searches use BM25 meanwhile. `failed` means the download or load failed, and the daemon logs `local model <id> failed to load: ...`; the next batch or search tries again. Check that the server can reach `huggingface.co` and that `BOTNOTE_MODEL_CACHE_DIR` is writable by the daemon's user (in Docker, a volume mounted at `/app/.cache/models` must be writable by `node`).
+
+### `embedding model "<model>" returned <N> dimensions; expected 384`
+
+botnote stores 384-dimension vectors. It uses a 384-dimension answer as is and shortens a longer one from a known Matryoshka model (`text-embedding-3-*`, `nomic-embed-text`, `qwen3-embedding`, `gemini-embedding`, `voyage-4*`, `voyage-3.5*`, `voyage-3-large`, `voyage-code-3`, `snowflake-arctic-embed`, `mxbai-embed-large`, `embeddinggemma`), but refuses anything else. Choose a 384-dimension model (`all-minilm`, the built-in models) or one of those families. Search continues working with BM25 in the meantime. See [384-dimension requirement](./embeddings.mdx#384-dimension-requirement).
 
 ### `embedding: giving up on <id> after 3 attempts`
 
-The embedding worker retried an item three times and moved on (for example during a temporary provider outage or rate limit). You do not need to intervene: the background sweep queues the item again after a cooldown that starts at 30 minutes and doubles with each further failure, up to 24 hours. To retry sooner, click **Backfill all missing** under **Settings → Search** once the provider is healthy.
+The embedding worker retried an item three times and moved on (for example during a temporary provider outage or rate limit). You do not need to intervene: the background sweep queues the item again after a cooldown that starts at 30 minutes and doubles with each further failure, up to 24 hours. To retry sooner, click **Backfill missing** under **Settings → Search** once the provider is healthy.
 
 ## Agents and MCP
 

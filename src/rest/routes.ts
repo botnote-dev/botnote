@@ -136,6 +136,7 @@ import {
   StatsInput,
   CreateTokenInput,
   EmbeddingBackfillInput,
+  EmbeddingReindexInput,
   GetLinksInput,
   GetOkrInput,
   IsoWeekString,
@@ -305,6 +306,7 @@ async function embeddingSettingsResponse(scope: Scope, ctx: ServerContext) {
     apiKeySource: runtime.apiKeySource,
     apiKeyPreview: runtime.apiKeyPreview,
     statusReason: runtime.reason,
+    modelStatus: runtime.modelStatus,
     pendingCount: ctx.embedding.pendingCount(),
     totalCount: coverage.totalCount,
     embeddedCount: coverage.embeddedCount,
@@ -343,7 +345,8 @@ export async function registerRoutes(
         provider: embedding.provider,
         model: embedding.model,
         dimensions: embedding.dimensions,
-        reason: embedding.reason
+        reason: embedding.reason,
+        modelStatus: embedding.modelStatus
       }
     };
   });
@@ -406,6 +409,37 @@ export async function registerRoutes(
           : { enqueued: 0, pendingCount: ctx.embedding.pendingCount() };
       return {
         ...queued,
+        settings: await embeddingSettingsResponse(req.scope, ctx)
+      };
+    }
+  );
+
+  app.post(
+    "/v1/settings/embedding/reindex",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "1 hour" } },
+      schema: {
+        tags: ["settings"],
+        summary: "Clear every stored entity vector and embed them again with the current model (owner only)",
+        body: EmbeddingReindexInput.optional()
+      }
+    },
+    async (req) => {
+      assertOwner(req.scope);
+      const body = EmbeddingReindexInput.parse(req.body ?? {});
+      // With embeddings off nothing would rebuild the cleared vectors, and
+      // related-entity lookups that read stored vectors would go dark.
+      if (!ctx.embedding.isEnabled()) {
+        const err = new Error(
+          "Semantic search is not active. Turn it on and finish its setup before rebuilding the index."
+        ) as Error & { statusCode: number; code: string };
+        err.statusCode = 409;
+        err.code = "embeddings_disabled";
+        throw err;
+      }
+      const result = await ctx.embedding.reindex(req.scope, body.limit);
+      return {
+        ...result,
         settings: await embeddingSettingsResponse(req.scope, ctx)
       };
     }

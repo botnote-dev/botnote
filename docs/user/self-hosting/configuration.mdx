@@ -6,7 +6,7 @@ description: Reference for every environment variable read by the botnote daemon
 The daemon reads its settings from environment variables at startup. With Docker Compose, place them in a `.env` file next to `docker-compose.yml`.
 
 > [!NOTE]
-> `docker-compose.yml` forwards only nine daemon variables into the `botnote` container: `DATABASE_URL`, `BOTNOTE_PUBLIC_URL`, `BOTNOTE_PASSWORD`, `BOTNOTE_REQUIRE_AUTH`, `BOTNOTE_TRUST_PROXY`, `BOTNOTE_CLIENT_IP_HEADER`, `OPENAI_API_KEY`, `BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL`, and `BOTNOTE_ENABLE_SWAGGER`. To set any other daemon variable under Compose (such as `BOTNOTE_LOG_LEVEL` or `BOTNOTE_TRASH_RETENTION_DAYS`), add it under `services.botnote.environment` in `docker-compose.yml` or a Compose override file.
+> `docker-compose.yml` forwards only ten daemon variables into the `botnote` container: `DATABASE_URL`, `BOTNOTE_PUBLIC_URL`, `BOTNOTE_PASSWORD`, `BOTNOTE_REQUIRE_AUTH`, `BOTNOTE_TRUST_PROXY`, `BOTNOTE_CLIENT_IP_HEADER`, `OPENAI_API_KEY`, `BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL`, `BOTNOTE_MODEL_CACHE_DIR`, and `BOTNOTE_ENABLE_SWAGGER`. To set any other daemon variable under Compose (such as `BOTNOTE_LOG_LEVEL` or `BOTNOTE_TRASH_RETENTION_DAYS`), add it under `services.botnote.environment` in `docker-compose.yml` or a Compose override file.
 
 Empty values (such as `BOTNOTE_PASSWORD=` in `.env`) are treated the same as unset.
 
@@ -49,8 +49,9 @@ Empty values (such as `BOTNOTE_PASSWORD=` in `.env`) are treated the same as uns
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OPENAI_API_KEY` | unset | OpenAI API key for semantic search. When unset (and no key is saved in **Settings → Search**), search uses BM25 keyword search only. A key saved in **Settings → Search** takes precedence over `OPENAI_API_KEY`. It is sent to OpenAI only, never to an **OpenAI-compatible** base URL, which needs its own saved key. See [Semantic search](./embeddings.mdx). |
-| `BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL` | unset (off) | Set to `1` or `true` to let the **OpenAI-compatible** base URL in **Settings → Search** point at a loopback, private, link-local or otherwise reserved address, for a model server on the same host or network (Ollama, vLLM). Off by default, so the setting cannot be used to make the daemon send requests into your private network. See [Local and private endpoints](./embeddings.mdx#local-and-private-endpoints). |
+| `OPENAI_API_KEY` | unset | OpenAI API key for semantic search. When unset (and no key is saved in **Settings → Search**), search uses BM25 keyword search only. A key saved in **Settings → Search** takes precedence over `OPENAI_API_KEY`. It is sent to OpenAI only, never to an **OpenAI-compatible** base URL (which uses its own saved key, or none) or the built-in local model. See [Semantic search](./embeddings.mdx). |
+| `BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL` | unset (off) | Set to `1` or `true` to let the **OpenAI-compatible** base URL in **Settings → Search** point at a loopback, private, link-local or otherwise reserved address, for a model server on the same host or network (Ollama, vLLM). Off by default, so the setting cannot be used to make the daemon send requests into your private network. See [Local and private endpoints](./embeddings.mdx#local-and-private-endpoints). Not needed for the built-in local model. |
+| `BOTNOTE_MODEL_CACHE_DIR` | `~/.cache/botnote/models`, or `/app/.cache/models` when the home directory is not writable; the Docker image sets `/app/.cache/models` | Where the **Built-in Local** embedding model is downloaded and cached. Only used when that provider is chosen in **Settings → Search**. Mount a volume here in Docker to keep the download across container re-creation. See [Built-in local model](./embeddings.mdx#option-1-built-in-local-model-no-api-key). |
 
 ## Docker Compose only
 
