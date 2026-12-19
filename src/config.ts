@@ -6,6 +6,16 @@ export function envValue(raw: string | undefined): string | undefined {
   return v ? v : undefined;
 }
 
+/**
+ * Whether a custom embedding base URL may point at a private, loopback or
+ * otherwise reserved address. Off unless the operator turns it on, for a model
+ * server on the same host or network (Ollama, vLLM).
+ */
+export function privateEmbeddingUrlsAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  const flag = envValue(env.BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL)?.toLowerCase();
+  return flag === "1" || flag === "true";
+}
+
 /** Browser origins allowed to call the API with credentials. Loopback on the
  *  daemon port is always in; the public origin comes from BOTNOTE_PUBLIC_URL;
  *  BOTNOTE_CORS_ORIGINS appends extra entries verbatim. */

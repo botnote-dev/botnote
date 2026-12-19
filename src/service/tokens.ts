@@ -64,8 +64,9 @@ export function resetTokenLabelCache(): void {
 
 /**
  * A member sees their own tokens; an owner or admin sees everyone's, so a
- * leaked or forgotten one can be revoked. The plaintext some older tokens
- * still carry is only ever returned to the token's own person.
+ * leaked or forgotten one can be revoked. A token is shown once, when it is
+ * made: the `plaintext` column is a leftover that migration 0044 emptied, and
+ * nothing reads or writes it.
  */
 export async function listTokens(scope: Scope, db: Database["db"]): Promise<Token[]> {
   const inWorkspace = eq(tokens.workspaceId, scope.workspaceId);
@@ -76,8 +77,7 @@ export async function listTokens(scope: Scope, db: Database["db"]): Promise<Toke
       scope.userId && !isAdmin(scope) ? and(inWorkspace, eq(tokens.userId, scope.userId)) : inWorkspace
     )
     .orderBy(desc(tokens.createdAt));
-  if (!scope.userId) return rows;
-  return rows.map((t) => (t.userId === scope.userId ? t : { ...t, plaintext: null }));
+  return rows.map((t) => ({ ...t, plaintext: null }));
 }
 
 export async function revokeToken(scope: Scope, db: Database["db"], id: string): Promise<boolean> {

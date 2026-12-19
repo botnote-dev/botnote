@@ -38,7 +38,8 @@ Invite link rules:
 - Each link works **once** and expires after **7 days**.
 - Pending links appear under **Open invites** with a **Revoke** button.
 - When the invitee opens `https://notes.example.com/invite/<token>`, they see who invited them, enter their email (locked if you bound the invite to one), choose a password (at least 8 characters) and optional name, and click **Join**.
-- Invites created in the web app assign the **member** role. The owner can promote a member to **admin** afterwards.
+- Invites created in the web app assign the **member** role. The owner can promote a member to **admin** afterwards. Through the REST API, only the owner can create an invite that grants the **admin** role; an admin's invites always grant **member**.
+- Unused links stop working when the person who created them is removed or demoted from **admin** to **member**.
 
 ## Roles and permissions
 
@@ -53,8 +54,10 @@ There are three workspace roles: **owner**, **admin**, and **member**.
 | Change a project between **Private** and **Shared** | Project owner only | Project owner only | Project owner only |
 | Create and revoke own API tokens | Yes | Yes | Yes |
 | List and revoke other members' API tokens (never view secrets) | No | Yes | Yes |
-| Create and revoke invite links | No | Yes | Yes |
-| Edit workspace **Timezone**, **Content language**, and **Search** settings | No | Yes | Yes |
+| Create and revoke invite links for the **member** role | No | Yes | Yes |
+| Create an invite link for the **admin** role (REST API) | No | No | Yes |
+| Edit workspace **Timezone** and **Content language** | No | Yes | Yes |
+| View and edit **Search** (semantic search) settings | No | No | Yes |
 | Remove a `member` | No | Yes | Yes |
 | Change a member's role (**Make admin** / **Make member**) | No | No | Yes |
 | Remove an `admin` | No | No | Yes |
@@ -78,13 +81,14 @@ An **owner** can remove any `member` or `admin`. An **admin** can remove a `memb
 What happens when a member is removed:
 
 - **Access stops immediately.** Their account is disabled, all browser sessions end, and all of their API tokens are deleted.
+- **Their unused invite links are revoked.** Links they created that nobody has accepted yet stop working. People who already joined through one of their links stay.
 - **Their Inbox is cleared.** Notifications addressed to them are deleted. Items they triggered in other people's Inboxes stay and keep showing their name.
 - **Tasks are unassigned.** Any task assigned to them becomes unassigned.
 - **Content stays.** Everything they wrote (tasks, memories, worklog entries) stays in place, still attributed to their name.
 - **Projects transfer to the owner.** Every project they owned — shared or private — passes to the workspace owner with the same visibility, so shared work is never orphaned.
 - **Loose content stays hidden.** Tasks, memories, and reviews they created outside any project remain authored by them and stay hidden from everyone else.
 
-To let a removed person back in later, send a new invite link to the same email address. Accepting it re-enables their account with a new password (their previous profile picture is cleared).
+To let a removed person back in later, create a new invite with their email address in **Limit invite to email (optional)**. Accepting it re-enables their account with a new password (their previous profile picture is cleared). An open invite, one not limited to an email, cannot be used for this: the account still owns what the person wrote outside projects, so botnote only hands it back through a link made for that exact address.
 
 ## Change or reset a password
 

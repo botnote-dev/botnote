@@ -169,8 +169,13 @@ export const entities = pgTable(
     ),
     parentIdx: index("entities_parent_idx").on(t.parentId),
     completedAtIdx: index("entities_completed_at_idx").on(t.completedAt),
-    wsIdempotencyIdx: uniqueIndex("entities_ws_idem_unique")
-      .on(t.workspaceId, t.idempotencyKey)
+    // Per author: one person's retry key never collides with another's.
+    wsAuthorIdempotencyIdx: uniqueIndex("entities_ws_author_idem_unique")
+      .on(
+        t.workspaceId,
+        sql`COALESCE(${t.authorUserId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+        t.idempotencyKey
+      )
       .where(sql`${t.idempotencyKey} IS NOT NULL`),
     wsKindCreatedIdx: index("entities_ws_kind_created_idx").on(
       t.workspaceId,
@@ -337,6 +342,7 @@ export const tokens = pgTable(
     name: text("name").notNull(),
     tokenHash: text("token_hash").notNull(),
     prefix: text("prefix").notNull(),
+    // Legacy and always NULL (emptied by migration 0044). Never write it.
     plaintext: text("plaintext"),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
+import type { Executor } from "./revisions.js";
 import {
   entities,
   projects,
@@ -13,7 +14,7 @@ import {
   type MemberRole,
   type WorkspaceInvite
 } from "../db/schema.js";
-import { assertAdmin, type Scope } from "./scope.js";
+import { assertAdmin, assertOwner, type Scope } from "./scope.js";
 import { avatarPath, defaultName, hashPassword, normalizeEmail, type Account } from "./users.js";
 
 /**
@@ -110,6 +111,9 @@ export async function createInvite(
   input: { role?: InvitableRole; email?: string | null }
 ): Promise<CreatedInvite> {
   assertAdmin(scope);
+  // An admin who could mint admin invites could keep a second admin account
+  // that outlives their own demotion or removal.
+  if (input.role === "admin") assertOwner(scope);
   const token = randomBytes(24).toString("base64url");
   const [invite] = await db
     .insert(workspaceInvites)
@@ -157,6 +161,23 @@ export async function revokeInvite(scope: Scope, db: Database["db"], id: string)
   return rows.length > 0;
 }
 
+/**
+ * Invite links a person handed out stop working when they lose the right to
+ * invite, so someone removed or demoted cannot let themselves back in with a
+ * link they made earlier.
+ */
+async function revokeInvitesCreatedBy(tx: Executor, workspaceId: string, userId: string): Promise<void> {
+  await tx
+    .delete(workspaceInvites)
+    .where(
+      and(
+        eq(workspaceInvites.workspaceId, workspaceId),
+        eq(workspaceInvites.createdBy, userId),
+        isNull(workspaceInvites.acceptedAt)
+      )
+    );
+}
+
 async function findOpenInvite(db: Database["db"], token: string): Promise<WorkspaceInvite | null> {
   if (!token) return null;
   const [invite] = await db
@@ -196,7 +217,9 @@ const INVALID_INVITE = "This invite link is not valid any more. Ask for a new on
 /**
  * Turn an invite into a member. Unscoped: the token is the credential, and it
  * names the workspace. A person who was removed earlier gets their account
- * back with the new password.
+ * back with the new password, but only through an invite made for their
+ * email: the account still owns what they wrote outside projects, and an open
+ * link would hand that to whoever typed the address.
  */
 export async function acceptInvite(
   db: Database["db"],
@@ -228,6 +251,13 @@ export async function acceptInvite(
     if (existing) {
       if (!existing.disabledAt) {
         throw clientError("That email already has an account here. Sign in instead.", 409, "email_taken");
+      }
+      if (invite.email !== email) {
+        throw clientError(
+          "An account with this email already exists here. Ask the owner for an invite made for this email address.",
+          409,
+          "email_bound_invite_required"
+        );
       }
       await tx
         .update(users)
@@ -272,18 +302,21 @@ export async function setMemberRole(
   if (scope.userId && scope.role !== "owner") {
     throw clientError("Only the owner can change roles.", 403, "forbidden");
   }
-  const rows = await db
-    .update(workspaceMembers)
-    .set({ role })
-    .where(
-      and(
-        eq(workspaceMembers.workspaceId, scope.workspaceId),
-        eq(workspaceMembers.userId, userId),
-        sql`${workspaceMembers.role} <> 'owner'`
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(workspaceMembers)
+      .set({ role })
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, scope.workspaceId),
+          eq(workspaceMembers.userId, userId),
+          sql`${workspaceMembers.role} <> 'owner'`
+        )
       )
-    )
-    .returning({ userId: workspaceMembers.userId });
-  if (rows.length === 0) throw clientError("member not found", 404, "not_found");
+      .returning({ userId: workspaceMembers.userId });
+    if (rows.length === 0) throw clientError("member not found", 404, "not_found");
+    if (role === "member") await revokeInvitesCreatedBy(tx, scope.workspaceId, userId);
+  });
 }
 
 /**
@@ -329,6 +362,7 @@ export async function removeMember(scope: Scope, db: Database["db"], userId: str
       .delete(tokens)
       .where(and(eq(tokens.workspaceId, scope.workspaceId), eq(tokens.userId, userId)));
     await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await revokeInvitesCreatedBy(tx, scope.workspaceId, userId);
     // Items the person caused for others stay, and keep showing their name.
     await tx
       .delete(notifications)

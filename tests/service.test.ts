@@ -1260,11 +1260,16 @@ describe("botnote service", () => {
     expect(missingBaseUrl.enabled).toBe(false);
     expect(missingBaseUrl.reason).toBe("missing_base_url");
 
-    await updateEmbeddingSettings(S, db, {
-      baseUrl: "https://embeddings.example.com/v1"
-    });
+    const publicHost = { allowPrivate: false, resolve: async () => ["93.184.216.34"] };
+    await updateEmbeddingSettings(
+      S,
+      db,
+      { baseUrl: "https://embeddings.example.com/v1", apiKey: "sk-compatible" },
+      publicHost
+    );
 
-    const ready = await svc.reloadConfig();
+    const resolving = new EmbeddingService(db, { resolveHost: publicHost.resolve });
+    const ready = await resolving.reloadConfig();
     expect(ready.enabled).toBe(true);
     expect(ready.provider).toBe("openai_compatible");
     expect(ready.baseUrl).toBe("https://embeddings.example.com/v1");
@@ -1507,7 +1512,10 @@ describe("botnote service", () => {
     for (const e of good) expect((await get(S, db, e.id))?.bodyVec?.length).toBe(384);
     expect((await get(S, db, bad.id))?.bodyVec).toBeNull();
     expect(logs.some((l) => l.includes("giving up"))).toBe(true);
-    expect((await svc.enqueueMissing()).enqueued).toBe(1);
+    // The row sits out a cooldown instead of being paid for again every sweep.
+    expect((await svc.enqueueMissing()).enqueued).toBe(0);
+    expect((await svc.enqueueMissing(10, { retryFailed: true })).enqueued).toBe(1);
+    await svc.drain(10000);
   });
 
   it("hybrid search merges BM25 + cosine via RRF", async () => {

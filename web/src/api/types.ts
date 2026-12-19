@@ -251,6 +251,7 @@ export type EmbeddingStatusReason =
   | "disabled"
   | "missing_api_key"
   | "missing_base_url"
+  | "blocked_base_url"
   | "injected"
   | "not_loaded";
 
@@ -375,7 +376,7 @@ export interface Token {
   id: string;
   name: string;
   prefix: string;
-  /** Only tokens created before 0.3 still carry it, and only for their own person. */
+  /** Always null in a list: a token is shown once, when it is created. */
   plaintext: string | null;
   userId: string | null;
   lastUsedAt: string | null;

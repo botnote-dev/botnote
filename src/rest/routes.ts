@@ -185,6 +185,17 @@ const BooleanQuery = z.preprocess((value) => {
   if (typeof value === "string") return value === "true" || value === "1";
   return value;
 }, z.boolean());
+/**
+ * A boolean flag that guards something irreversible. `z.coerce.boolean()`
+ * reads every non-empty string as true, "false" included, and BooleanQuery
+ * above quietly reads a typo as false; this one accepts the four spellings
+ * and rejects the rest. The boolean branch is for the handler, which parses
+ * the query the validator already converted.
+ */
+const StrictBooleanQuery = z.union([
+  z.boolean(),
+  z.enum(["true", "false", "1", "0"]).transform((value) => value === "true" || value === "1")
+]);
 const ListProjectsQuery = z.object({
   includeArchived: BooleanQuery.default(false)
 });
@@ -255,7 +266,9 @@ function publicToken(t: Token) {
     id: t.id,
     name: t.name,
     prefix: t.prefix,
-    plaintext: t.plaintext,
+    // Only the create response carries the token. The field stays in the list
+    // for clients that still read it.
+    plaintext: null,
     userId: t.userId,
     lastUsedAt: t.lastUsedAt,
     createdAt: t.createdAt
@@ -341,10 +354,13 @@ export async function registerRoutes(
     {
       schema: {
         tags: ["settings"],
-        summary: "Read embedding provider/model/key status and vector coverage"
+        summary: "Read embedding provider/model/key status and vector coverage (owner only)"
       }
     },
-    async (req) => embeddingSettingsResponse(req.scope, ctx)
+    async (req) => {
+      assertOwner(req.scope);
+      return embeddingSettingsResponse(req.scope, ctx);
+    }
   );
 
   app.patch(
@@ -353,14 +369,16 @@ export async function registerRoutes(
       config: { rateLimit: { max: 30, timeWindow: "1 hour" } },
       schema: {
         tags: ["settings"],
-        summary: "Update embedding provider/model/key settings",
+        summary: "Update embedding provider/model/key settings (owner only)",
         body: UpdateEmbeddingSettingsInput
       }
     },
     async (req) => {
-      assertAdmin(req.scope);
+      // Every note and task body is sent to this endpoint, private ones
+      // included, so choosing it is the owner's call alone.
+      assertOwner(req.scope);
       const body = UpdateEmbeddingSettingsInput.parse(req.body);
-      await updateEmbeddingSettings(req.scope, ctx.db, body);
+      await updateEmbeddingSettings(req.scope, ctx.db, body, ctx.embedding.baseUrlPolicy());
       await ctx.embedding.reloadConfig();
       return embeddingSettingsResponse(req.scope, ctx);
     }
@@ -372,18 +390,18 @@ export async function registerRoutes(
       config: { rateLimit: { max: 20, timeWindow: "1 hour" } },
       schema: {
         tags: ["settings"],
-        summary: "Queue missing embeddings for existing notes and tasks",
+        summary: "Queue missing embeddings for existing notes and tasks (owner only)",
         body: EmbeddingBackfillInput.optional()
       }
     },
     async (req) => {
-      assertAdmin(req.scope);
+      assertOwner(req.scope);
       const body = EmbeddingBackfillInput.parse(req.body ?? {});
       const coverage = await embeddingCoverage(req.scope, ctx.db);
       const limit = body.limit ?? coverage.missingCount;
       const queued =
         limit > 0
-          ? await ctx.embedding.enqueueMissing(limit)
+          ? await ctx.embedding.enqueueMissing(limit, { retryFailed: true })
           : { enqueued: 0, pendingCount: ctx.embedding.pendingCount() };
       return {
         ...queued,
@@ -1277,7 +1295,7 @@ export async function registerRoutes(
   const DeleteEntityQuery = z.object({
     // ?purge=true permanently deletes an already-trashed entity; without it,
     // delete is a soft delete (moves the entity to the trash).
-    purge: z.coerce.boolean().optional()
+    purge: StrictBooleanQuery.optional()
   });
 
   app.delete(

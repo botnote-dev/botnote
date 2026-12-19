@@ -9,7 +9,7 @@ import { resolveDefaultScope } from "./service/scope.js";
 import { pruneExpiredDeviceAuthorizations } from "./service/device_auth.js";
 import { pruneExpired as pruneExpiredNotifications } from "./service/notifications.js";
 import { pruneExpiredSessions } from "./service/sessions.js";
-import { DEFAULT_PORT, envValue } from "./config.js";
+import { DEFAULT_PORT, envValue, privateEmbeddingUrlsAllowed } from "./config.js";
 import { authConfigFromEnv, isLoopback } from "./rest/auth.js";
 import { buildServer } from "./rest/server.js";
 import { resetPassword } from "./service/users.js";
@@ -44,7 +44,10 @@ async function runRest(): Promise<void> {
 
   const { db, pool } = createDb();
   const defaultScope = await resolveDefaultScope(db);
-  const embedding = new EmbeddingService(db, { apiKey: process.env.OPENAI_API_KEY });
+  const embedding = new EmbeddingService(db, {
+    apiKey: process.env.OPENAI_API_KEY,
+    allowPrivateUrls: privateEmbeddingUrlsAllowed()
+  });
   await embedding.reloadConfig();
 
   const auth = authConfigFromEnv();
@@ -55,6 +58,11 @@ async function runRest(): Promise<void> {
   app.log.info(
     `botnote v${VERSION} listening on http://${host}:${port} (embeddings ${embedding.isEnabled() ? "ON" : "OFF"})`
   );
+  if (embedding.runtimeStatus().reason === "blocked_base_url") {
+    app.log.warn(
+      "embeddings are off: the saved base URL is not allowed (a private, loopback or reserved address, or not http/https). Set BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL=1 to use a local embedding endpoint."
+    );
+  }
   if (!auth.required && !isLoopback(host) && host !== "localhost") {
     app.log.warn(
       `listening on ${host} with auth disabled: anyone who can reach port ${port} can read and write everything. Set BOTNOTE_PASSWORD (and create an API token) or BOTNOTE_REQUIRE_AUTH=1.`

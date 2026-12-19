@@ -19,7 +19,6 @@ import {
   CaretRightIcon,
   CheckCircleIcon,
   CheckIcon,
-  CopyIcon,
   DotsThreeIcon,
   GearSixIcon,
   InfoIcon,
@@ -874,8 +873,10 @@ function WorkspaceSection() {
 }
 
 function EmbeddingSection() {
-  const { data, isLoading, error } = useEmbeddingSettings();
   const { data: me } = useMe();
+  // null is an instance without accounts, where everyone acts as the owner.
+  const isOwner = me === null || me?.role === "owner";
+  const { data, isLoading, error } = useEmbeddingSettings(isOwner);
   const update = useUpdateEmbeddingSettings();
   const backfill = useBackfillEmbeddings();
   const [enabled, setEnabled] = useState(true);
@@ -931,10 +932,21 @@ function EmbeddingSection() {
   const embeddedPercent =
     data && data.totalCount > 0 ? Math.round((data.embeddedCount / data.totalCount) * 100) : 0;
   const canBackfill = Boolean(data?.effectiveEnabled && data.missingCount > 0);
-  if (isLoading) return <Loader />;
+  if (me === undefined || isLoading) return <Loader />;
+  if (!isOwner) {
+    return (
+      <div className={cn(CARD, "p-5 text-sm text-kumo-subtle")}>
+        Only the owner can view and change search settings. They decide where note and task text is
+        sent for semantic search.
+      </div>
+    );
+  }
   if (!data) return <Notice tone="error">{errorText(error)}</Notice>;
   const status = data.effectiveEnabled ? "Active" : statusReasonText(data.statusReason);
-  const canManage = me !== undefined && me?.role !== "member";
+  const savedEndpoint = data.provider === "openai_compatible" ? (data.baseUrl ?? "") : null;
+  const nextEndpoint = provider === "openai_compatible" ? baseUrl.trim() : null;
+  const keyWillClear =
+    data.settingsApiKeyConfigured && savedEndpoint !== nextEndpoint && !apiKey.trim();
   const changed =
     enabled !== data.enabled ||
     provider !== data.provider ||
@@ -946,7 +958,7 @@ function EmbeddingSection() {
   return (
     <>
       <form onSubmit={onSave} className={cn(CARD, "p-5")}>
-        <fieldset disabled={!canManage || update.isPending} className="min-w-0 space-y-5">
+        <fieldset disabled={update.isPending} className="min-w-0 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Switch
               label="Semantic search"
@@ -1034,6 +1046,12 @@ function EmbeddingSection() {
                   : "sk-..."
               }
             />
+            {keyWillClear && (
+              <p className="text-xs text-kumo-warning" role="status">
+                The stored key was saved for the current endpoint and will be cleared. Enter the key
+                for the new one.
+              </p>
+            )}
             <div className="flex items-center justify-between gap-3 text-xxs text-kumo-subtle">
               <span>Stored on the server, never displayed again.</span>
               {data?.settingsApiKeyConfigured && (
@@ -1055,18 +1073,16 @@ function EmbeddingSection() {
           {update.error && <Notice tone="error">{errorText(update.error)}</Notice>}
           {backfill.error && <Notice tone="error">{errorText(backfill.error)}</Notice>}
 
-          {canManage && (
-            <div className="flex justify-end">
-              <Button
-                type="submit"
-                variant="primary"
-                icon={<CheckIcon size={12} weight="bold" />}
-                disabled={!changed || update.isPending || model.trim().length === 0}
-              >
-                {update.isPending ? "Saving..." : "Save changes"}
-              </Button>
-            </div>
-          )}
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              variant="primary"
+              icon={<CheckIcon size={12} weight="bold" />}
+              disabled={!changed || update.isPending || model.trim().length === 0}
+            >
+              {update.isPending ? "Saving..." : "Save changes"}
+            </Button>
+          </div>
         </fieldset>
       </form>
       {data.effectiveEnabled && (
@@ -1077,7 +1093,7 @@ function EmbeddingSection() {
             <span className="text-sm text-kumo-subtle">
               {data.missingCount} missing · {data.pendingCount} queued
             </span>
-            {canManage && canBackfill && (
+            {canBackfill && (
               <Button icon={<ArrowsClockwiseIcon />} disabled={backfill.isPending} onClick={onBackfill}>
                 Backfill all missing
               </Button>
@@ -1103,6 +1119,8 @@ function statusReasonText(reason: EmbeddingStatusReason): string {
       return "Needs API key";
     case "missing_base_url":
       return "Needs base URL";
+    case "blocked_base_url":
+      return "Base URL not allowed (private address)";
     case "injected":
       return "using injected test embedder";
     case "not_loaded":
@@ -1120,17 +1138,6 @@ function TokensSection() {
   const [fresh, setFresh] = useState<CreatedToken | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  // Single state for "which row just flashed Copied" — only one feedback at
-  // a time, auto-clears after a brief moment.
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  function copyToken(t: { id: string; plaintext: string }) {
-    navigator.clipboard.writeText(t.plaintext).then(() => {
-      setCopiedId(t.id);
-      setTimeout(() => setCopiedId((cur) => (cur === t.id ? null : cur)), 1400);
-    });
-  }
-
   function onCreate(e: FormEvent) {
     e.preventDefault();
     if (!name.trim() || create.isPending) return;
@@ -1197,7 +1204,6 @@ function TokensSection() {
           <div className="p-4 text-center text-xs text-kumo-placeholder">No tokens yet.</div>
         )}
         {tokens?.map((t) => {
-          const justCopied = copiedId === t.id;
           return (
             <div key={t.id} className="flex items-center gap-3 px-3 py-2">
               <div className="min-w-0 flex-1">
@@ -1218,15 +1224,6 @@ function TokensSection() {
                   </span>
                 </div>
               </div>
-              {t.plaintext ? (
-                <Button
-                  icon={justCopied ? <CheckIcon size={12} weight="bold" /> : <CopyIcon size={12} />}
-                  className={cn("shrink-0", justCopied && "text-kumo-success!")}
-                  onClick={() => copyToken({ id: t.id, plaintext: t.plaintext! })}
-                >
-                  {justCopied ? "Copied" : "Copy token"}
-                </Button>
-              ) : null}
               <Button
                 variant="ghost"
                 shape="square"

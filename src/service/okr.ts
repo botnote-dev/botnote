@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { edges, entities, projects, type Entity } from "../db/schema.js";
 import { normalizeDueAt } from "./dates.js";
-import { addWorklogEntry, get, resolveEntityId, update, write } from "./entities.js";
+import { addWorklogEntry, findByIdempotencyKey, get, resolveEntityId, update, write } from "./entities.js";
 import { entityInScope, projectVisible, type Scope } from "./scope.js";
 import type {
   CreateKeyResultInput,
@@ -365,16 +365,7 @@ export async function createKeyResult(
   attribution: WriteAttribution = {}
 ): Promise<Entity> {
   if (input.idempotencyKey) {
-    const [existing] = await db
-      .select()
-      .from(entities)
-      .where(
-        and(
-          eq(entities.idempotencyKey, input.idempotencyKey),
-          entityInScope(scope)
-        )
-      )
-      .limit(1);
+    const existing = await findByIdempotencyKey(scope, db, input.idempotencyKey);
     if (existing) return existing;
   }
   const objective = await requireKind(scope, db, input.objectiveId, "objective");
@@ -674,16 +665,7 @@ export async function recordReview(
   attribution: WriteAttribution = {}
 ): Promise<Entity> {
   if (input.idempotencyKey) {
-    const [existing] = await db
-      .select()
-      .from(entities)
-      .where(
-        and(
-          eq(entities.idempotencyKey, input.idempotencyKey),
-          entityInScope(scope)
-        )
-      )
-      .limit(1);
+    const existing = await findByIdempotencyKey(scope, db, input.idempotencyKey);
     if (existing) return existing;
   }
 

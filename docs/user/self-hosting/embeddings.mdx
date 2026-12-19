@@ -19,19 +19,38 @@ Restart the daemon (`docker compose up -d` for Compose). On boot, botnote enable
 
 ## Option 2: Web app (**Settings → Search**)
 
-Owners and admins can configure embeddings at runtime without restarting the daemon under **Settings → Search** (also accessible via `PATCH /v1/settings/embedding`):
+The **owner** can configure embeddings at runtime without restarting the daemon under **Settings → Search** (also accessible via `PATCH /v1/settings/embedding`). Reading and changing these settings is owner-only: the embedding endpoint receives the text of every task and memory on the instance, including what other members keep private, so admins and members see only a notice there.
 
 {/* screenshot: Settings -> Search showing Semantic search toggle, Provider, Model, API key, and Search index coverage meter */}
 
 1. Turn **Semantic search** on.
 2. Choose a **Provider**:
    - **OpenAI** — uses the standard OpenAI embeddings API.
-   - **OpenAI-compatible** — sends requests to a custom **Base URL** (for example `https://api.example.com/v1` for Ollama, LiteLLM, OpenRouter, or a self-hosted embedding gateway).
+   - **OpenAI-compatible** — sends requests to a custom **Base URL** (for example `https://api.example.com/v1` for LiteLLM, OpenRouter, or a hosted embedding gateway). For an endpoint on your own machine or network, such as Ollama, see [Local and private endpoints](#local-and-private-endpoints).
 3. Set **Model** (default `text-embedding-3-small`; `text-embedding-3-large` is also suggested, or enter any model your provider serves).
 4. If you chose **OpenAI-compatible**, enter **Base URL** (required).
 5. Enter your **API key** and click **Save changes**.
 
 An API key saved in **Settings → Search** is stored in Postgres (never displayed again in full) and takes precedence over `OPENAI_API_KEY`. To fall back to `OPENAI_API_KEY` (or remove the key), check **Clear stored key** and click **Save changes**.
+
+Two rules keep a key with the endpoint it was issued for:
+
+- **`OPENAI_API_KEY` is only ever sent to OpenAI.** An **OpenAI-compatible** endpoint needs its own key saved in **Settings → Search**; without one the status reads **Needs API key**. If your endpoint needs no key (a local Ollama, for example), save any placeholder such as `ollama`.
+- **Changing where requests go clears the stored key.** If you change the **Base URL**, or switch **Provider** so that requests go to a different endpoint, the saved key is removed unless you enter a key in the same save. The form warns you before you save.
+
+## Local and private endpoints
+
+A custom **Base URL** must start with `http://` or `https://` and must not contain a username or password. By default botnote also refuses a base URL whose host is, or resolves to, a loopback, private, link-local, multicast or otherwise reserved address — for example `127.0.0.1`, `localhost`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16` (cloud metadata), `::1`, `fc00::/7`, `fe80::/10`, and the IPv4-mapped forms of all of these. Saving such a URL returns `400`, and a URL already stored from an older release leaves semantic search off with the status **Base URL not allowed (private address)**.
+
+To use a model server on the same host or private network (Ollama, vLLM, LiteLLM on your LAN), opt in on the daemon and restart it:
+
+```dotenv
+BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL=1
+```
+
+Under Docker Compose, add the variable under `services.botnote.environment` (see [Configuration](./configuration.mdx)); from inside the container the host's Ollama is usually `http://host.docker.internal:11434/v1`.
+
+The address is checked again every time the daemon connects, so a hostname cannot pass the check and later point somewhere private. HTTP redirects from the embedding endpoint are never followed; give the final URL as the base URL.
 
 ## 384-dimension requirement
 
@@ -45,19 +64,21 @@ Postgres stores vectors in a fixed `vector(384)` column. For every embedding req
 New and edited tasks and memories (`kind` `task` or `note`) are embedded asynchronously in the background:
 
 - Requests are batched up to 100 items or 200,000 characters per API call.
-- If a batch fails, each item is retried individually up to 3 times with exponential backoff so one bad entry cannot block the rest.
-- On startup and every 10 minutes, the daemon automatically sweeps tasks and memories whose `body_vec` is `NULL` and queues them — so items created during a restart or provider outage catch up on their own.
+- Each item's text is cut to about 24,000 characters before it is sent (fewer for non-Latin scripts, which use more tokens per character), so a very long entry is indexed by its opening part instead of being rejected by the model's input limit.
+- Each request times out after 15 seconds. If a batch fails or times out, each item is retried individually up to 3 times with exponential backoff so one bad entry cannot block the rest.
+- An item that still fails is left alone for 30 minutes, then 1 hour, and so on up to 24 hours between retries, so an entry the provider keeps rejecting does not use up API quota on every sweep. Editing the item, saving the search settings, or clicking **Backfill all missing** retries it right away.
+- On startup and every 10 minutes, the daemon automatically sweeps tasks and memories whose `body_vec` is `NULL` and queues up to 10,000 of them per sweep — so items created during a restart or provider outage catch up on their own.
 
 To trigger a backfill right away after enabling embeddings or importing data:
 
 - Open **Settings → Search** and click **Backfill all missing** in the **Search index** card, or
-- Call `POST /v1/settings/embedding/backfill` (owner or admin).
+- Call `POST /v1/settings/embedding/backfill` (owner only).
 
 ## Checking status and fallback behavior
 
 Check embedding status in two places:
 
-- **Settings → Search** shows `Active` or a status reason (`Disabled`, `Needs API key`, `Needs base URL`), along with the **Search index** meter (`indexed`, `missing`, and `queued` counts).
+- **Settings → Search** (owner only) shows `Active` or a status reason (`Disabled`, `Needs API key`, `Needs base URL`, `Base URL not allowed (private address)`), along with the **Search index** meter (`indexed`, `missing`, and `queued` counts).
 - `GET /health` includes an `embedding` object:
 
 ```json
@@ -74,4 +95,4 @@ Check embedding status in two places:
 }
 ```
 
-If an embedding request fails during a search (for example due to a provider outage, bad key, or wrong dimensions), the daemon logs `embedding: query embed failed: ...` and answers the search using BM25 keyword matching instead of returning an error.
+If an embedding request fails during a search (for example due to a provider outage, bad key, or wrong dimensions), or does not answer within 5 seconds, the daemon logs `embedding: query embed failed: ...` and answers the search using BM25 keyword matching instead of returning an error. Creating a memory, which looks for similar existing ones, falls back the same way.

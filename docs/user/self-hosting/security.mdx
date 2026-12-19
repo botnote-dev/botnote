@@ -79,7 +79,7 @@ Rate limits are keyed per client IP (as resolved above):
 
 - **Global API limit:** 1,000 requests per minute (`/health` and `/assets/*` are exempt).
 - **Auth and setup:** 10 requests per minute on login, owner setup, invite accept, password change, and device-auth start; 20 per minute on invite lookup and device approve/deny; 30 per minute on device-auth token polling; 60 per minute on auth status.
-- **Admin and account writes:** 30 requests per hour on API token create/revoke, invite create/revoke, member role change/removal, profile/avatar updates, and embedding settings updates; 20 per hour on embedding backfill.
+- **Admin and account writes:** 30 requests per hour on API token create/revoke, invite create/revoke, member role change/removal, profile/avatar updates, and embedding settings updates; 20 per hour on embedding backfill. Embedding settings are owner-only.
 
 Failed login, setup-code, and invite-lookup attempts also wait 300 ms before responding.
 
@@ -88,7 +88,7 @@ Failed login, setup-code, and invite-lookup attempts also wait 300 ms before res
 - **Passwords:** Minimum 8 characters (maximum 200), hashed with `scrypt` (`N=32768`, `r=8`, `p=1`). Login runs a decoy hash for unknown emails so response timing does not reveal valid addresses. Changing your password under **Settings → Account** signs out all your other browser sessions.
 - **Sessions:** Stored as SHA-256 hashes in the `sessions` table with a 30-day TTL (pruned daily). The `botnote_session` cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` whenever `BOTNOTE_PUBLIC_URL` starts with `https://` or the request arrives over HTTPS.
 - **API tokens (`bn_...`):** Only the SHA-256 hash and an 11-character prefix (`bn_` + 8 hex characters) are stored for new tokens. The plaintext is displayed once at creation. Device authorization (`botnote setup`) can only be approved or denied from a browser session, never by an API token or unauthenticated loopback call.
-- **Pre-0.3 tokens:** Databases or backups carrying tokens created before v0.3 may still contain plaintext values in `tokens.plaintext` from an earlier recoverable-token feature. Treat database files and dumps as secrets, and revoke affected pre-0.3 tokens if a database or dump is ever exposed.
+- **Pre-0.3 tokens:** Tokens created before v0.3 were also stored readable in `tokens.plaintext` by an earlier recoverable-token feature. Releases after 0.5.17 empty that column when they migrate the database, and the tokens keep working. Dumps and backups taken before that upgrade still contain the values: treat them as secrets, and revoke affected pre-0.3 tokens if one is ever exposed.
 
 ## Resetting a forgotten password
 
@@ -112,7 +112,7 @@ The command generates a new random password, prints it to stdout, and signs that
 ## What is exported and never exported
 
 - **JSON Lines export (`botnote export` / `GET /v1/export`):** Owner-only. Exports projects, entities, edges, recurrence rules and exceptions, edit revisions, workspace timezone/content language, and optionally vectors. It **never** exports user accounts, password hashes, sessions, invites, API tokens, notifications, or the embedding API key.
-- **Postgres dumps (`scripts/backup.sh` / `pg_dump`):** Contain every table in the database, including password hashes, session hashes, token hashes, any legacy pre-0.3 token plaintexts, and any embedding API key saved in **Settings → Search**. Store database dumps like secrets.
+- **Postgres dumps (`scripts/backup.sh` / `pg_dump`):** Contain every table in the database, including password hashes, session hashes, token hashes, and any embedding API key saved in **Settings → Search**. Store database dumps like secrets.
 
 ## Reporting a vulnerability
 
