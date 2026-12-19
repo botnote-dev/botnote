@@ -116,7 +116,8 @@ Check `curl -fsS http://127.0.0.1:4280/health` and inspect `embedding.reason`:
 
 | `reason` | Cause and fix |
 |---|---|
-| `missing_api_key` | Neither `OPENAI_API_KEY` nor a key in **Settings → Search** is set. Add one. |
+| `missing_api_key` | Neither `OPENAI_API_KEY` nor a key in **Settings → Search** is set. Add one. With the **OpenAI-compatible** provider, `OPENAI_API_KEY` is not used and a key must be saved in **Settings → Search**; changing the base URL clears the saved key, so enter it again. |
+| `blocked_base_url` | The **Base URL** is not `http(s)`, or it points at a loopback, private or reserved address. For a local model server, set `BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL=1` and restart. See [Local and private endpoints](./embeddings.mdx#local-and-private-endpoints). |
 | `missing_base_url` | Provider is `openai_compatible` without a **Base URL**. Set it in **Settings → Search**. |
 | `disabled` | **Semantic search** toggle is switched off in **Settings → Search**. Turn it on. |
 
@@ -126,7 +127,7 @@ botnote requires 384-dimension vectors. Choose a model and provider that honor t
 
 ### `embedding: giving up on <id> after 3 attempts`
 
-The embedding worker retried an item three times and moved on (for example during a temporary provider outage or rate limit). You do not need to intervene: the 10-minute background sweep automatically re-queues items with `body_vec IS NULL`, or you can click **Backfill all missing** under **Settings → Search** once the provider is healthy.
+The embedding worker retried an item three times and moved on (for example during a temporary provider outage or rate limit). You do not need to intervene: the background sweep queues the item again after a cooldown that starts at 30 minutes and doubles with each further failure, up to 24 hours. To retry sooner, click **Backfill all missing** under **Settings → Search** once the provider is healthy.
 
 ## Agents and MCP
 

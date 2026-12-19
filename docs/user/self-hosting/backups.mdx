@@ -48,7 +48,7 @@ Add a daily cron job (for example at 03:00 UTC):
 For Cloudflare R2, export `AWS_ENDPOINT_URL` alongside your R2 credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) in the cron environment or a wrapper script.
 
 > [!CAUTION]
-> Postgres dumps contain password hashes, session hashes, API token hashes, any legacy pre-0.3 plaintext tokens, and any embedding API key saved in **Settings → Search**. Restrict file permissions and encrypt off-site backups.
+> Postgres dumps contain password hashes, session hashes, API token hashes, and any embedding API key saved in **Settings → Search**. Dumps taken on 0.5.17 or earlier can also hold readable pre-0.3 API tokens. Restrict file permissions and encrypt off-site backups.
 
 ## Restoring a dump
 

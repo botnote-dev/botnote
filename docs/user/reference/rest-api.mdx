@@ -117,8 +117,20 @@ Entity write routes (`POST /v1/tasks`, `POST /v1/notes`,
 `POST /v1/entities/:id/worklog`, `POST /v1/feedback`, `POST /v1/okr/objectives`,
 `POST /v1/okr/key-results`, `POST /v1/okr/reviews`,
 `PUT /v1/tasks/:ref/session-snapshot`) accept an optional `idempotencyKey`
-(1–200 characters, unique per workspace). Sending a second write with the same
-key returns the existing record unchanged.
+(1–200 characters). Sending a second write with the same key returns the
+existing record unchanged, including when the two writes arrive at the same
+time. A key belongs to the person who wrote with it (and to their API tokens):
+two members can use the same key without affecting each other. If the record a
+key produced has since moved somewhere you cannot see, a retry returns `409`;
+use a new key.
+
+### Size limits
+
+- `query` in `POST /v1/search` is at most 1,000 characters.
+- `tags`, on writes and as a filter, holds at most 50 tags of at most 100
+  characters each.
+
+Requests over a limit return `400`.
 
 ### Identifiers and status values
 
@@ -228,7 +240,7 @@ On a trusted local daemon (`http://127.0.0.1:4280`), you can omit the
 | `GET` | `/v1/entities/:id` | Auth | Fetch an entity by UUID or unique prefix. Bumps `accessCount` and `lastAccessedAt`. |
 | `GET` | `/v1/projects/by-key/:key/entities/by-seq/:seq` | Auth | Fetch an entity by `KEY-SEQ` (for example `OPS` and `12`). Bumps access stats. |
 | `PATCH` | `/v1/entities/:id` | Auth | Update fields on a task or memory (`body` and `bodyAppend` are mutually exclusive). Worklog entries cannot be patched. |
-| `DELETE` | `/v1/entities/:id` | Auth | Soft-delete an entity to the trash (`204`). Pass `?purge=true` to permanently delete an already-trashed entity. |
+| `DELETE` | `/v1/entities/:id` | Auth | Soft-delete an entity to the trash (`204`). Pass `?purge=true` (or `1`) to permanently delete an already-trashed entity; `?purge=false` (or `0`) is a soft delete, and any other value returns `400`. |
 | `POST` | `/v1/entities/:id/restore` | Auth | Restore a trashed entity. |
 | `GET` | `/v1/trash` | Auth | List trashed entities, most recently deleted first (`?limit=100`, max `500`). |
 | `GET` | `/v1/entities/:id/revisions` | Auth | Content history for an entity, newest first. |
@@ -311,7 +323,7 @@ See [Inbox](../app/inbox.mdx) for which events notify you.
 | `PUT` | `/v1/auth/avatar` | Session | Set your profile picture from a base64 PNG, JPEG or WebP data URL. |
 | `DELETE` | `/v1/auth/avatar` | Session | Remove your profile picture. |
 | `POST` | `/v1/auth/invite/lookup` | Open | Inspect an invite token before accepting it. |
-| `POST` | `/v1/auth/invite/accept` | Open | Create an account from an invite token and start a session. |
+| `POST` | `/v1/auth/invite/accept` | Open | Create an account from an invite token and start a session. An email that belongs to a removed member is accepted only from an invite bound to that email (`409` otherwise). |
 | `POST` | `/v1/auth/device` | Open | Start a CLI device authorization (`clientName`, `hostname`); returns `deviceCode`, `userCode` and `verificationUri`. |
 | `POST` | `/v1/auth/device/token` | Open | Poll a device authorization with `deviceCode`; returns the new API token once after approval. |
 | `GET` | `/v1/auth/device/:userCode` | Session | Inspect a pending device authorization request. |
@@ -325,13 +337,13 @@ See [Members and accounts](../teams/index.mdx) and [Settings](../app/settings.md
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | `GET` | `/v1/members` | Auth | List workspace members. |
-| `PATCH` | `/v1/members/:userId` | Owner | Change a member's role (`member` or `admin`). |
-| `DELETE` | `/v1/members/:userId` | Admin / Owner | Remove a member, revoke their tokens and transfer their projects to the owner (`204`). Only the owner can remove an admin; the owner cannot be removed. |
+| `PATCH` | `/v1/members/:userId` | Owner | Change a member's role (`member` or `admin`). Demoting an admin revokes the unused invite links they created. |
+| `DELETE` | `/v1/members/:userId` | Admin / Owner | Remove a member, revoke their tokens and unused invite links, and transfer their projects to the owner (`204`). Only the owner can remove an admin; the owner cannot be removed. |
 | `GET` | `/v1/users/:id/avatar` | Auth | Fetch a member's profile picture bytes. |
 | `GET` | `/v1/invites` | Admin / Owner | List active invite links. |
-| `POST` | `/v1/invites` | Admin / Owner | Create an invite link (`role`, optional `email`); returns the invite `token` once. |
+| `POST` | `/v1/invites` | Admin / Owner | Create an invite link (`role`, optional `email`); returns the invite `token` once. Only the owner can create an invite with `role: "admin"`. |
 | `DELETE` | `/v1/invites/:id` | Admin / Owner | Revoke an invite link (`204`). |
-| `GET` | `/v1/tokens` | Auth | List your API tokens (owners and admins also see other members' tokens). |
+| `GET` | `/v1/tokens` | Auth | List your API tokens (owners and admins also see other members' tokens). `plaintext` is always `null` here. |
 | `POST` | `/v1/tokens` | Auth | Create a named API token; returns `plaintext` once. |
 | `DELETE` | `/v1/tokens/:id` | Auth | Revoke an API token (`204`). |
 
@@ -340,10 +352,10 @@ See [Members and accounts](../teams/index.mdx) and [Settings](../app/settings.md
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | `GET` | `/v1/settings/workspace` | Auth | Read workspace `timezone`, `timezoneSet` and `contentLanguage`. |
-| `PATCH` | `/v1/settings/workspace` | Admin / Owner | Update workspace `timezone` or `contentLanguage`. |
-| `GET` | `/v1/settings/embedding` | Auth | Read embedding provider, model, API key status, pending queue count and vector coverage. |
-| `PATCH` | `/v1/settings/embedding` | Admin / Owner | Update embedding `enabled`, `provider`, `model`, `baseUrl` or `apiKey`. |
-| `POST` | `/v1/settings/embedding/backfill` | Admin / Owner | Enqueue missing embeddings for existing entities (`limit?`). |
+| `PATCH` | `/v1/settings/workspace` | Admin / Owner | Update workspace `timezone` (an IANA zone name; anything else returns `400`) or `contentLanguage`. |
+| `GET` | `/v1/settings/embedding` | Owner | Read embedding provider, model, base URL, API key status, pending queue count and vector coverage. |
+| `PATCH` | `/v1/settings/embedding` | Owner | Update embedding `enabled`, `provider`, `model`, `baseUrl` or `apiKey`. A `baseUrl` must be `http(s)` and, unless `BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL` is set, must not resolve to a private or loopback address (`400`). Changing the endpoint clears the stored key unless `apiKey` is sent in the same request. |
+| `POST` | `/v1/settings/embedding/backfill` | Owner | Enqueue missing embeddings for existing entities (`limit?`). |
 
 ### Export and import
 

@@ -20,7 +20,7 @@ Some settings belong to your account; others govern the whole instance.
 | **Connect** (agent setup instructions) | Yes | Yes | Yes |
 | **API tokens**: create and revoke own tokens | Yes | Yes | Yes |
 | **API tokens**: view and revoke other members' tokens | No | Yes | Yes |
-| **Search** (semantic search provider, key, backfill) | Read only | Edit | Edit |
+| **Search** (semantic search provider, key, backfill) | No | No | **Owner only** |
 
 Exporting and importing the whole workspace are also **owner only** and run from the CLI or REST API rather than the Settings UI; see [Backups and moving data](../self-hosting/backups.mdx).
 
@@ -82,10 +82,10 @@ Each row shows the token's name, prefix (`bn_...`), creation time, last used tim
 
 ## Search
 
-**Settings → Search** (`/settings/search`) controls optional vector embeddings for [hybrid search](../concepts/search.mdx). All members can view the status; **owners and admins** can change settings and run backfills.
+**Settings → Search** (`/settings/search`) controls optional vector embeddings for [hybrid search](../concepts/search.mdx). Only the **owner** can view and change these settings and run backfills, because the provider chosen here receives the text of every task and memory; admins and members see a notice instead.
 
-- Toggle **Semantic search** on or off. The status next to the switch reads **Active**, **Disabled**, **Needs API key**, or **Needs base URL**.
-- Choose a **Provider** (**OpenAI** or **OpenAI-compatible**), set **Model** (default `text-embedding-3-small`; models must output 384 dimensions), add a **Base URL** for OpenAI-compatible endpoints, and paste an **API key** (stored on the server and never displayed again; check **Clear stored key** to remove a key saved in settings). Click **Save changes**.
+- Toggle **Semantic search** on or off. The status next to the switch reads **Active**, **Disabled**, **Needs API key**, **Needs base URL**, or **Base URL not allowed (private address)**.
+- Choose a **Provider** (**OpenAI** or **OpenAI-compatible**), set **Model** (default `text-embedding-3-small`; models must output 384 dimensions), add a **Base URL** for OpenAI-compatible endpoints, and paste an **API key** (stored on the server and never displayed again; check **Clear stored key** to remove a key saved in settings). Changing the provider or base URL so that requests go to a different endpoint clears the stored key unless you enter a new one. Click **Save changes**.
 - When semantic search is active, **Search index** shows how many items are indexed, missing, or queued, with a **Backfill all missing** button to embed older items.
 
 Changing models does not regenerate existing vectors. For supported providers, environment variables, and re-indexing after a model change, see [Semantic search](../self-hosting/embeddings.mdx).

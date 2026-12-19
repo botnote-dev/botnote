@@ -6,6 +6,7 @@ import {
   VECTOR_DIMENSIONS,
   type EmbeddingSettings
 } from "../db/schema.js";
+import { assertEmbeddingBaseUrl, systemResolve, type EmbeddingUrlPolicy } from "./embedding_url.js";
 import type { Scope } from "./scope.js";
 import type { UpdateEmbeddingSettingsInput } from "./types.js";
 
@@ -63,20 +64,39 @@ export async function getEmbeddingSettings(
   return created;
 }
 
+/** Where requests (and the saved key) go: the custom base URL, or null for OpenAI itself. */
+function destination(provider: string, baseUrl: string | null): string | null {
+  return provider === "openai_compatible" ? baseUrl : null;
+}
+
+const STRICT_URL_POLICY: EmbeddingUrlPolicy = { allowPrivate: false, resolve: systemResolve };
+
+/**
+ * A saved key belongs to the endpoint it was saved for. When the provider or
+ * base URL change moves requests elsewhere, the key is dropped unless the
+ * same request brings a new one, so nobody can point a stored key at a host
+ * of their choosing. A new custom endpoint has to pass `urlPolicy` first.
+ */
 export async function updateEmbeddingSettings(
   scope: Scope,
   db: Database["db"],
-  input: UpdateEmbeddingSettingsInput
+  input: UpdateEmbeddingSettingsInput,
+  urlPolicy: EmbeddingUrlPolicy = STRICT_URL_POLICY
 ): Promise<EmbeddingSettings> {
   const current = await getEmbeddingSettings(scope, db);
   const apiKey = normalizeNullable(input.apiKey);
   const baseUrl = normalizeNullable(input.baseUrl);
+  const provider = input.provider ?? current.provider;
+  const nextBaseUrl = baseUrl === undefined ? current.baseUrl : baseUrl;
+  const target = destination(provider, nextBaseUrl);
+  const moved = target !== destination(current.provider, current.baseUrl);
+  if (moved && target) await assertEmbeddingBaseUrl(target, urlPolicy);
   const set = {
     enabled: input.enabled ?? current.enabled,
-    provider: input.provider ?? current.provider,
+    provider,
     model: input.model?.trim() || current.model,
-    baseUrl: baseUrl === undefined ? current.baseUrl : baseUrl,
-    apiKey: apiKey === undefined ? current.apiKey : apiKey,
+    baseUrl: nextBaseUrl,
+    apiKey: apiKey !== undefined ? apiKey : moved ? null : current.apiKey,
     dimensions: VECTOR_DIMENSIONS
   };
 

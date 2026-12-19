@@ -36,6 +36,15 @@ export const TaskStatusEnum = z.preprocess(
 
 export const Uuid = z.string().uuid();
 
+// Caps on what one request may ask the database and the embedding provider
+// to chew on. Generous for real use, small enough that a single call cannot
+// be made arbitrarily expensive.
+export const MAX_SEARCH_QUERY_LENGTH = 1000;
+export const MAX_TAGS = 50;
+export const MAX_TAG_LENGTH = 100;
+const TagList = z.array(z.string().max(MAX_TAG_LENGTH)).max(MAX_TAGS);
+const TagFilter = z.array(z.string().min(1).max(MAX_TAG_LENGTH)).max(MAX_TAGS);
+
 /** Internal write input — used by entities.write(). REST/MCP entry points
  *  validate against the kind-specific schemas below first. */
 /**
@@ -49,7 +58,7 @@ export const WriteInput = z.object({
   projectId: Uuid.nullish(),
   title: z.string().max(500).nullish(),
   body: z.string().default(""),
-  tags: z.array(z.string()).default([]),
+  tags: TagList.default([]),
   status: z.string().default("open"),
   parentId: Uuid.nullish(),
   actorKind: ActorKindEnum.default("human"),
@@ -78,7 +87,7 @@ export const CreateTaskInput = z.object({
   projectId: Uuid.nullish(),
   title: z.string().min(1).max(500),
   body: z.string().default(""),
-  tags: z.array(z.string()).default([]),
+  tags: TagList.default([]),
   status: TaskStatusEnum.default("open"),
   parentId: Uuid.nullish(),
   actorKind: ActorKindEnum.default("human"),
@@ -99,7 +108,7 @@ export const CreateNoteInput = z.object({
   projectId: Uuid.nullish(),
   title: z.string().max(500).nullish(),
   body: z.string().default(""),
-  tags: z.array(z.string()).default([]),
+  tags: TagList.default([]),
   parentId: Uuid.nullish(),
   actorKind: ActorKindEnum.default("human"),
   metadata: z.record(z.unknown()).default({}),
@@ -174,7 +183,7 @@ export const UpdateInput = z
     title: z.string().max(500).nullable().optional(),
     body: z.string().optional(),
     bodyAppend: z.string().optional(),
-    tags: z.array(z.string()).optional(),
+    tags: TagList.optional(),
     status: TaskStatusEnum.optional(),
     metadata: z.record(z.unknown()).optional(),
     parentId: Uuid.nullable().optional(),
@@ -263,7 +272,7 @@ export const SkipOccurrenceInput = z.object({
 export type SkipOccurrenceInput = z.infer<typeof SkipOccurrenceInput>;
 
 export const SearchInput = z.object({
-  query: z.string().min(1),
+  query: z.string().min(1).max(MAX_SEARCH_QUERY_LENGTH),
   projectId: Uuid.nullish(),
   kind: EntityKindEnum.nullish(),
   limit: z.number().int().min(1).max(100).default(10)
@@ -275,7 +284,7 @@ export const RecentInput = z.object({
   since: z.coerce.date().nullish(),
   kinds: z.array(EntityKindEnum).nullish(),
   /** Entities carrying every one of these tags. */
-  tags: z.array(z.string().min(1)).nullish(),
+  tags: TagFilter.nullish(),
   /** false keeps only entities filed under no parent; true only those with one. */
   hasParent: z.boolean().nullish(),
   limit: z.number().int().min(1).max(100).default(20),
@@ -290,7 +299,7 @@ export const StatsInput = z.object({
   projectId: Uuid.nullish(),
   kinds: z.array(EntityKindEnum).nullish(),
   /** Entities carrying every one of these tags. */
-  tags: z.array(z.string().min(1)).nullish(),
+  tags: TagFilter.nullish(),
   hasParent: z.boolean().nullish(),
   /** createdAt at or after this instant. */
   since: z.coerce.date().nullish(),
@@ -386,7 +395,13 @@ export const UpdateEmbeddingSettingsInput = z.object({
   enabled: z.boolean().optional(),
   provider: EmbeddingProviderEnum.optional(),
   model: z.string().min(1).max(200).optional(),
-  baseUrl: z.string().url().nullable().optional(),
+  baseUrl: z
+    .string()
+    .max(2000)
+    .url()
+    .refine((value) => /^https?:\/\//i.test(value.trim()), "baseUrl must start with http:// or https://")
+    .nullable()
+    .optional(),
   apiKey: z.string().max(1000).nullable().optional()
 });
 export type UpdateEmbeddingSettingsInput = z.infer<typeof UpdateEmbeddingSettingsInput>;
@@ -458,7 +473,7 @@ export const CreateObjectiveInput = z.object({
   /** Lower ranks first. Derived from the tier label (P0 → 0, Side 1 → 11) when omitted. */
   tierRank: z.number().int().min(0).max(999).nullish(),
   ownerId: Uuid.nullish(),
-  tags: z.array(z.string()).default([]),
+  tags: TagList.default([]),
   actorKind: ActorKindEnum.default("human"),
   idempotencyKey: z.string().min(1).max(200).nullish()
 });
@@ -485,7 +500,7 @@ export const CreateKeyResultInput = z.object({
   month: MonthString,
   dueAt: z.coerce.date().nullish(),
   score: OkrScore.nullish(),
-  tags: z.array(z.string()).default([]),
+  tags: TagList.default([]),
   actorKind: ActorKindEnum.default("human"),
   idempotencyKey: z.string().min(1).max(200).nullish()
 });

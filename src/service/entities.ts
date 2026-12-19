@@ -183,6 +183,41 @@ async function assertAssignable(
   );
 }
 
+const IDEMPOTENCY_INDEXES = new Set(["entities_ws_author_idem_unique", "entities_ws_idem_unique"]);
+
+function isIdempotencyConflict(err: unknown): boolean {
+  const e = err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+  const code = e?.code ?? e?.cause?.code;
+  const constraint = e?.constraint ?? e?.cause?.constraint;
+  return code === "23505" && constraint !== undefined && IDEMPOTENCY_INDEXES.has(constraint);
+}
+
+/**
+ * The entity an idempotency key already produced for this caller. A key
+ * belongs to the person who wrote with it, so one member's key never returns
+ * (or blocks) another member's entity. A scope without a person sees every
+ * key, its own author-less rows first.
+ */
+export async function findByIdempotencyKey(
+  scope: Scope,
+  db: Database["db"],
+  idempotencyKey: string
+): Promise<Entity | null> {
+  const [existing] = await db
+    .select()
+    .from(entities)
+    .where(
+      and(
+        eq(entities.idempotencyKey, idempotencyKey),
+        scope.userId ? eq(entities.authorUserId, scope.userId) : undefined,
+        inScope(scope)
+      )
+    )
+    .orderBy(sql`${entities.authorUserId} IS NOT NULL`, asc(entities.createdAt))
+    .limit(1);
+  return existing ?? null;
+}
+
 export async function write(
   scope: Scope,
   db: Database["db"],
@@ -191,12 +226,8 @@ export async function write(
   afterInsert?: (tx: Executor, row: Entity) => Promise<void>
 ): Promise<Entity> {
   if (input.idempotencyKey) {
-    const existing = await db
-      .select()
-      .from(entities)
-      .where(and(eq(entities.idempotencyKey, input.idempotencyKey), inScope(scope)))
-      .limit(1);
-    if (existing.length > 0) return existing[0]!;
+    const existing = await findByIdempotencyKey(scope, db, input.idempotencyKey);
+    if (existing) return existing;
   }
 
   const status = normalizeStatus(input.status);
@@ -223,6 +254,28 @@ export async function write(
       input.assignee == null ? (scope.userId ?? null) : await resolveAssignee(scope, db, input.assignee);
     await assertAssignable(scope, db, assigneeUserId, projectId, scope.userId ?? null);
   }
+  try {
+    return await insertEntity(scope, db, input, { status, projectId, assigneeUserId }, afterInsert);
+  } catch (err) {
+    if (!input.idempotencyKey || !isIdempotencyConflict(err)) throw err;
+    // Lost a race with a write carrying the same key: that row is the answer.
+    const winner = await findByIdempotencyKey(scope, db, input.idempotencyKey);
+    if (winner) return winner;
+    throw clientError(
+      "idempotencyKey was already used for an entity you can no longer open; use a new key",
+      409
+    );
+  }
+}
+
+function insertEntity(
+  scope: Scope,
+  db: Database["db"],
+  input: WriteInput,
+  resolved: { status: string; projectId: string | null; assigneeUserId: string | null },
+  afterInsert?: (tx: Executor, row: Entity) => Promise<void>
+): Promise<Entity> {
+  const { status, projectId, assigneeUserId } = resolved;
   return db.transaction(async (tx) => {
     const [row] = await tx
       .insert(entities)
@@ -923,8 +976,10 @@ export async function link(
 export async function listChildren(
   scope: Scope,
   db: Database["db"],
-  parentId: string
+  parentIdOrPrefix: string
 ): Promise<Entity[]> {
+  const parentId = await resolveEntityId(scope, db, parentIdOrPrefix);
+  if (!parentId) return [];
   // Children arrive via two linkage styles that both count: the entities.parentId
   // column (create_task / update_entity parentId) and explicit parent_of edges
   // (the link tool). Worklog entries also live on entities.parentId but are

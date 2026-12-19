@@ -234,11 +234,13 @@ export function usePurgeEntity() {
   });
 }
 
-export function useEmbeddingSettings() {
+/** Owner only on the server; `enabled` keeps everyone else from polling a 403. */
+export function useEmbeddingSettings(enabled = true) {
   return useQuery({
     queryKey: ["settings", "embedding"],
     queryFn: api.getEmbeddingSettings,
-    refetchInterval: POLL_INTERVAL
+    refetchInterval: POLL_INTERVAL,
+    enabled
   });
 }
 

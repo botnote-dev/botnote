@@ -35,6 +35,18 @@ describe("workspaces schema (migration 0028)", () => {
       "utf8"
     );
     await db.execute(sql.raw(migration));
+    // 0028 creates the workspace-wide idempotency index that 0045 replaced.
+    // A real database runs them in order; here the later one has to follow
+    // the re-run so the schema ends up as it is in production.
+    await db.execute(
+      sql.raw(
+        readFileSync(new URL("../src/db/migrations/0045_idempotency_per_author.sql", import.meta.url), "utf8")
+      )
+    );
+    const idempotencyIndexes = await db.execute<{ indexname: string }>(
+      sql`SELECT indexname FROM pg_indexes WHERE tablename = 'entities' AND indexname LIKE 'entities_ws%idem%'`
+    );
+    expect(idempotencyIndexes.rows.map((r) => r.indexname)).toEqual(["entities_ws_author_idem_unique"]);
 
     const rows = await db.execute<{ id: string; slug: string }>(
       sql`SELECT id::text AS id, slug FROM workspaces ORDER BY created_at`
@@ -84,7 +96,7 @@ describe("workspaces schema (migration 0028)", () => {
       db.execute(
         sql`INSERT INTO entities (workspace_id, kind, body, idempotency_key) VALUES (${other}::uuid, 'note', '', 'same-key')`
       )
-    ).rejects.toThrow(/entities_ws_idem_unique|entities_idempotency_idx/);
+    ).rejects.toThrow(/entities_ws_author_idem_unique/);
 
     await db.execute(sql`DELETE FROM entities WHERE workspace_id = ${other}::uuid`);
     await db.execute(sql`DELETE FROM projects WHERE workspace_id = ${other}::uuid`);

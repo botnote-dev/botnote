@@ -64,7 +64,13 @@ export async function updateWorkspaceSettings(
 
   const timezone = input.timezone ?? current.timezone;
   if (input.timezone !== undefined && !isValidTimezone(input.timezone)) {
-    throw new Error(`Invalid IANA timezone: "${input.timezone}"`);
+    const err = new Error(`Invalid IANA timezone: "${input.timezone}"`) as Error & {
+      statusCode: number;
+      code: string;
+    };
+    err.statusCode = 400;
+    err.code = "invalid_timezone";
+    throw err;
   }
 
   const contentLanguage =

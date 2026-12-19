@@ -665,8 +665,26 @@ describe("tokens", () => {
     expect((await ok(call("GET", `/v1/entities/${ids.benTask}`, ann))).assignee).toBeNull();
   });
 
-  it("lets a removed person rejoin with a new invite", async () => {
-    const invite = await ok(call("POST", "/v1/invites", ann, {}));
+  it("lets a removed person rejoin only with an invite made for their email", async () => {
+    // An open link would hand Ben's account, and what he wrote outside
+    // projects, to whoever typed his address.
+    const open = await ok(call("POST", "/v1/invites", ann, {}));
+    const hijack = await call("POST", "/v1/auth/invite/accept", {}, {
+      token: open.token,
+      email: "ben@example.com",
+      password: "an attacker's password"
+    });
+    expect(hijack.statusCode, hijack.body).toBe(409);
+    expect(hijack.json().error).toBe("email_bound_invite_required");
+    const stillOut = await call("POST", "/v1/auth/login", {}, {
+      email: "ben@example.com",
+      password: "an attacker's password"
+    });
+    expect(stillOut.statusCode).toBe(401);
+    // The refused link is still good for a new person.
+    expect((await call("POST", "/v1/auth/invite/lookup", {}, { token: open.token })).statusCode).toBe(200);
+
+    const invite = await ok(call("POST", "/v1/invites", ann, { email: "ben@example.com" }));
     const back = await call("POST", "/v1/auth/invite/accept", {}, {
       token: invite.token,
       email: "ben@example.com",

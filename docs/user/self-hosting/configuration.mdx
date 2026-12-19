@@ -49,7 +49,8 @@ Empty values (such as `BOTNOTE_PASSWORD=` in `.env`) are treated the same as uns
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OPENAI_API_KEY` | unset | OpenAI API key for semantic search. When unset (and no key is saved in **Settings → Search**), search uses BM25 keyword search only. A key saved in **Settings → Search** takes precedence over `OPENAI_API_KEY`. See [Semantic search](./embeddings.mdx). |
+| `OPENAI_API_KEY` | unset | OpenAI API key for semantic search. When unset (and no key is saved in **Settings → Search**), search uses BM25 keyword search only. A key saved in **Settings → Search** takes precedence over `OPENAI_API_KEY`. It is sent to OpenAI only, never to an **OpenAI-compatible** base URL, which needs its own saved key. See [Semantic search](./embeddings.mdx). |
+| `BOTNOTE_ALLOW_PRIVATE_EMBEDDING_URL` | unset (off) | Set to `1` or `true` to let the **OpenAI-compatible** base URL in **Settings → Search** point at a loopback, private, link-local or otherwise reserved address, for a model server on the same host or network (Ollama, vLLM). Off by default, so the setting cannot be used to make the daemon send requests into your private network. See [Local and private endpoints](./embeddings.mdx#local-and-private-endpoints). |
 
 ## Docker Compose only
 
