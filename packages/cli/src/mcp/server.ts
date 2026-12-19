@@ -1943,7 +1943,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Create or Update Objective",
       description:
-        "Create a quarterly objective for a project (omit id), or update one (pass id). Objectives stay fixed for the quarter, so give a reason when changing one.",
+        "Create a quarterly objective for a project (omit id) or update one (pass id). Keep the title crisp and notes to a few short bullets; put detailed plans in tasks or notes, and give a reason when changing an objective.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -1954,8 +1954,8 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         id: EntityRef.optional().describe("Objective to update. Omit to create."),
         project: ProjectRef.optional().describe("Required on create: project UUID or key such as BOT."),
         quarter: z.string().regex(QUARTER_RE).optional().describe("Create only. Defaults to the current quarter."),
-        title: z.string().min(1).max(500).optional(),
-        body: z.string().optional(),
+        title: z.string().min(1).max(500).optional().describe("Short outcome sentence (aim for <= 80 chars)."),
+        body: z.string().optional().describe("Optional brief context (<= 3 short bullets; omit if the title suffices). Put detailed plans in tasks or memories."),
         tier: z.string().min(1).max(40).optional().describe("Tier label such as P0, P3 or Side 1. Required on create."),
         tierRank: z.number().int().min(0).max(999).nullable().optional().describe("Override sort rank; lower ranks first. Null re-derives it from the tier."),
         ownerId: z.guid().nullable().optional(),
@@ -2019,7 +2019,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Create or Update Key Result",
       description:
-        "Create a key result under an objective (omit id, pass objectiveId), or update one (pass id). Changing the title, body, month or due date requires a reason: new information, not a new idea.",
+        "Create a concise, measurable key result under an objective (omit id, pass objectiveId), or update one (pass id). Changing title, body, month or dueAt requires a reason; keep progress logs in tasks or score notes, not in body.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -2029,8 +2029,8 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       inputSchema: {
         id: EntityRef.optional().describe("Key result to update. Omit to create."),
         objectiveId: EntityRef.optional().describe("Required on create: the parent objective."),
-        title: z.string().min(1).max(500).optional(),
-        body: z.string().optional(),
+        title: z.string().min(1).max(500).optional().describe("Single-clause measurable outcome (aim for <= 100 chars; keep task IDs and background out of the title)."),
+        body: z.string().optional().describe("Optional short acceptance criteria (1–3 brief bullets). Never append progress updates here."),
         month: z.string().regex(MONTH_RE).optional().describe("Month such as 2026-11, inside the objective's quarter. Defaults to the current month on create."),
         dueAt: z.string().datetime().nullable().optional().describe("ISO datetime; date-only intents use noon UTC."),
         status: z.enum(TASK_STATUSES).optional().describe("Update only."),
@@ -2102,7 +2102,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       inputSchema: {
         id: EntityRef,
         score: z.number().min(0).max(1).nullable(),
-        note: z.string().max(2000).optional().describe("Why this score, e.g. what was delivered."),
+        note: z.string().max(2000).optional().describe("1–2 short sentences explaining this score (what shipped or blocked it)."),
         actorKind: z.enum(ACTOR_KINDS).default("agent")
       }
     },
@@ -2124,7 +2124,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     {
       title: "Record OKR Review",
       description:
-        "Record a weekly review with that week's Top 5, or a monthly check. Recording again for the same period replaces it; period defaults to the current week or month.",
+        "Record a concise weekly review (with Top 5 focus items) or monthly check; replaces any existing review for the same period. Write short bullet points (outcomes, blockers, decisions) and link task IDs in refs instead of retelling full worklogs.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -2134,11 +2134,11 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       inputSchema: {
         type: z.enum(["weekly", "monthly"]),
         period: z.string().max(20).optional().describe("2026-W44 for weekly, 2026-11 for monthly."),
-        body: z.string().default("").describe("Review notes in markdown."),
+        body: z.string().default("").describe("Concise Markdown bullets (aim for <= 150 words / ~10 bullets): prior period outcomes, blockers, and next decisions."),
         top5: z
           .array(
             z.object({
-              title: z.string().min(1).max(500),
+              title: z.string().min(1).max(500).describe("Short focus line (aim for <= 80 chars; put task IDs in refs)."),
               refs: z.array(EntityRef).max(20).default([]).describe("Tasks this item covers, e.g. BOT-55.")
             })
           )
