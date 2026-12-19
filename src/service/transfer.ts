@@ -268,7 +268,7 @@ const EntityRecord = z.object({
   idempotencyKey: z.string().nullable().default(null),
   parentId: UuidNull,
   bodyVec: z.array(z.number()).nullable().optional(),
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
   dueAt: IsoNull,
   priority: z.string().default("none"),
   sequenceId: z.number().int().nullable().default(null),
@@ -313,7 +313,7 @@ const ExceptionRecord = z.object({
   occurrenceAt: Iso,
   action: z.string(),
   entityId: UuidNull,
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
   createdAt: Iso
 });
 

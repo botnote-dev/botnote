@@ -87,7 +87,9 @@ describe("workspaces schema (migration 0028)", () => {
     await db.execute(sql`INSERT INTO projects (workspace_id, key, name) VALUES (${other}::uuid, 'DUP', 'one')`);
     await expect(
       db.execute(sql`INSERT INTO projects (workspace_id, key, name) VALUES (${other}::uuid, 'DUP', 'two')`)
-    ).rejects.toThrow(/projects_ws_key_unique|projects_key_idx/);
+    ).rejects.toMatchObject({
+      cause: { constraint: expect.stringMatching(/^(projects_ws_key_unique|projects_key_idx)$/) }
+    });
 
     await db.execute(
       sql`INSERT INTO entities (workspace_id, kind, body, idempotency_key) VALUES (${other}::uuid, 'note', '', 'same-key')`
@@ -96,7 +98,7 @@ describe("workspaces schema (migration 0028)", () => {
       db.execute(
         sql`INSERT INTO entities (workspace_id, kind, body, idempotency_key) VALUES (${other}::uuid, 'note', '', 'same-key')`
       )
-    ).rejects.toThrow(/entities_ws_author_idem_unique/);
+    ).rejects.toMatchObject({ cause: { constraint: "entities_ws_author_idem_unique" } });
 
     await db.execute(sql`DELETE FROM entities WHERE workspace_id = ${other}::uuid`);
     await db.execute(sql`DELETE FROM projects WHERE workspace_id = ${other}::uuid`);

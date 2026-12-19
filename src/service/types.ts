@@ -34,7 +34,10 @@ export const TaskStatusEnum = z.preprocess(
   CanonicalTaskStatusEnum
 );
 
-export const Uuid = z.string().uuid();
+/** guid(), not uuid(): zod 4's uuid() also checks the RFC 9562 version and
+ *  variant bits, which Postgres' uuid type does not. An id the database holds
+ *  must not fail validation on its way in. */
+export const Uuid = z.guid();
 
 // Caps on what one request may ask the database and the embedding provider
 // to chew on. Generous for real use, small enough that a single call cannot
@@ -65,7 +68,7 @@ export const WriteInput = z.object({
   /** Token that authenticated the write. Set by the transport from the
    *  request credential, never accepted from a request body. */
   actorTokenId: Uuid.nullish(),
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
   dueAt: z.coerce.date().nullish(),
   priority: PriorityEnum.default("none"),
   pinned: z.boolean().default(false),
@@ -91,7 +94,7 @@ export const CreateTaskInput = z.object({
   status: TaskStatusEnum.default("open"),
   parentId: Uuid.nullish(),
   actorKind: ActorKindEnum.default("human"),
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
   dueAt: z.coerce.date().nullish(),
   priority: PriorityEnum.default("none"),
   /** Backdated completion timestamp; only valid together with status 'done'. */
@@ -111,7 +114,7 @@ export const CreateNoteInput = z.object({
   tags: TagList.default([]),
   parentId: Uuid.nullish(),
   actorKind: ActorKindEnum.default("human"),
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
   pinned: z.boolean().default(false),
   /** Id (or unambiguous prefix) of an existing entity this note replaces.
    *  A 'supersedes' edge is created and the old entity is downweighted in search. */
@@ -125,7 +128,7 @@ export type CreateNoteInput = z.infer<typeof CreateNoteInput>;
 export const CreateWorklogEntryInput = z.object({
   body: z.string().min(1),
   actorKind: ActorKindEnum.default("human"),
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
   /** The writer cannot continue without a choice from the person it acts for. */
   needsDecision: z.boolean().default(false),
   idempotencyKey: z.string().min(1).max(200).nullish()
@@ -159,7 +162,7 @@ export const CreateFeedbackInput = z.object({
   /** Tool or surface involved, e.g. "search", "opening_brief", "web-ui". */
   tool: z.string().max(100).nullish(),
   actorKind: ActorKindEnum.default("agent"),
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
   idempotencyKey: z.string().min(1).max(200).nullish()
 });
 export type CreateFeedbackInput = z.infer<typeof CreateFeedbackInput>;
@@ -185,7 +188,7 @@ export const UpdateInput = z
     bodyAppend: z.string().optional(),
     tags: TagList.optional(),
     status: TaskStatusEnum.optional(),
-    metadata: z.record(z.unknown()).optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
     parentId: Uuid.nullable().optional(),
     dueAt: z.coerce.date().nullable().optional(),
     priority: PriorityEnum.optional(),
@@ -443,7 +446,7 @@ export const ListTagsInput = z.object({
 export type ListTagsInput = z.infer<typeof ListTagsInput>;
 
 export const GetLinksInput = z.object({
-  id: z.string().uuid(),
+  id: Uuid,
   kind: z.enum(EDGE_KINDS).nullish(),
   direction: z.enum(["outgoing", "incoming", "both"]).default("both")
 });
@@ -560,7 +563,7 @@ export const RecordReviewInput = z
     const parsed = format.safeParse(value.period);
     if (!parsed.success) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["period"],
         message: parsed.error.issues[0]?.message ?? "invalid period"
       });

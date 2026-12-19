@@ -1958,7 +1958,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         body: z.string().optional(),
         tier: z.string().min(1).max(40).optional().describe("Tier label such as P0, P3 or Side 1. Required on create."),
         tierRank: z.number().int().min(0).max(999).nullable().optional().describe("Override sort rank; lower ranks first. Null re-derives it from the tier."),
-        ownerId: z.string().uuid().nullable().optional(),
+        ownerId: z.guid().nullable().optional(),
         status: z.enum(TASK_STATUSES).optional().describe("Update only."),
         reason: z.string().min(1).max(2000).optional().describe("Update only: why it changed. Kept in the change log."),
         actorKind: z.enum(ACTOR_KINDS).default("agent"),

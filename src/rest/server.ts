@@ -33,6 +33,7 @@ import {
   isTrustedWithoutCredential,
   type AuthConfig
 } from "./auth.js";
+import { serializeError } from "./log.js";
 import { isMcpPath, MCP_PATH, registerMcpRoute } from "./mcp.js";
 import { decodedPath, matchedRoute } from "./route_match.js";
 import { registerRoutes } from "./routes.js";
@@ -194,7 +195,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
   const accounts = { hasUsers: await hasUsers(opts.db) };
 
   const app = Fastify({
-    logger: { level: opts.logLevel ?? "info" },
+    logger: { level: opts.logLevel ?? "info", serializers: { err: (err) => serializeError(err) } },
     // Only peers listed in BOTNOTE_TRUST_PROXY may rewrite req.ip through
     // x-forwarded-for. cf-connecting-ip is handled by clientIp() with the
     // same peer check, because Cloudflare's tunnel connects from loopback and
