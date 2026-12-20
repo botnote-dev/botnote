@@ -218,7 +218,8 @@ describe("botnote setup on a fresh machine", () => {
     const toml = readFileSync(file(".codex", "config.toml"), "utf8");
     expect(toml).toContain('model = "gpt-5"');
     expect(toml).toContain("[mcp_servers.other]");
-    expect(text).toContain(`npx add-mcp ${LOCAL}/mcp --header 'Authorization: Bearer \${BOTNOTE_TOKEN}'`);
+    expect(text).toContain(`Any other MCP client: npx add-mcp ${LOCAL}/mcp`);
+    expect(text).not.toContain("--header 'Authorization: Bearer");
   });
 
   it("changes nothing on a second run", async () => {
@@ -481,6 +482,7 @@ describe("botnote setup against a remote daemon", () => {
     });
     expect(statSync(file(".cursor", "mcp.json")).mode & 0o777).toBe(0o600);
     expect(readFileSync(file(".config", "botnote", "setup.json"), "utf8")).not.toContain(TOKEN);
+    expect(text).toContain(`npx add-mcp ${REMOTE}/mcp --header 'Authorization: Bearer \${BOTNOTE_TOKEN}'`);
 
     const before = snapshot();
     const callsBefore = calls();

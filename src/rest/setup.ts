@@ -86,7 +86,9 @@ itself with \`npx botnote setup --check\`.
    \`create_project\`: a short uppercase key (for example \`WEB\`), a name, and one
    line describing it.
 3. Create the first task with \`create_task\` in that project: what the user is
-   working on right now, as a verb phrase. Ask if you do not know.
+   working on right now, as a verb phrase, with \`status: "in_progress"\` and
+   today's \`dueAt\` so it appears on Today's calendar immediately. Ask if you
+   do not know.
 4. Tell the user the task is visible at ${origin}.
 
 From then on, call \`opening_brief\` at the start of every session, record

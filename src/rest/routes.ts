@@ -790,7 +790,7 @@ export async function registerRoutes(
         tags: ["search"],
         summary: "Hybrid retrieval (BM25 + cosine + time decay, RRF merged)",
         description:
-          "If OPENAI_API_KEY is set, the query is embedded and cosine similarity is merged in via RRF. Otherwise BM25-only.",
+          "When semantic embeddings are enabled (built-in local ONNX, OpenAI, or an OpenAI-compatible provider), the query is embedded and cosine similarity is merged in via RRF. Otherwise BM25-only.",
         body: SearchInput
       }
     },

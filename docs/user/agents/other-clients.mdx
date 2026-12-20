@@ -1,6 +1,6 @@
 ---
 title: Other MCP clients
-description: Connect Windsurf, Zed, Gemini CLI, Claude Desktop, claude.ai or any stdio-only MCP client to your botnote instance.
+description: Connect OpenCode, Antigravity, Windsurf, Zed, Gemini CLI, Claude Desktop, claude.ai or any stdio-only MCP client to your botnote instance.
 ---
 
 Any client that speaks MCP over Streamable HTTP can connect directly to your
@@ -32,9 +32,9 @@ npx add-mcp https://notes.example.com/mcp \
 For a local daemon that trusts loopback, use `http://127.0.0.1:4280/mcp` and
 omit `--header`.
 
-## Windsurf, Zed and other URL-based JSON configs
+## OpenCode, Antigravity, Windsurf, Zed and other URL-based JSON configs
 
-Add `botnote` to the client's MCP configuration file:
+Add `botnote` to the client's MCP configuration file (or use `npx add-mcp` above):
 
 ```json
 {

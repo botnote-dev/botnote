@@ -42,10 +42,10 @@ Lexical and semantic ranks combine via `1 / (60 + rank)` for each leg where an e
 
 ## BM25-only fallback
 
-Embeddings are optional. If no embedding API key is configured, embeddings are disabled, or the embedding provider fails during a query, search never throws an error: it falls back to `KEY-SEQ` + BM25 + substring matching and reports `embedding=off` in MCP output (`embeddingUsed: false` in REST).
+Embeddings are optional. If embeddings are disabled, no local model or API key is configured, or the embedding provider fails during a query, search never throws an error: it falls back to `KEY-SEQ` + BM25 + substring matching and reports `embedding=off` in MCP output (`embeddingUsed: false` in REST).
 
 > [!TIP]
-> On a self-hosted instance, configure OpenAI or an OpenAI-compatible provider under **Settings** or via `OPENAI_API_KEY` to turn semantic search on. See [Semantic search](../self-hosting/embeddings.mdx).
+> On a self-hosted instance, choose **Built-in Local (ONNX · no API key)** or an embedding provider under **Settings → Search** (or set `OPENAI_API_KEY`) to turn semantic search on. See [Semantic search](../self-hosting/embeddings.mdx).
 
 ## Working with an agent
 

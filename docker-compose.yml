@@ -1,5 +1,5 @@
 # Self-hosted botnote: the daemon (REST + MCP + web UI) and its Postgres.
-# Quick start and the networked setup are in docs/self-hosting.md.
+# Quick start and the networked setup are at https://botnote.net/docs/self-hosting.
 #
 #   docker compose up -d                    # this machine only, http://127.0.0.1:4280
 #   docker compose --profile caddy up -d    # your own domain with automatic HTTPS

@@ -262,6 +262,9 @@ function AccountSection() {
           <div className="min-w-0 flex-1 basis-64">
             <p className="text-sm text-kumo-subtle">
               Create an account to invite others and receive assignment and status updates in Inbox.
+              Signing in turns authentication on immediately — if you already connected agents (especially
+              with Docker), re-run <code className="font-mono text-xs">npx botnote setup</code> afterwards
+              to approve an API token.
             </p>
           </div>
           <Button

@@ -54,7 +54,7 @@ curl -fsS https://notes.example.com/health
 
 ### Trust the bundled Caddy
 
-botnote believes `X-Forwarded-For` only from the peers listed in `BOTNOTE_TRUST_PROXY`, and by default that list is empty. Until Caddy is on it, every visitor counts as one client: they share a single rate-limit bucket, and device-approval screens show Caddy's address.
+botnote believes `X-Forwarded-For` only from the peers listed in `BOTNOTE_TRUST_PROXY`. In Docker Compose the default is `loopback`, which does not match Caddy's container address on the Docker network. Until Caddy's subnet is trusted, every visitor counts as one client: they share a single rate-limit bucket, and device-approval screens show Caddy's address.
 
 Caddy reaches botnote over the stack's own Docker network. Print that network's subnet:
 

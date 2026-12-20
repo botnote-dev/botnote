@@ -22,7 +22,7 @@ One daemon (`botnote-server`) and one Postgres database with `pgvector` run the 
 - **With Docker:** Docker Engine with Compose v2.20 or newer.
 - **Without Docker:** Node.js 20 or newer and Postgres 16 or newer with the `pgvector` extension.
 - **Sizing:** 1 vCPU, 1 GB RAM, and a few GB of disk are enough for one person or a small team. With 10,000 items, the daemon uses around 100 MB of RAM and Postgres around 100 MB. On a 1 GB host, add 1–2 GB of swap for migrations and database dumps.
-- **Semantic search (optional):** An OpenAI or OpenAI-compatible API key enables hybrid (keyword + vector) search. Without one, search is keyword-only (BM25).
+- **Semantic search (optional):** Hybrid (keyword + vector) search works with the built-in local ONNX model (no API key) or an embedding provider such as OpenAI, Ollama, Gemini, Voyage AI, or OpenRouter. Without embeddings enabled, search is keyword-only (BM25).
 
 ## Architecture
 
@@ -48,7 +48,7 @@ When you use the `caddy` Compose profile, a third container (Caddy 2) terminates
 
 - [Configuration reference](./configuration.mdx) — every environment variable the daemon and Compose file read
 - [Authentication and security](./security.mdx) — when auth is enforced, loopback trust, trusted proxies, rate limits, and password resets
-- [Semantic search](./embeddings.mdx) — configuring OpenAI or OpenAI-compatible embeddings and running backfills
+- [Semantic search](./embeddings.mdx) — configuring the built-in local ONNX model, OpenAI, Ollama, or OpenAI-compatible embeddings and running backfills
 - [Upgrading](./upgrading.mdx) — updating Docker images, migrations, rollbacks, and CI redeploys
 - [Backups and moving data](./backups.mdx) — Postgres dumps, S3/R2 uploads, and JSON Lines export/import
 - [Troubleshooting](./troubleshooting.mdx) — common startup, auth, proxy, database, and embedding errors

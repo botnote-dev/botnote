@@ -328,7 +328,9 @@ function pickAgents(opts: Options, ctx: AgentContext, out: SetupDeps["out"]): Ag
 }
 
 function otherClients(target: Target): string {
-  return `Any other MCP client: npx add-mcp ${target.mcpUrl} --header 'Authorization: Bearer \${BOTNOTE_TOKEN}'`;
+  return target.token
+    ? `Any other MCP client: npx add-mcp ${target.mcpUrl} --header 'Authorization: Bearer \${BOTNOTE_TOKEN}'`
+    : `Any other MCP client: npx add-mcp ${target.mcpUrl}`;
 }
 
 function printPlan(out: SetupDeps["out"], name: string, plan: Plan): void {

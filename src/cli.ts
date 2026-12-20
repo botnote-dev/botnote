@@ -187,7 +187,29 @@ async function runRest(): Promise<void> {
 
 // Old plugin configs ran `node dist/cli.js mcp`; without this they would boot
 // a second daemon instead of an MCP server.
-if (process.argv[2] === "mcp") {
+const cmd = process.argv[2];
+if (cmd === "--help" || cmd === "-h" || cmd === "help") {
+  console.log(`botnote-server ${VERSION}
+
+Usage:
+  botnote-server                         Start the REST, MCP, and web UI daemon
+  botnote-server reset-password <email>  Reset a user's password and revoke sessions
+
+Required environment variables:
+  DATABASE_URL    Postgres 16+ connection string (with pgvector)
+
+Common optional environment variables:
+  BOTNOTE_HOST    Bind address (default 127.0.0.1)
+  BOTNOTE_PORT    Port to listen on (default 4280)
+
+Docs: https://botnote.net/docs/self-hosting/without-docker`);
+  process.exit(0);
+}
+if (cmd === "--version" || cmd === "-v") {
+  console.log(VERSION);
+  process.exit(0);
+}
+if (cmd === "mcp") {
   console.error("There is no stdio MCP server. Point your MCP client at the daemon's /mcp endpoint instead.");
   process.exit(2);
 }
@@ -211,9 +233,14 @@ async function runResetPassword(email: string | undefined): Promise<void> {
   console.log("Every browser signed in as this person has been signed out. Change it under Settings after signing in.");
 }
 
-const main = process.argv[2] === "reset-password" ? runResetPassword(process.argv[3]) : runRest();
+const main = cmd === "reset-password" ? runResetPassword(process.argv[3]) : runRest();
 
 main.catch((err) => {
+  if (err instanceof Error && err.message === "DATABASE_URL is required") {
+    console.error("DATABASE_URL is required. Set it to a Postgres 16+ (pgvector) connection string, or run with Docker Compose.");
+    console.error("See https://botnote.net/docs/self-hosting/without-docker");
+    process.exit(1);
+  }
   console.error(err);
   process.exit(1);
 });

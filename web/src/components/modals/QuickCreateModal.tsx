@@ -54,7 +54,7 @@ export function QuickCreateModal({
   const intervalId = useId();
   const write = useWriteEntity();
   const configureRecurrence = useConfigureRecurrence();
-  const { close } = useModals();
+  const { close, open } = useModals();
   const { open: openDrawer } = useDrawer();
 
   const project =
@@ -154,6 +154,19 @@ export function QuickCreateModal({
             options={(projects ?? []).map((p) => ({ value: p.id, label: p.name, hint: p.key }))}
           />
         </div>
+        {projects && projects.length === 0 && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-kumo-hairline bg-kumo-recessed px-3 py-2 text-xs text-kumo-subtle">
+            <span>Create a project first so your task has a home.</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => open({ kind: "new-project" })}
+            >
+              Create project
+            </Button>
+          </div>
+        )}
         <Input
           autoFocus
           aria-label="Title"

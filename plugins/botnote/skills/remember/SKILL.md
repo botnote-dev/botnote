@@ -1,6 +1,6 @@
 ---
 name: remember
-description: Store a memory in botnote — a conclusion to apply again: a decision and its reason, a preference, a gotcha, a convention. Use whenever the user says "remember X", "store this", "save this for later", or states a decision or preference. A record of what happened on a task goes to its worklog instead.
+description: "Store a memory in botnote — a conclusion to apply again: a decision and its reason, a preference, a gotcha, a convention. Use whenever the user says \"remember X\", \"store this\", \"save this for later\", or states a decision or preference. A record of what happened on a task goes to its worklog instead."
 ---
 
 When the user wants to remember something:

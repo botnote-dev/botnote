@@ -101,8 +101,8 @@ Every connected agent shares the exact same projects, tasks, worklogs, and memor
 | Agent / Client | Integration | Setup Guide |
 |---|---|---|
 | **Claude Code** | Bundled plugin (Streamable HTTP MCP + workflow skills + session hooks) | [Claude Code guide](https://botnote.net/docs/agents/claude-code) |
-| **Codex** | Bundled plugin (MCP + skills + hooks) | [Codex guide](https://botnote.net/docs/agents/codex) |
-| **Cursor** | Bundled plugin (MCP + rules/skills) | [Cursor guide](https://botnote.net/docs/agents/cursor) |
+| **Codex** | Bundled skills plugin + Streamable HTTP MCP | [Codex guide](https://botnote.net/docs/agents/codex) |
+| **Cursor** | Bundled plugin (Streamable HTTP MCP + workflow skills) | [Cursor guide](https://botnote.net/docs/agents/cursor) |
 | **OpenCode, Antigravity & any MCP client** | Direct Streamable HTTP MCP at `https://<your-host>/mcp` + CLI (`botnote`) | [Other MCP clients](https://botnote.net/docs/agents/other-clients) |
 
 ---
@@ -119,7 +119,7 @@ Organize work across shared team projects and private personal lists. Tasks carr
 
 ### 2. Worklog & Opening Brief
 
-Instead of re-reading sprawling chat transcripts, agents append short **worklog** entries to a task as they go — what changed, what is next, and what is blocked. At the start of any session, `get_opening_brief` returns the project summary, pinned memories, active tasks, and latest worklog entries in one compact call.
+Instead of re-reading sprawling chat transcripts, agents append short **worklog** entries to a task as they go — what changed, what is next, and what is blocked. At the start of any session, `opening_brief` returns the project summary, pinned memories, active tasks, and latest worklog entries in one compact call.
 
 ### 3. Shared Memory & Hybrid Search
 

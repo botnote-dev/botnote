@@ -128,7 +128,9 @@ export function LoginPage() {
           <>
             <p className="text-xs leading-relaxed text-kumo-subtle">
               This instance has no account yet. The first account owns it and can invite others
-              later.
+              later. Creating it turns sign-in on immediately — if agents are already connected
+              (especially on Docker), re-run <code className="font-mono">npx botnote setup</code> to
+              approve an API token.
             </p>
           </>
         )}
