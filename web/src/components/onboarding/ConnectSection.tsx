@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from "react-router-dom";
+import { useMe } from "../../api/hooks";
 import { SelectField } from "../SelectField";
 import { AgentPrompt, CopyLine } from "./FirstRunGuide";
 import { useAgentStatus } from "./useFirstRun";
@@ -14,51 +15,97 @@ const CLIENTS = [
   { value: "skills", label: "Skills CLI" }
 ];
 
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
+}
+
 export function ConnectSection() {
   const { data: status } = useAgentStatus();
+  const { data: me } = useMe();
   const [params, setParams] = useSearchParams();
   const client = CLIENTS.find((c) => c.value === params.get("client"))?.value;
   const origin = window.location.origin;
   const endpoint = `${origin}/mcp`;
+  const needsToken = Boolean(me) || !isLoopbackHost(window.location.hostname);
+
+  const cursorMcpJson = JSON.stringify(
+    {
+      mcpServers: {
+        botnote: needsToken
+          ? { url: endpoint, headers: { Authorization: "Bearer <token>" } }
+          : { url: endpoint }
+      }
+    },
+    null,
+    2
+  );
+
   const steps: Record<string, [string, string][]> = {
     claude: [
       [
         "Install in Claude Code",
         "/plugin marketplace add botnote-dev/botnote\n/plugin install botnote@botnote"
       ],
-      ["Set botnote_url to this address and supply botnote_token when prompted.", origin]
+      needsToken
+        ? ["Set botnote_url to this address and supply botnote_token when prompted.", origin]
+        : [
+            origin === "http://127.0.0.1:4280"
+              ? "Local instance uses this default URL with no token needed. Restart Claude Code to load the plugin."
+              : "Set botnote_url to this address and leave botnote_token empty.",
+            origin
+          ]
     ],
     codex: [
       [
-        "Install the plugin",
+        "Install the skills plugin",
         `codex plugin marketplace add ${REPO}.git --sparse .agents/plugins --sparse plugins/botnote\ncodex plugin add botnote@botnote-plugins`
       ],
-      [
-        "Set BOTNOTE_TOKEN in your environment, then connect and restart Codex.",
-        `codex mcp add botnote --url ${endpoint} --bearer-token-env-var BOTNOTE_TOKEN`
-      ]
+      needsToken
+        ? [
+            "Set BOTNOTE_TOKEN in your environment, then connect and restart Codex.",
+            `codex mcp add botnote --url ${endpoint} --bearer-token-env-var BOTNOTE_TOKEN`
+          ]
+        : ["Register the MCP server, then restart Codex.", `codex mcp add botnote --url ${endpoint}`]
     ],
-    cursor: [
-      ["Add the marketplace, then install botnote@botnote-plugins.", REPO],
-      ["In Plugins > Configure, set BOTNOTE_TOKEN and use this BOTNOTE_URL:", origin]
-    ],
+    cursor: needsToken
+      ? [
+          ["Add the marketplace, then install botnote@botnote-plugins.", REPO],
+          ["In Plugins > Configure, set BOTNOTE_TOKEN and use this BOTNOTE_URL:", origin],
+          ["Or register MCP directly in ~/.cursor/mcp.json (replace <token>):", cursorMcpJson]
+        ]
+      : [
+          [
+            "Add to ~/.cursor/mcp.json (Cursor's plugin requires an API token; local no-account instances connect directly via mcp.json):",
+            cursorMcpJson
+          ]
+        ],
     mcp: [
       ["Streamable HTTP endpoint", endpoint],
       [
-        "Claude Code: replace <token> in ~/.claude.json",
-        JSON.stringify(
-          {
-            mcpServers: {
-              botnote: { type: "http", url: endpoint, headers: { Authorization: "Bearer <token>" } }
-            }
-          },
-          null,
-          2
-        )
+        "Generic installer (add-mcp)",
+        needsToken
+          ? `npx add-mcp ${endpoint} --header 'Authorization: Bearer \${BOTNOTE_TOKEN}'`
+          : `npx add-mcp ${endpoint}`
       ],
       [
-        "Codex: set BOTNOTE_TOKEN and add to ~/.codex/config.toml",
-        `[mcp_servers.botnote]\nurl = "${endpoint}"\nbearer_token_env_var = "BOTNOTE_TOKEN"`
+        needsToken
+          ? "Windsurf, Zed, OpenCode, and other URL-based MCP clients (replace <token>):"
+          : "Windsurf, Zed, OpenCode, and other URL-based MCP clients:",
+        cursorMcpJson
+      ],
+      [
+        "Claude Code (MCP only, without the plugin):",
+        needsToken
+          ? `claude mcp add --transport http botnote ${endpoint} --header "Authorization: Bearer <token>"`
+          : `claude mcp add --transport http botnote ${endpoint}`
+      ],
+      [
+        needsToken
+          ? "Codex: set BOTNOTE_TOKEN and add to ~/.codex/config.toml"
+          : "Codex: add to ~/.codex/config.toml",
+        needsToken
+          ? `[mcp_servers.botnote]\nurl = "${endpoint}"\nbearer_token_env_var = "BOTNOTE_TOKEN"`
+          : `[mcp_servers.botnote]\nurl = "${endpoint}"`
       ]
     ],
     cli: [
@@ -113,7 +160,7 @@ export function ConnectSection() {
           <a href={`${DOCS}/reference/cli`} target="_blank" rel="noreferrer">
             CLI reference
           </a>
-          <a href={`${DOCS}/agents`} target="_blank" rel="noreferrer">
+          <a href={`${DOCS}/agents/other-clients`} target="_blank" rel="noreferrer">
             MCP guide
           </a>
         </div>

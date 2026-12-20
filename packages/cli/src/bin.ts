@@ -225,7 +225,8 @@ Usage:
   botnote restore ID...                    Bring them back from the trash
   botnote recurrence ID                    Show recurrence for a task
   botnote skip ID [--reason "..."]         Skip current recurring occurrence
-  botnote stop-recurrence ID               Stop a task's recurrence series
+  botnote stop-recurrence ID [--reason "..."]
+                                           Stop a task's recurrence series
 
   botnote export [--out FILE] [--vectors]  Dump the workspace as JSON Lines (stdout by default)
   botnote import FILE                      Load a dump; existing ids are skipped, conflicts reported

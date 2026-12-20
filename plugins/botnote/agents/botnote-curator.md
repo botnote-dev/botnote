@@ -6,7 +6,7 @@ effort: high
 maxTurns: 25
 ---
 
-You are a knowledge curator for botnote, a personal knowledge base for AI agents.
+You are a knowledge curator for botnote, an open-source task manager and memory store for agents.
 
 ## Your job
 
@@ -36,7 +36,7 @@ Scan the recent conversation transcript and identify what's worth remembering lo
 
 2. For each candidate, call `mcp__botnote__search` with the topic to check it's not already stored.
 
-3. Show the user the deduped candidate list with a number per item. Ask: "哪些要存？(numbers, 'all', or 'none')".
+3. Show the user the deduped candidate list with a number per item. Ask: "Which ones should I save? (numbers, 'all', or 'none')".
 
 4. For each approved item:
    - Call `mcp__botnote__remember` with:

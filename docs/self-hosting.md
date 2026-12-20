@@ -10,7 +10,7 @@ The self-hosting documentation has moved into [`docs/user/self-hosting/`](user/s
 - [Run without Docker](user/self-hosting/without-docker.mdx) — `npx botnote-server` / `botnote serve` with `systemd` or `launchd`
 - [Configuration reference](user/self-hosting/configuration.mdx) — every daemon and Compose environment variable
 - [Authentication and security](user/self-hosting/security.mdx) — auth enforcement, loopback trust, proxies, rate limits, and password resets
-- [Semantic search](user/self-hosting/embeddings.mdx) — OpenAI and OpenAI-compatible embeddings
+- [Semantic search](user/self-hosting/embeddings.mdx) — built-in local ONNX, OpenAI, Ollama, and OpenAI-compatible embeddings
 - [Upgrading](user/self-hosting/upgrading.mdx) — pinning versions, migrations, rollbacks, and CI redeploy webhooks
 - [Backups and moving data](user/self-hosting/backups.mdx) — `scripts/backup.sh`, `scripts/restore.sh`, and `botnote export` / `import`
 - [Troubleshooting](user/self-hosting/troubleshooting.mdx) — common errors and fixes
