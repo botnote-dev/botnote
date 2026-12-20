@@ -1,0 +1,33 @@
+name: Deploy docs site
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/user/**"
+      - "docs-site/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-docs-hook
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  trigger:
+    name: Trigger botnote.net docs rebuild
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: POST Cloudflare Pages deploy hook
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.BOTNOTE_SITE_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$DEPLOY_HOOK_URL" ]; then
+            echo "BOTNOTE_SITE_DEPLOY_HOOK secret is not configured; skipping rebuild trigger."
+            exit 0
+          fi
+          curl -fsS --max-time 30 -X POST "$DEPLOY_HOOK_URL" -o /dev/null
+          echo "Triggered botnote.net rebuild."
