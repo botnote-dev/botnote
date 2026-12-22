@@ -13,6 +13,107 @@ const CLOCK_CHECK_EVERY = 256;
 /** rrule 2.x reads `options.interval` twice per step: its zero check, then the advance. */
 const INTERVAL_READS_PER_STEP = 2;
 const MAX_DATE = new Date(8.64e15);
+const MIN_DATE = new Date(-8.64e15);
+const DST_SEARCH_PADDING_MS = 3 * 3_600_000;
+const HAS_UTC_UNTIL = /(?:^|;)UNTIL=\d{8}T\d{6}Z(?:;|$)/;
+const WALL_CLOCK_FORMATTERS = new Map<string, Intl.DateTimeFormat | null>();
+
+function wallClockFormatter(timezone: string | undefined): Intl.DateTimeFormat | null {
+  if (!timezone || timezone === "UTC" || timezone === "Etc/UTC" || timezone === "Etc/GMT") {
+    return null;
+  }
+  let cached = WALL_CLOCK_FORMATTERS.get(timezone);
+  if (cached !== undefined) return cached;
+  try {
+    cached = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    });
+  } catch {
+    cached = null;
+  }
+  WALL_CLOCK_FORMATTERS.set(timezone, cached);
+  return cached;
+}
+
+/**
+ * Project a real UTC timestamp into wall-clock components in `fmt`'s timezone,
+ * packed into a UTC epoch millisecond value for RRule's floating arithmetic.
+ */
+function wallClockAsUtcMs(instantMs: number, fmt: Intl.DateTimeFormat): number {
+  const parts = fmt.formatToParts(new Date(instantMs));
+  let year = 0;
+  let month = 1;
+  let day = 1;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (const part of parts) {
+    switch (part.type) {
+      case "year":
+        year = Number(part.value);
+        break;
+      case "month":
+        month = Number(part.value);
+        break;
+      case "day":
+        day = Number(part.value);
+        break;
+      case "hour":
+        hour = Number(part.value);
+        break;
+      case "minute":
+        minute = Number(part.value);
+        break;
+      case "second":
+        second = Number(part.value);
+        break;
+    }
+  }
+  if (hour === 24) hour = 0;
+  const ms = ((instantMs % 1000) + 1000) % 1000;
+  const wall = new Date(Date.UTC(year, month - 1, day, hour, minute, second, ms));
+  if (year < 100) wall.setUTCFullYear(year);
+  return wall.getTime();
+}
+
+function zoneOffsetMs(instantMs: number, fmt: Intl.DateTimeFormat): number {
+  return wallClockAsUtcMs(instantMs, fmt) - instantMs;
+}
+
+/**
+ * Convert a wall-clock Date (UTC components = local Y-M-D H:m:s.ms in `fmt`'s
+ * timezone) back to a real UTC instant, preserving the local clock time across
+ * DST transitions. Ambiguous fall-back times resolve to the first occurrence;
+ * nonexistent spring-forward gap times advance across the gap.
+ */
+function wallClockToUtc(wallDate: Date, fmt: Intl.DateTimeFormat): Date {
+  const targetMs = wallDate.getTime();
+  const offset1 = zoneOffsetMs(targetMs, fmt);
+  const t1 = targetMs - offset1;
+  const offset2 = zoneOffsetMs(t1, fmt);
+  const t2 = targetMs - offset2;
+
+  if (wallClockAsUtcMs(t2, fmt) === targetMs) {
+    const earlierOffset = zoneOffsetMs(t2 - DST_SEARCH_PADDING_MS, fmt);
+    if (earlierOffset > offset2) {
+      const earlier = targetMs - earlierOffset;
+      if (wallClockAsUtcMs(earlier, fmt) === targetMs) return new Date(earlier);
+    }
+    return new Date(t2);
+  }
+  if (wallClockAsUtcMs(t1, fmt) === targetMs) {
+    return new Date(t1);
+  }
+  const offsetBefore = Math.min(offset1, offset2);
+  return new Date(targetMs - offsetBefore);
+}
 
 export type SupportedFrequency = "daily" | "weekly" | "monthly" | "yearly";
 export const SUPPORTED_FREQUENCIES: readonly SupportedFrequency[] = ["daily", "weekly", "monthly", "yearly"];
@@ -276,12 +377,19 @@ class EvaluationBudget {
 /** A validated RRULE whose every evaluation is bounded in steps and time. */
 export class BoundedRRule {
   private readonly parsed: ReturnType<typeof RRule.parseString>;
+  private readonly fmt: Intl.DateTimeFormat | null;
+  private readonly realUntil: Date | null;
 
   constructor(
     rruleText: string,
-    private readonly dtstart: Date
+    private readonly dtstart: Date,
+    timezone?: string
   ) {
-    this.parsed = RRule.parseString(normalizeRRule(rruleText));
+    const canonical = normalizeRRule(rruleText);
+    this.parsed = RRule.parseString(canonical);
+    this.fmt = wallClockFormatter(timezone);
+    this.realUntil =
+      this.fmt && this.parsed.until && HAS_UTC_UNTIL.test(canonical) ? this.parsed.until : null;
   }
 
   get count(): number | null {
@@ -295,9 +403,28 @@ export class BoundedRRule {
    * nothing (FREQ=DAILY;INTERVAL=7;BYDAY=MO started on a Tuesday) would walk
    * to the year 9999 without ever reaching the callback. Its loop does read
    * `options.interval` on every step, so that read carries the step budget.
+   *
+   * When a non-UTC timezone is set, RRule runs in that zone's wall clock so
+   * weekday/day-of-month matching and local clock times across DST transitions
+   * follow the rule's timezone instead of UTC.
    */
   scan(from: Date, inclusive: boolean, visit: (occurrence: Date) => boolean): void {
-    const rule = new RRule({ ...this.parsed, dtstart: this.dtstart }, true);
+    const fmt = this.fmt;
+    const ruleOptions: ReturnType<typeof RRule.parseString> = fmt
+      ? {
+          ...this.parsed,
+          dtstart: new Date(wallClockAsUtcMs(this.dtstart.getTime(), fmt)),
+          ...(this.realUntil
+            ? {
+                // Pad UNTIL so RRule never stops early across a DST shift; the
+                // exact UTC check below enforces `<= realUntil`.
+                until: new Date(wallClockAsUtcMs(this.realUntil.getTime(), fmt) + DST_SEARCH_PADDING_MS)
+              }
+            : {})
+        }
+      : { ...this.parsed, dtstart: this.dtstart };
+
+    const rule = new RRule(ruleOptions, true);
     const budget = new EvaluationBudget(STEP_BUDGET[rule.options.freq] ?? STEP_BUDGET[RRule.DAILY]!);
     const interval = rule.options.interval;
     Object.defineProperty(rule.options, "interval", {
@@ -308,10 +435,27 @@ export class BoundedRRule {
         return interval;
       }
     });
+
     let emitted = 0;
-    rule.between(from, MAX_DATE, inclusive, (occurrence) => {
+    if (!fmt) {
+      rule.between(from, MAX_DATE, inclusive, (occurrence) => {
+        if (++emitted % CLOCK_CHECK_EVERY === 0) budget.checkClock();
+        return visit(occurrence);
+      });
+      return;
+    }
+
+    const fromMs = from.getTime();
+    const paddedWallFromMs = wallClockAsUtcMs(fromMs, fmt) - DST_SEARCH_PADDING_MS;
+    const wallFrom = paddedWallFromMs <= MIN_DATE.getTime() ? MIN_DATE : new Date(paddedWallFromMs);
+    const untilMs = this.realUntil?.getTime() ?? null;
+    rule.between(wallFrom, MAX_DATE, true, (wallOccurrence) => {
       if (++emitted % CLOCK_CHECK_EVERY === 0) budget.checkClock();
-      return visit(occurrence);
+      const realOccurrence = wallClockToUtc(wallOccurrence, fmt);
+      const realMs = realOccurrence.getTime();
+      if (inclusive ? realMs < fromMs : realMs <= fromMs) return true;
+      if (untilMs != null && realMs > untilMs) return false;
+      return visit(realOccurrence);
     });
   }
 
@@ -339,8 +483,11 @@ export class BoundedRRule {
   }
 }
 
-export function buildRRule(rule: { rrule: string; dtstart: Date }, dtstart = rule.dtstart): BoundedRRule {
-  return new BoundedRRule(rule.rrule, dtstart);
+export function buildRRule(
+  rule: { rrule: string; dtstart: Date; timezone?: string },
+  dtstart = rule.dtstart
+): BoundedRRule {
+  return new BoundedRRule(rule.rrule, dtstart, rule.timezone);
 }
 
 /**
@@ -348,9 +495,14 @@ export function buildRRule(rule: { rrule: string; dtstart: Date }, dtstart = rul
  * canonical text back, or a RecurrenceRuleError when the rule is unsupported
  * or cannot be evaluated within budget from `dtstart` or from today.
  */
-export function assertUsableRRule(rruleText: string, dtstart: Date, now = new Date()): string {
+export function assertUsableRRule(
+  rruleText: string,
+  dtstart: Date,
+  timezone?: string,
+  now = new Date()
+): string {
   const canonical = normalizeRRule(rruleText);
-  const rule = new BoundedRRule(canonical, dtstart);
+  const rule = new BoundedRRule(canonical, dtstart, timezone);
   let matched = false;
   rule.scan(dtstart, true, () => {
     matched = true;

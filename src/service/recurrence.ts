@@ -83,10 +83,10 @@ type RRuleFieldsInput = Pick<
   "rrule" | "preset" | "interval" | "byWeekday" | "byMonthDay" | "bySetPos" | "byMonth" | "until" | "count"
 >;
 
-function buildRRuleFromInput(input: RRuleFieldsInput, dtstart: Date): string {
-  if (input.rrule) return assertUsableRRule(input.rrule, dtstart);
+function buildRRuleFromInput(input: RRuleFieldsInput, dtstart: Date, timezone?: string): string {
+  if (input.rrule) return assertUsableRRule(input.rrule, dtstart, timezone);
   if (!input.preset) throw clientError("provide either rrule or preset", 400);
-  return assertUsableRRule(composeRRule({ ...input, preset: input.preset }, dtstart), dtstart);
+  return assertUsableRRule(composeRRule({ ...input, preset: input.preset }, dtstart), dtstart, timezone);
 }
 
 function maxDate(a: Date, b: Date): Date {
@@ -141,7 +141,7 @@ function computeNextScheduledAfter(rule: RecurrenceRule, after: Date): Date | nu
  * returning it would re-issue the same occurrence forever.
  */
 function nextNormalizedAfter(
-  rule: RecurrenceRule,
+  rule: Pick<RecurrenceRule, "allDay" | "timezone">,
   rrule: BoundedRRule,
   cursor: Date,
   floor: Date
@@ -272,14 +272,16 @@ export async function createRecurrenceRule(
       ? await findEntityInScope(scope, db, markerSeriesId)
       : null;
   const seriesId = existingRule?.seriesId ?? markerSeries?.id ?? task.id;
-  const rrule = buildRRuleFromInput(input, dtstart);
-  const nextOccurrenceRaw = buildRRule({ rrule, dtstart }).first(dtstart);
+  const rrule = buildRRuleFromInput(input, dtstart, timezone);
 
   // Build a partial rule shape for normalizeOccurrenceDueAt before the DB row exists.
   const ruleShape = { allDay: input.allDay ?? true, timezone };
-  const nextOccurrenceAt = nextOccurrenceRaw
-    ? normalizeOccurrenceDueAt(ruleShape, nextOccurrenceRaw)
-    : null;
+  const nextOccurrenceAt = nextNormalizedAfter(
+    ruleShape,
+    buildRRule({ rrule, dtstart, timezone }),
+    dtstart,
+    normalizeOccurrenceDueAt(ruleShape, dtstart)
+  );
 
   let rule: RecurrenceRule;
   if (existingRule) {
@@ -377,18 +379,23 @@ export async function updateRecurrenceRule(
   // A rule left running goes through the same gate as a new one, since its
   // start date may have moved. One that stays off may keep text this version
   // no longer accepts.
-  const rrule = changesRule
-    ? buildRRuleFromInput(nextRRuleInput, dtstart)
-    : enabled
-      ? assertUsableRRule(current.rrule, dtstart)
-      : current.rrule;
-  const nextOccurrenceRaw = changesRule || enabled ? buildRRule({ rrule, dtstart }).first(dtstart) : null;
   const resolvedAllDay = input.allDay ?? current.allDay;
   const resolvedTimezone = input.timezone ?? current.timezone;
+  const rrule = changesRule
+    ? buildRRuleFromInput(nextRRuleInput, dtstart, resolvedTimezone)
+    : enabled
+      ? assertUsableRRule(current.rrule, dtstart, resolvedTimezone)
+      : current.rrule;
   const ruleShape = { allDay: resolvedAllDay, timezone: resolvedTimezone };
-  const nextOccurrenceAt = nextOccurrenceRaw
-    ? normalizeOccurrenceDueAt(ruleShape, nextOccurrenceRaw)
-    : null;
+  const nextOccurrenceAt =
+    changesRule || enabled
+      ? nextNormalizedAfter(
+          ruleShape,
+          buildRRule({ rrule, dtstart, timezone: resolvedTimezone }),
+          dtstart,
+          normalizeOccurrenceDueAt(ruleShape, dtstart)
+        )
+      : null;
 
   const [updated] = await db
     .update(recurrenceRules)
@@ -1010,7 +1017,7 @@ export async function splitRecurrence(
     const ruleShape = { allDay, timezone };
 
     // The forward cadence.
-    const newRrule = buildRRuleFromInput(input, forkAfter);
+    const newRrule = buildRRuleFromInput(input, forkAfter, timezone);
 
     // Resolve the new rule's anchoring before mutating anything, so a bounded
     // new rule with no occurrences after the fork fails cleanly (no half-split).
@@ -1024,11 +1031,16 @@ export async function splitRecurrence(
       nextOccurrenceAt = null;
       generatedCount = oldRule.generatedCount;
     } else {
-      const firstRaw = buildRRule({ rrule: newRrule, dtstart: forkAfter }).first(forkAfter);
-      if (!firstRaw) {
+      const firstNext = nextNormalizedAfter(
+        ruleShape,
+        buildRRule({ rrule: newRrule, dtstart: forkAfter, timezone }),
+        forkAfter,
+        normalizeOccurrenceDueAt(ruleShape, forkAfter)
+      );
+      if (!firstNext) {
         throw clientError("new recurrence has no occurrences after the fork point", 400);
       }
-      dtstart = normalizeOccurrenceDueAt(ruleShape, firstRaw);
+      dtstart = firstNext;
       nextOccurrenceAt = dtstart;
       // The new rule has generated nothing yet — the scheduler materializes its
       // first occurrence (index 1) at dtstart. Starting at 0 keeps COUNT on the

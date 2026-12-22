@@ -19,6 +19,7 @@ import { KIND_LABEL } from "../../lib/kindLabel";
 import { RECURRENCE_LABEL, RECURRENCE_PRESETS, RECURRENCE_UNIT } from "../../lib/rrule";
 import { lastProjectId, rememberProjectId } from "../../lib/lastProject";
 import { MOD_KEY } from "../../lib/modKey";
+import { dueDateToIso } from "../../lib/time";
 import { useModals } from "../../state/modals";
 import { ModalShell } from "../ModalShell";
 import { DateField } from "../DateField";
@@ -96,7 +97,7 @@ export function QuickCreateModal({
                   body: body.trim(),
                   tags,
                   actorKind: "human",
-                  dueAt: dueDate ? new Date(dueDate).toISOString() : null,
+                  dueAt: dueDateToIso(dueDate),
                   priority,
                   parentId: parentId || null
                 })

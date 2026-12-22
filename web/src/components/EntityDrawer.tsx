@@ -71,7 +71,14 @@ import { useUndoableDelete } from "../hooks/useUndoableDelete";
 import { bodyPreview, displayTitle, isUntitled } from "../lib/entityTitle";
 import { actorText } from "../lib/actor";
 import { MOD_KEY } from "../lib/modKey";
-import { detailDate, shortDate } from "../lib/time";
+import {
+  detailDate,
+  dueDateInputValue,
+  dueDateToIso,
+  exactTime,
+  isDateOnlyIso,
+  shortDate
+} from "../lib/time";
 import { useOverlayTitle } from "../lib/pageTitle";
 import { useModals } from "../state/modals";
 import {
@@ -202,7 +209,7 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
     setBody(entity.body);
     setTags(entity.tags);
     setStatus(entity.status);
-    setDueDate(entity.dueAt ? entity.dueAt.slice(0, 10) : "");
+    setDueDate(dueDateInputValue(entity.dueAt));
     setCompletedAtStr(toDatetimeLocalValue(entity.completedAt));
     completedAtDirty.current = false;
     setPriority(entity.priority);
@@ -217,6 +224,13 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
     if (!entity || completedAtDirty.current) return;
     setCompletedAtStr(toDatetimeLocalValue(entity.completedAt));
   }, [entity, entity?.completedAt]);
+
+  // Keep read-mode Due in sync if the entity's dueAt updates externally.
+  useEffect(() => {
+    if (!entity || isEditing) return;
+    setDueDate(dueDateInputValue(entity.dueAt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entity?.dueAt]);
 
   // Compute the diff between local draft and persisted entity.
   const diff = useMemo(() => {
@@ -236,9 +250,9 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
     if (JSON.stringify(tags) !== JSON.stringify(entity.tags)) out.tags = tags;
     if (status !== entity.status) out.status = status;
     if (priority !== entity.priority) out.priority = priority;
-    const currentDueDate = entity.dueAt ? entity.dueAt.slice(0, 10) : "";
+    const currentDueDate = dueDateInputValue(entity.dueAt);
     if (dueDate !== currentDueDate) {
-      out.dueAt = dueDate ? new Date(dueDate).toISOString() : null;
+      out.dueAt = dueDateToIso(dueDate, entity.dueAt, recurrence?.rule.allDay);
     }
     // The server only accepts completedAt on a done task.
     if (entity.kind === "task" && status === "done" && completedAtDirty.current) {
@@ -248,7 +262,7 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
       }
     }
     return out;
-  }, [isEditing, entity, title, body, tags, status, priority, dueDate, completedAtStr]);
+  }, [isEditing, entity, title, body, tags, status, priority, dueDate, completedAtStr, recurrence?.rule.allDay]);
 
   // Whether the entity is a recurring occurrence
   const isRecurringOccurrence =
@@ -359,7 +373,7 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
     setBody(loadedEntity.body);
     setTags(loadedEntity.tags);
     setStatus(loadedEntity.status);
-    setDueDate(loadedEntity.dueAt ? loadedEntity.dueAt.slice(0, 10) : "");
+    setDueDate(dueDateInputValue(loadedEntity.dueAt));
     setPriority(loadedEntity.priority);
     setSaveState("idle");
     setOccurrenceScope("future");
@@ -399,11 +413,13 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
 
   async function saveRecurrence(input: RecurrenceInput, firstDueDate: string) {
     if (!firstDueDate) throw new Error("First due date is required");
-    const currentDueDate = loadedEntity.dueAt ? loadedEntity.dueAt.slice(0, 10) : "";
+    const currentDueDate = dueDateInputValue(loadedEntity.dueAt);
     if (firstDueDate !== currentDueDate) {
       await update.mutateAsync({
         id: loadedEntity.id,
-        fields: { dueAt: new Date(`${firstDueDate}T12:00:00Z`).toISOString() }
+        fields: {
+          dueAt: dueDateToIso(firstDueDate, loadedEntity.dueAt, recurrence?.rule.allDay)
+        }
       });
     }
     await configureRecurrence.mutateAsync({ taskId: loadedEntity.id, input });
@@ -880,8 +896,8 @@ function RepeatMetaValue({
       preset: form.preset as RecurrencePreset,
       interval: form.interval,
       anchor: form.anchor,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      allDay: true
+      timezone: recurrence?.rule.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      allDay: recurrence?.rule.allDay ?? (task?.dueAt ? isDateOnlyIso(task.dueAt) : true)
     };
     if (form.preset === "weekly" && form.byWeekday.length > 0) {
       input.byWeekday = form.byWeekday;
@@ -1202,7 +1218,10 @@ function MetaRow({
                 {dueDate && <ClearButton label="Clear due date" onClick={() => setDueDate("")} />}
               </>
             ) : (
-              <span className={dueDate ? "tabular-nums text-kumo-default" : "text-kumo-placeholder"}>
+              <span
+                className={dueDate ? "tabular-nums text-kumo-default" : "text-kumo-placeholder"}
+                title={task?.dueAt ? exactTime(task.dueAt) : undefined}
+              >
                 {dueDate ? detailDate(dueDate) : "No date"}
               </span>
             )}

@@ -830,6 +830,243 @@ describe("recurrence across members", () => {
   });
 });
 
+describe("recurrence timezone and DST (BOT-336)", () => {
+  function zoneParts(date: Date, timeZone: string) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      weekday: "short",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(date);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+    return {
+      weekday: get("weekday"),
+      date: `${get("year")}-${get("month")}-${get("day")}`,
+      time: `${get("hour")}:${get("minute")}`
+    };
+  }
+
+  beforeEach(async () => {
+    await db.execute(sql`
+      TRUNCATE recurrence_exceptions, recurrence_rules, entities, edges, projects, tokens, sessions, workspace_settings
+      RESTART IDENTITY CASCADE
+    `);
+  });
+
+  it("keeps a weekly NY Wednesday 21:00 rule on NY Wednesday 21:00 across both DST transitions", () => {
+    // 2026-12-16 21:00 EST (Wednesday in America/New_York, Thursday 02:00Z in UTC).
+    const dtstart = new Date("2026-12-17T02:00:00.000Z");
+    const rule = buildRRule({
+      rrule: "FREQ=WEEKLY;BYDAY=WE",
+      dtstart,
+      timezone: "America/New_York"
+    });
+
+    const occurrences = rule.between(
+      new Date("2026-12-16T00:00:00.000Z"),
+      new Date("2027-12-31T23:59:59.000Z"),
+      100
+    );
+    expect(occurrences.length).toBeGreaterThanOrEqual(52);
+    for (const occ of occurrences) {
+      const local = zoneParts(occ, "America/New_York");
+      expect(local.weekday, occ.toISOString()).toBe("Wed");
+      expect(local.time, occ.toISOString()).toBe("21:00");
+    }
+
+    const byIso = new Set(occurrences.map((d) => d.toISOString()));
+    // Winter (EST, UTC-5): Wed 21:00 EST = Thu 02:00Z
+    expect(byIso.has("2026-12-17T02:00:00.000Z")).toBe(true); // Wed Dec 16
+    expect(byIso.has("2026-12-24T02:00:00.000Z")).toBe(true); // Wed Dec 23
+    expect(byIso.has("2027-03-11T02:00:00.000Z")).toBe(true); // Wed Mar 10 (before spring forward)
+    // Summer (EDT, UTC-4): Wed 21:00 EDT = Thu 01:00Z (DST starts 2027-03-14)
+    expect(byIso.has("2027-03-18T01:00:00.000Z")).toBe(true); // Wed Mar 17 (after spring forward)
+    expect(byIso.has("2027-11-04T01:00:00.000Z")).toBe(true); // Wed Nov 3 (before fall back)
+    // Back to winter (EST, UTC-5): DST ends 2027-11-07
+    expect(byIso.has("2027-11-11T02:00:00.000Z")).toBe(true); // Wed Nov 10 (after fall back)
+    // Buggy UTC Wednesday 02:00Z (NY Tuesday 21:00) must never appear
+    expect(byIso.has("2026-12-23T02:00:00.000Z")).toBe(false);
+  });
+
+  it("validates BYDAY usability in the rule's timezone rather than UTC", () => {
+    // Wed 21:00 EST in NY, Thu 02:00Z in UTC.
+    const nyWedUtcThu = new Date("2026-12-17T02:00:00.000Z");
+    expect(assertUsableRRule("FREQ=DAILY;INTERVAL=7;BYDAY=WE", nyWedUtcThu, "America/New_York")).toBe(
+      "FREQ=DAILY;INTERVAL=7;BYDAY=WE"
+    );
+    expect(() => assertUsableRRule("FREQ=DAILY;INTERVAL=7;BYDAY=WE", nyWedUtcThu, "UTC")).toThrow(
+      RecurrenceRuleError
+    );
+  });
+
+  it("handles DST gap, DST fall-back, UTC UNTIL, and positive-offset timezones cleanly", () => {
+    // Spring-forward gap: NY 02:30 on 2027-03-14 jumps 02:00 -> 03:00 (03:30 EDT = 07:30Z).
+    const gapRule = buildRRule({
+      rrule: "FREQ=WEEKLY;BYDAY=SU",
+      dtstart: new Date("2027-03-07T07:30:00.000Z"), // Sun Mar 7 02:30 EST
+      timezone: "America/New_York"
+    });
+    expect(
+      gapRule
+        .between(new Date("2027-03-07T00:00:00Z"), new Date("2027-03-22T00:00:00Z"), 10)
+        .map((d) => d.toISOString())
+    ).toEqual([
+      "2027-03-07T07:30:00.000Z", // 02:30 EST
+      "2027-03-14T07:30:00.000Z", // 03:30 EDT (advanced across gap)
+      "2027-03-21T06:30:00.000Z" // 02:30 EDT
+    ]);
+
+    // Fall-back ambiguous hour: NY 01:30 on 2026-11-01 resolves to first occurrence (01:30 EDT = 05:30Z).
+    const fallBackRule = buildRRule({
+      rrule: "FREQ=WEEKLY;BYDAY=SU",
+      dtstart: new Date("2026-10-25T05:30:00.000Z"), // Sun Oct 25 01:30 EDT
+      timezone: "America/New_York"
+    });
+    expect(
+      fallBackRule
+        .between(new Date("2026-10-25T00:00:00Z"), new Date("2026-11-09T00:00:00Z"), 10)
+        .map((d) => d.toISOString())
+    ).toEqual([
+      "2026-10-25T05:30:00.000Z", // 01:30 EDT
+      "2026-11-01T05:30:00.000Z", // 01:30 EDT (first occurrence)
+      "2026-11-08T06:30:00.000Z" // 01:30 EST
+    ]);
+
+    // UTC UNTIL bound across DST transition is exact.
+    const untilRule = buildRRule({
+      rrule: "FREQ=WEEKLY;BYDAY=WE;UNTIL=20270318T010000Z",
+      dtstart: new Date("2027-03-04T02:00:00.000Z"), // Wed Mar 3 21:00 EST
+      timezone: "America/New_York"
+    });
+    expect(
+      untilRule
+        .between(new Date("2027-03-01T00:00:00Z"), new Date("2027-04-01T00:00:00Z"), 10)
+        .map((d) => d.toISOString())
+    ).toEqual([
+      "2027-03-04T02:00:00.000Z",
+      "2027-03-11T02:00:00.000Z",
+      "2027-03-18T01:00:00.000Z"
+    ]);
+
+    // Positive UTC offset: Asia/Shanghai Mon 02:00 CST = Sun 18:00Z.
+    const shanghaiRule = buildRRule({
+      rrule: "FREQ=WEEKLY;BYDAY=MO",
+      dtstart: new Date("2026-12-20T18:00:00.000Z"), // Mon Dec 21 02:00 CST
+      timezone: "Asia/Shanghai"
+    });
+    expect(shanghaiRule.first(new Date("2026-12-20T18:00:00.000Z"))?.toISOString()).toBe(
+      "2026-12-27T18:00:00.000Z"
+    );
+  });
+
+  it("materializes, completes, and previews NY Wednesday 21:00 recurrences on NY Wednesdays across DST", async () => {
+    const p = await createProject(S, db, { key: "NYTZ", name: "NY Meeting" });
+    // Wed 2026-12-16 21:00 EST = Thu 2026-12-17T02:00:00Z
+    const seed = await task(p.id, new Date("2026-12-17T02:00:00.000Z"), "Weekly NY 9pm call");
+    const rule = await createRecurrenceRule(S, db, seed.id, {
+      rrule: "FREQ=WEEKLY;BYDAY=WE",
+      interval: 1,
+      timezone: "America/New_York",
+      allDay: false,
+      anchor: "scheduled"
+    });
+    // Next occurrence must be Wed 2026-12-23 21:00 EST (2026-12-24T02:00Z), not Tue Dec 22.
+    expect(rule.nextOccurrenceAt?.toISOString()).toBe("2026-12-24T02:00:00.000Z");
+
+    // Completing occurrence 1 right after the meeting advances to Wed 2026-12-23 21:00 EST.
+    await update(S, db, seed.id, {
+      status: "done",
+      completedAt: new Date("2026-12-17T03:13:00.000Z")
+    });
+    const afterComplete = await occurrencesOf(rule.id);
+    expect(afterComplete.map((e) => e.dueAt?.toISOString())).toEqual([
+      "2026-12-17T02:00:00.000Z",
+      "2026-12-24T02:00:00.000Z"
+    ]);
+
+    // Virtual occurrences across the next upcoming US DST transition stay on NY Wed 21:00.
+    // Pick March (spring-forward) when we are in Nov-Feb, otherwise November (fall-back),
+    // so the preview window is always strictly in the future and well under 366 days.
+    const now = new Date();
+    const month = now.getUTCMonth();
+    const useSpring = month < 2 || month >= 10;
+    const dstYear = now.getUTCFullYear() + (month >= 10 ? 1 : 0);
+    const dstStart = new Date(Date.UTC(dstYear, useSpring ? 2 : 10, 1, 0, 0, 0));
+    const dstEnd = new Date(Date.UTC(dstYear, useSpring ? 3 : 11, 2, 0, 0, 0));
+    const range = await tasksRange(S, db, {
+      from: dstStart,
+      to: dstEnd,
+      projectIds: [p.id],
+      includeBacklog: false,
+      includeDone: false,
+      includeVirtualRecurrences: true
+    });
+    expect(range.virtualOccurrences.length).toBeGreaterThanOrEqual(4);
+    const utcHours = new Set<number>();
+    for (const v of range.virtualOccurrences) {
+      const d = new Date(v.dueAt);
+      const local = zoneParts(d, "America/New_York");
+      expect(local.weekday, v.dueAt).toBe("Wed");
+      expect(local.time, v.dueAt).toBe("21:00");
+      utcHours.add(d.getUTCHours());
+    }
+    // The DST transition month spans both EST (02:00Z) and EDT (01:00Z).
+    expect(utcHours).toEqual(new Set([1, 2]));
+
+    // Materializer spanning the March DST jump produces occurrences at 02:00Z then 01:00Z.
+    const dstSeed = await task(p.id, new Date("2027-03-04T02:00:00.000Z"), "DST materialize");
+    const dstRule = await createRecurrenceRule(S, db, dstSeed.id, {
+      rrule: "FREQ=WEEKLY;BYDAY=WE",
+      interval: 1,
+      timezone: "America/New_York",
+      allDay: false,
+      anchor: "scheduled"
+    });
+    const materialized = await materializeScheduledRecurrences(
+      db,
+      new Date("2027-03-26T00:00:00.000Z"),
+      50
+    );
+    const dstCreated = materialized.filter(
+      (e) => (e.metadata as { recurrence?: { ruleId?: string } }).recurrence?.ruleId === dstRule.id
+    );
+    expect(dstCreated.map((e) => e.dueAt?.toISOString())).toEqual([
+      "2027-03-11T02:00:00.000Z", // Wed Mar 10 21:00 EST
+      "2027-03-18T01:00:00.000Z", // Wed Mar 17 21:00 EDT
+      "2027-03-25T01:00:00.000Z" // Wed Mar 24 21:00 EDT
+    ]);
+  });
+
+  it("keeps all-day NY weekly tasks at noon UTC on the right weekday across DST", async () => {
+    const p = await createProject(S, db, { key: "NYAD", name: "NY All Day" });
+    // Summer Monday noon UTC (08:00 EDT)
+    const seed = await task(p.id, new Date("2026-06-29T12:00:00.000Z"), "Monday standup");
+    const rule = await createRecurrenceRule(S, db, seed.id, {
+      rrule: "FREQ=WEEKLY;BYDAY=MO",
+      interval: 1,
+      timezone: "America/New_York",
+      allDay: true,
+      anchor: "scheduled"
+    });
+    const materialized = await materializeScheduledRecurrences(
+      db,
+      new Date("2026-12-29T00:00:00.000Z"),
+      50
+    );
+    expect(materialized.length).toBeGreaterThan(0);
+    for (const occ of materialized) {
+      expect(occ.dueAt?.getUTCHours()).toBe(12);
+      expect(zoneParts(occ.dueAt!, "America/New_York").weekday).toBe("Mon");
+    }
+    const row = await ruleRow(rule.id);
+    expect(row.nextOccurrenceAt?.toISOString()).toBe("2027-01-04T12:00:00.000Z");
+  });
+});
+
 afterAll(async () => {
   await pool.end();
 });
