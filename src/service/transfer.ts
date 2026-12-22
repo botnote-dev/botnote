@@ -743,7 +743,7 @@ class Importer {
     const usable = new Map<string, string>();
     fresh = fresh.filter((r) => {
       try {
-        usable.set(r.id, assertUsableRRule(r.rrule, r.dtstart));
+        usable.set(r.id, assertUsableRRule(r.rrule, r.dtstart, r.timezone));
         return true;
       } catch (err) {
         if (!(err instanceof RecurrenceRuleError)) throw err;
