@@ -8,19 +8,5 @@
   },
   "homepage": "https://botnote.net",
   "repository": "https://github.com/botnote-dev/botnote",
-  "license": "MIT",
-  "userConfig": {
-    "botnote_url": {
-      "type": "string",
-      "title": "botnote daemon URL",
-      "description": "Base URL of your botnote daemon, without a trailing slash, e.g. https://botnote.example.com. The default is a daemon on this machine. For any other URL also set botnote_token.",
-      "default": "http://127.0.0.1:4280"
-    },
-    "botnote_token": {
-      "type": "string",
-      "title": "API bearer token",
-      "description": "Required for any daemon that is not on this machine. Generate one in Settings -> API tokens. Leave empty for a local daemon that trusts loopback.",
-      "sensitive": true
-    }
-  }
+  "license": "MIT"
 }

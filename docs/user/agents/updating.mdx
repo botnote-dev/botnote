@@ -11,16 +11,17 @@ Third-party marketplaces do not auto-update plugins.
 
 ## How botnote warns you
 
-The Claude Code plugin (both `.mcp.json` and `session-hook.mjs`) and the Cursor
-plugin (`.cursor-plugin/plugin.json`) send their installed version on every
-request in the `X-Botnote-Plugin-Version` header.
+The Claude Code session hooks (`session-hook.mjs`) and the Cursor plugin
+(`.cursor-plugin/plugin.json`) send their installed version on every request in
+the `X-Botnote-Plugin-Version` header.
 
 When the daemon handles an opening brief request and that version is **at least
 one minor version behind the daemon within the same major version** (for
 example plugin `0.4.x` against server `0.5.x`), it prepends a one-line notice
 naming both versions in three places:
 
-- the `opening_brief` MCP tool output,
+- the `opening_brief` MCP tool output (Cursor only: the Claude Code MCP
+  connection is registered outside the plugin and sends no version),
 - `POST /v1/opening-brief` and `POST /v1/projects/:id/opening-brief` (at the
   top of `markdown` and in the `pluginNotice` JSON field), and
 - the Claude Code `SessionStart` hook output.

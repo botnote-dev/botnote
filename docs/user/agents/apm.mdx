@@ -4,9 +4,10 @@ description: Install the botnote skills, hooks and MCP server into Claude Code, 
 ---
 
 [APM](https://github.com/microsoft/apm) (Agent Package Manager) deploys agent
-packages and MCP servers to several coding agents from one manifest. Use it
-when you already keep your agent setup in `~/.apm/apm.yml`. Otherwise
-[`botnote setup`](./index.mdx) is shorter.
+packages and MCP servers to several coding agents from one manifest. It
+installs the same plugin as [`botnote setup`](./index.mdx). Use it when you
+already keep your agent setup in `~/.apm/apm.yml`, or when you want
+Antigravity covered as well.
 
 The steps below were tested with APM 1.0.0.
 
@@ -22,7 +23,7 @@ targets:
   - antigravity
 dependencies:
   apm:
-    - botnote-dev/botnote/plugins/botnote-apm
+    - botnote-dev/botnote/plugins/botnote
   mcp:
     - name: botnote
       registry: false
@@ -54,9 +55,11 @@ read it each time they start.
 | Codex | Yes, token read from `BOTNOTE_TOKEN` at start | Yes | Yes | Installed, not verified |
 | Antigravity | Yes, token written into the config file | Yes | No | No |
 
-- **Claude Code** loads `plugins/botnote-apm` as a plugin from
-  `~/.agents/plugins/`. The MCP server is registered in `~/.claude.json`, so its
-  tools are named `mcp__botnote__*`.
+- **Claude Code** loads the plugin from `~/.agents/plugins/`. The MCP server is
+  registered in `~/.claude.json`, the same place `botnote setup` puts it.
+- **Session hooks** do not read the MCP entry. For an instance that is not on
+  this machine, also export `BOTNOTE_URL` (the base URL, without `/mcp`) next
+  to `BOTNOTE_TOKEN`.
 - **Antigravity** has no variable expansion for headers, so APM writes the
   token itself into `~/.gemini/config/mcp_config.json`. If `BOTNOTE_TOKEN` is
   not set when you run `apm install -g`, the file gets the literal text
@@ -72,19 +75,15 @@ read it each time they start.
 
 ## Do not install botnote twice
 
-`plugins/botnote-apm` is a generated copy of the regular plugin without its MCP
-server and install-time options. Use one route per agent:
-
-- If you installed with `botnote setup` or a plugin marketplace, run
-  `npx botnote setup --remove` (or uninstall the plugin) before `apm install -g`.
-- Do not list `botnote-dev/botnote/plugins/botnote` in `apm.yml`. APM skips it
-  for Claude Code because it asks for options at install time.
+Use one route per agent. If you installed with `botnote setup` or a plugin
+marketplace, run `npx botnote setup --remove` (or uninstall the plugin and
+remove the `botnote` MCP server) before `apm install -g`.
 
 ## Update and remove
 
 ```bash
-apm update -g                                              # newer plugin version
-apm uninstall -g botnote-dev/botnote/plugins/botnote-apm   # remove the plugin
+apm update -g                                          # newer plugin version
+apm uninstall -g botnote-dev/botnote/plugins/botnote   # remove the plugin
 ```
 
 To remove the MCP server, delete its entry from `apm.yml` and run

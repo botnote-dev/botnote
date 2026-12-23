@@ -160,39 +160,34 @@ describe("opening brief of a server newer than the plugin", () => {
   });
 });
 
-describe("APM variant of the plugin", () => {
-  const variant = path.join(ROOT, "plugins/botnote-apm");
-
-  it("is the generated copy of plugins/botnote, without userConfig or an MCP server", async () => {
-    await run("node", ["scripts/sync-apm-plugin.mjs", "--check"], { cwd: ROOT });
-    const manifest = JSON.parse(readFileSync(path.join(variant, ".claude-plugin/plugin.json"), "utf8"));
-    expect(manifest.version).toBe(pluginVersion);
-    expect(manifest.name).toBe("botnote");
+describe("Claude Code plugin manifest", () => {
+  // APM refuses a plugin with userConfig, and one that declared its own MCP
+  // server would register botnote a second time next to setup's or APM's.
+  it("asks for no options and declares no MCP server", () => {
+    const plugin = path.join(ROOT, "plugins/botnote");
+    const manifest = JSON.parse(readFileSync(path.join(plugin, ".claude-plugin/plugin.json"), "utf8"));
     expect(manifest).not.toHaveProperty("userConfig");
     expect(manifest).not.toHaveProperty("mcpServers");
-    expect(existsSync(path.join(variant, ".mcp.json"))).toBe(false);
+    expect(existsSync(path.join(plugin, ".mcp.json"))).toBe(false);
   });
 
-  it("its PostToolUse hook matches the server under both of its names", () => {
-    const hooks = JSON.parse(readFileSync(path.join(variant, "hooks/hooks.json"), "utf8"));
+  it("its PostToolUse hook matches the botnote server and no other", () => {
+    const hooks = JSON.parse(readFileSync(path.join(ROOT, "plugins/botnote/hooks/hooks.json"), "utf8"));
     const matcher = new RegExp(`^(?:${hooks.hooks.PostToolUse[0].matcher})$`);
     expect(matcher.test("mcp__botnote__add_worklog")).toBe(true);
-    expect(matcher.test("mcp__plugin_botnote_botnote__add_worklog")).toBe(true);
     expect(matcher.test("mcp__other__add_worklog")).toBe(false);
   });
 });
 
 describe("plugin version sources", () => {
-  it("the MCP configs carry the manifest version, and the release check covers them", async () => {
-    const claude = JSON.parse(readFileSync(path.join(ROOT, "plugins/botnote/.mcp.json"), "utf8"));
+  it("the Cursor MCP config carries the manifest version, and the release check covers it", async () => {
     const cursor = JSON.parse(readFileSync(path.join(ROOT, "plugins/botnote/.cursor-plugin/plugin.json"), "utf8"));
-    expect(claude.mcpServers.botnote.headers[HEADER]).toBe(pluginVersion);
     expect(cursor.mcpServers.botnote.headers[HEADER]).toBe(pluginVersion);
     await run("node", ["scripts/check-plugin-versions.mjs"], { cwd: ROOT });
     const check = readFileSync(path.join(ROOT, "scripts/check-plugin-versions.mjs"), "utf8");
     const sync = readFileSync(path.join(ROOT, "scripts/sync-plugin-versions.mjs"), "utf8");
     for (const script of [check, sync]) {
-      expect(script.match(new RegExp(`headers\\.${HEADER}`, "g"))).toHaveLength(2);
+      expect(script.match(new RegExp(`headers\\.${HEADER}`, "g"))).toHaveLength(1);
     }
   });
 });

@@ -399,7 +399,7 @@ describe.runIf(posix)("I-9: the session hook keeps its state to the user", () =>
     });
   }
 
-  const TOOL = "mcp__plugin_botnote_botnote__";
+  const TOOL = "mcp__botnote__";
   const inProgress = { tool_name: `${TOOL}update_entity`, tool_input: { id: "BOT-7", status: "in_progress" } };
 
   it("creates the session directory 0700 and the state file 0600", async () => {

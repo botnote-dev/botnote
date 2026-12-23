@@ -48,7 +48,7 @@ and write attribution match the caller.
 | `Authorization` | When auth is enforced | `Bearer bn_...` API token. |
 | `Content-Type` | Yes | `application/json`. |
 | `Accept` | Yes | `application/json, text/event-stream` (standard Streamable HTTP; replies are `application/json`). |
-| `X-Botnote-Plugin-Version` | No | Installed plugin semver (sent by the Claude Code and Cursor plugins and session hooks). Replayed to `POST /v1/opening-brief`: if the plugin is at least one minor version behind the server within the same major version, the brief starts with an update notice. Patch differences, newer plugins and missing headers stay silent. See [Updating the plugin](../agents/updating.mdx). |
+| `X-Botnote-Plugin-Version` | No | Installed plugin semver (sent by the Cursor plugin; the Claude Code session hooks send it on their REST requests). Replayed to `POST /v1/opening-brief`: if the plugin is at least one minor version behind the server within the same major version, the brief starts with an update notice. Patch differences, newer plugins and missing headers stay silent. See [Updating the plugin](../agents/updating.mdx). |
 
 ## Server instructions
 

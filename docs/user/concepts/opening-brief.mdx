@@ -53,7 +53,7 @@ Because the brief is injected at the start of every session, botnote bounds each
 
 ## Plugin-version notice
 
-Plugin clients that send the `X-Botnote-Plugin-Version` header (Claude Code and Cursor) have their version checked against the server on every opening brief request.
+Plugin clients that send the `X-Botnote-Plugin-Version` header (the Claude Code session hooks and the Cursor plugin) have their version checked against the server on every opening brief request.
 
 If the plugin is at least one minor version behind the daemon within the same major version (for example, plugin `0.3.x` against server `0.4.x`), the server prepends a one-line update notice to the Markdown brief (and includes it as `pluginNotice` in REST responses). Patch-level differences, newer plugins, and requests without the header add nothing. The Claude Code `SessionStart` hook keeps the notice outside its 9,000-character cap so it is never cut off. See [Updating the plugin](../agents/updating.mdx).
 

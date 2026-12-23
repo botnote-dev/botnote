@@ -37,8 +37,6 @@ packages/cli/       # npm `botnote`, MIT
   src/mcp/          # MCP server — an HTTP client of the REST API, exported as
                     # the Streamable HTTP handler the daemon mounts at /mcp
 plugins/botnote/    # Claude Code / Codex / Cursor plugin + skills, MIT
-plugins/botnote-apm/  # generated copy for APM installs: edit plugins/botnote,
-                    # then run `pnpm sync:apm-plugin`
 ```
 
 REST and MCP MUST share the service layer: MCP tools call the REST API, which

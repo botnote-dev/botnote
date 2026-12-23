@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -129,10 +128,6 @@ export function writeJsonWithBackup(file: string, value: JsonObject, opts: Write
   writeWithBackup(file, `${JSON.stringify(value, null, 2)}\n`, opts);
 }
 
-export function sha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
-}
-
 /** Numeric dotted comparison; a pre-release suffix is ignored. */
 export function compareVersions(a: string, b: string): number {
   const parts = (v: string) => v.split("-")[0]!.split(".").map((n) => Number.parseInt(n, 10) || 0);
@@ -208,8 +203,6 @@ export interface AgentRecord {
   mcp?: boolean;
   /** Daemon URL the agent was pointed at. */
   url?: string;
-  /** sha256 of the token handed to the agent, to notice a rotated token without storing it twice. */
-  tokenHash?: string;
 }
 
 export type SetupRecords = Record<string, AgentRecord>;

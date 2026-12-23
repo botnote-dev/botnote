@@ -1,6 +1,5 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { DEFAULT_BASE_URL } from "../config.js";
 import {
   type AgentRecord,
   type JsonObject,
@@ -13,7 +12,6 @@ import {
   readText,
   removeTomlTable,
   setTomlTable,
-  sha256,
   tildePath,
   tomlQuote,
   tomlString,
@@ -128,6 +126,38 @@ function worst(states: AgentState[]): AgentState {
   return states.includes("outdated") ? "outdated" : "installed";
 }
 
+interface McpState {
+  ok: boolean;
+  exists: boolean;
+  detail: string;
+}
+
+/** The `mcpServers.botnote` entry of a client's JSON config (Claude Code, Cursor). */
+function jsonMcpEntry(file: JsonObject | null): JsonObject | null {
+  const servers = isObject(file?.mcpServers) ? file.mcpServers : {};
+  return isObject(servers.botnote) ? servers.botnote : null;
+}
+
+function jsonMcp(target: Target, file: JsonObject | null): McpState {
+  const entry = jsonMcpEntry(file);
+  if (!entry) return { ok: false, exists: false, detail: "MCP server botnote is not configured" };
+  if (entry.url !== target.mcpUrl) {
+    return {
+      ok: false,
+      exists: true,
+      detail: `MCP server points at ${typeof entry.url === "string" ? entry.url : "(no url)"}, expected ${target.mcpUrl}`
+    };
+  }
+  const headers = isObject(entry.headers) ? entry.headers : {};
+  if (target.token && headers.Authorization !== `Bearer ${target.token}`) {
+    if (typeof headers.Authorization === "string" && headers.Authorization.includes("${")) {
+      return { ok: true, exists: true, detail: `MCP server ${target.mcpUrl} reads its token from the environment; left as is` };
+    }
+    return { ok: false, exists: true, detail: "MCP server sends no token or a different one" };
+  }
+  return { ok: true, exists: true, detail: `MCP server ${target.mcpUrl}` };
+}
+
 // ----- Claude Code -----
 
 const CLAUDE_PLUGIN = "botnote@botnote";
@@ -151,42 +181,20 @@ function claudePlugin(ctx: AgentContext): { installed: boolean; version?: string
   return { installed: true, version: versions.at(-1) };
 }
 
-function claudeSettingsPath(ctx: AgentContext): string {
-  return path.join(claudeDir(ctx), "settings.json");
+/** Claude Code keeps user-scope MCP servers in this file. */
+function claudeJsonPath(ctx: AgentContext): string {
+  return path.join(ctx.env.CLAUDE_CONFIG_DIR || ctx.home, ".claude.json");
 }
 
-function claudeConfiguredUrl(ctx: AgentContext): string {
-  const settings = readJsonLenient(claudeSettingsPath(ctx));
-  const configs = isObject(settings?.pluginConfigs) ? settings.pluginConfigs : {};
-  const entry = isObject(configs[CLAUDE_PLUGIN]) ? configs[CLAUDE_PLUGIN] : {};
-  const options = isObject(entry.options) ? entry.options : {};
-  return typeof options.botnote_url === "string" && options.botnote_url
-    ? options.botnote_url.replace(/\/+$/, "")
-    : DEFAULT_BASE_URL;
-}
+const CLAUDE_MCP_ARGS = ["mcp", "add-json", "botnote", "-", "--scope", "user"];
+const CLAUDE_MCP_REMOVE_ARGS = ["mcp", "remove", "botnote", "--scope", "user"];
 
-function writeClaudeUrl(ctx: AgentContext, url: string): void {
-  const file = claudeSettingsPath(ctx);
-  const settings = readJsonObject(file) ?? {};
-  const configs: JsonObject = isObject(settings.pluginConfigs) ? settings.pluginConfigs : {};
-  const entry: JsonObject = isObject(configs[CLAUDE_PLUGIN]) ? (configs[CLAUDE_PLUGIN] as JsonObject) : {};
-  const options: JsonObject = isObject(entry.options) ? entry.options : {};
-  options.botnote_url = url;
-  entry.options = options;
-  configs[CLAUDE_PLUGIN] = entry;
-  settings.pluginConfigs = configs;
-  writeJsonWithBackup(file, settings);
+function claudeMcp(ctx: AgentContext, target: Target): McpState {
+  return jsonMcp(target, readJsonLenient(claudeJsonPath(ctx)));
 }
 
 function claudeNotes(ctx: AgentContext): string[] {
-  const notes = standaloneSkills(ctx, [path.join(claudeDir(ctx), "skills")]);
-  const global = readJsonLenient(path.join(ctx.home, ".claude.json"));
-  if (isObject(global?.mcpServers) && global.mcpServers.botnote) {
-    notes.push(
-      "a separate MCP server named botnote is configured next to the plugin's own; remove it with `claude mcp remove botnote`."
-    );
-  }
-  return notes;
+  return standaloneSkills(ctx, [path.join(claudeDir(ctx), "skills")]);
 }
 
 const claudeCode: Agent = {
@@ -196,33 +204,28 @@ const claudeCode: Agent = {
 
   status(ctx, target) {
     const plugin = claudePlugin(ctx);
+    const mcp = claudeMcp(ctx, target);
+    const states: AgentState[] = [];
+    const details: string[] = [];
     if (!plugin.installed) {
-      return { state: "not installed", details: [`plugin ${CLAUDE_PLUGIN} is not installed`] };
+      states.push("not installed");
+      details.push(`plugin ${CLAUDE_PLUGIN} (skills and session hooks) is not installed`);
+    } else {
+      details.push(`plugin ${CLAUDE_PLUGIN} ${plugin.version ?? "(version unknown)"}`);
+      if (plugin.version && compareVersions(plugin.version, ctx.version) < 0) {
+        states.push("outdated");
+        details.push(`this CLI is ${ctx.version}`);
+      }
     }
-    const states: AgentState[] = ["installed"];
-    const details = [`plugin ${CLAUDE_PLUGIN} ${plugin.version ?? "(version unknown)"}`];
-    if (plugin.version && compareVersions(plugin.version, ctx.version) < 0) {
-      states.push("outdated");
-      details.push(`this CLI is ${ctx.version}`);
-    }
-    const url = claudeConfiguredUrl(ctx);
-    if (url !== target.url) {
-      states.push("outdated");
-      details.push(`plugin points at ${url}, expected ${target.url}`);
-    }
-    const known = ctx.records["claude-code"]?.tokenHash;
-    if (target.token && known && known !== sha256(target.token)) {
-      states.push("outdated");
-      details.push("plugin holds a different token than the saved one");
-    }
-    return { state: worst(states), details: [...details, ...claudeNotes(ctx)] };
+    if (!mcp.ok) states.push(mcp.exists ? "outdated" : "not installed");
+    details.push(mcp.detail);
+    return { state: worst(states), details: [...details, ...(plugin.installed ? claudeNotes(ctx) : [])] };
   },
 
   plan(ctx, target) {
     const plan = emptyPlan();
     const hasCli = which("claude", ctx.env) !== null;
     const plugin = claudePlugin(ctx);
-    const rec = ctx.records["claude-code"] ?? {};
     plan.notes.push(...claudeNotes(ctx));
 
     if (!plugin.installed) {
@@ -230,25 +233,25 @@ const claudeCode: Agent = {
         plan.problems.push(
           "the claude command is not on PATH, so the plugin cannot be installed from here. In Claude Code run: /plugin marketplace add botnote-dev/botnote, then /plugin install botnote@botnote"
         );
-        return plan;
-      }
-      const marketplaces = readJsonLenient(path.join(claudeDir(ctx), "plugins", "known_marketplaces.json"));
-      if (!marketplaces?.[CLAUDE_MARKETPLACE]) {
+      } else {
+        const marketplaces = readJsonLenient(path.join(claudeDir(ctx), "plugins", "known_marketplaces.json"));
+        if (!marketplaces?.[CLAUDE_MARKETPLACE]) {
+          plan.steps.push({
+            label: `claude plugin marketplace add ${CLAUDE_MARKETPLACE_SOURCE}`,
+            run: () => {
+              run(ctx, "claude", ["plugin", "marketplace", "add", CLAUDE_MARKETPLACE_SOURCE]);
+              record(ctx, "claude-code").marketplace = true;
+            }
+          });
+        }
         plan.steps.push({
-          label: `claude plugin marketplace add ${CLAUDE_MARKETPLACE_SOURCE}`,
+          label: `claude plugin install ${CLAUDE_PLUGIN}  (skills and session hooks)`,
           run: () => {
-            run(ctx, "claude", ["plugin", "marketplace", "add", CLAUDE_MARKETPLACE_SOURCE]);
-            record(ctx, "claude-code").marketplace = true;
+            run(ctx, "claude", ["plugin", "install", CLAUDE_PLUGIN]);
+            record(ctx, "claude-code").plugin = true;
           }
         });
       }
-      plan.steps.push({
-        label: `claude plugin install ${CLAUDE_PLUGIN}  (MCP server, skills and session hooks)`,
-        run: () => {
-          run(ctx, "claude", ["plugin", "install", CLAUDE_PLUGIN]);
-          record(ctx, "claude-code").plugin = true;
-        }
-      });
     } else if (plugin.version && compareVersions(plugin.version, ctx.version) < 0) {
       if (hasCli) {
         plan.steps.push(
@@ -270,30 +273,47 @@ const claudeCode: Agent = {
       plan.notes.push(`plugin ${CLAUDE_PLUGIN}${plugin.version ? ` ${plugin.version}` : ""} is already installed; left as is.`);
     }
 
-    const tokenHash = target.token ? sha256(target.token) : undefined;
-    const urlDiffers = (plugin.installed ? claudeConfiguredUrl(ctx) : DEFAULT_BASE_URL) !== target.url;
-    if (urlDiffers || tokenHash !== rec.tokenHash) {
-      const values: Record<string, string> = { botnote_url: target.url };
-      if (target.token || rec.tokenHash) values.botnote_token = target.token ?? "";
-      plan.steps.push({
-        label: `claude plugin configure ${CLAUDE_PLUGIN} --values-stdin  (daemon URL${target.token ? " and token, kept in Claude Code's credential store" : ""})`,
-        run: () => {
-          try {
-            run(ctx, "claude", ["plugin", "configure", CLAUDE_PLUGIN, "--values-stdin"], JSON.stringify(values));
-          } catch (err) {
-            if (target.token) {
+    const mcp = claudeMcp(ctx, target);
+    if (mcp.ok) {
+      plan.notes.push(`${mcp.detail}.`);
+    } else if (!hasCli) {
+      plan.problems.push(
+        `the claude command is not on PATH, so the MCP server cannot be registered from here. Later run: claude mcp add --transport http --scope user botnote ${target.mcpUrl}${target.token ? ' --header "Authorization: Bearer <token>"' : ""}`
+      );
+    } else {
+      if (mcp.exists) {
+        plan.steps.push({
+          label: `claude ${CLAUDE_MCP_REMOVE_ARGS.join(" ")}  (${mcp.detail})`,
+          run: () => run(ctx, "claude", CLAUDE_MCP_REMOVE_ARGS)
+        });
+      }
+      const done = () => Object.assign(record(ctx, "claude-code"), { mcp: true, url: target.url });
+      if (!target.token) {
+        const args = ["mcp", "add", "--transport", "http", "--scope", "user", "botnote", target.mcpUrl];
+        plan.steps.push({
+          label: `claude ${args.join(" ")}`,
+          run: () => {
+            run(ctx, "claude", args);
+            done();
+          }
+        });
+      } else {
+        // The entry goes in on stdin so that the token never shows on a command line.
+        const entry = { type: "http", url: target.mcpUrl, headers: { Authorization: `Bearer ${target.token}` } };
+        plan.steps.push({
+          label: `claude ${CLAUDE_MCP_ARGS.join(" ")}  (MCP server ${target.mcpUrl} and token)`,
+          run: () => {
+            try {
+              run(ctx, "claude", CLAUDE_MCP_ARGS, JSON.stringify(entry));
+            } catch (err) {
               throw new Error(
-                `${err instanceof Error ? err.message : String(err)}. Claude Code takes plugin options from a script since 2.1.285: update Claude Code and run setup again, or enter the URL and token with /plugin configure botnote.`
+                `${err instanceof Error ? err.message : String(err)}. Claude Code refuses this inside one of its own sessions: run setup from a plain terminal. Or register the server yourself: claude mcp add --transport http --scope user botnote ${target.mcpUrl} --header "Authorization: Bearer <token>"`
               );
             }
-            writeClaudeUrl(ctx, target.url);
+            done();
           }
-          const r = record(ctx, "claude-code");
-          r.url = target.url;
-          if (tokenHash) r.tokenHash = tokenHash;
-          else delete r.tokenHash;
-        }
-      });
+        });
+      }
     }
     return plan;
   },
@@ -302,6 +322,15 @@ const claudeCode: Agent = {
     const plan = emptyPlan();
     const rec = ctx.records["claude-code"];
     if (!rec) return plan;
+    if (rec.mcp) {
+      plan.steps.push({
+        label: `claude ${CLAUDE_MCP_REMOVE_ARGS.join(" ")}`,
+        run: () => {
+          if (jsonMcpEntry(readJsonLenient(claudeJsonPath(ctx)))) run(ctx, "claude", CLAUDE_MCP_REMOVE_ARGS);
+          delete rec.mcp;
+        }
+      });
+    }
     if (rec.plugin) {
       plan.steps.push({
         label: `claude plugin uninstall ${CLAUDE_PLUGIN}`,
@@ -363,12 +392,6 @@ function codexPlugin(ctx: AgentContext): { installed: boolean; version?: string 
     // no cache directory: installed, version unknown
   }
   return { installed: true, version: versions.at(-1) };
-}
-
-interface McpState {
-  ok: boolean;
-  exists: boolean;
-  detail: string;
 }
 
 function codexMcp(ctx: AgentContext, target: Target): McpState {
@@ -578,31 +601,6 @@ function cursorPluginInstalled(ctx: AgentContext): boolean {
   return walk(path.join(cursorDir(ctx), "plugins"), 5);
 }
 
-function cursorEntry(file: JsonObject | null): JsonObject | null {
-  const servers = isObject(file?.mcpServers) ? file.mcpServers : {};
-  return isObject(servers.botnote) ? servers.botnote : null;
-}
-
-function cursorMcp(ctx: AgentContext, target: Target, file: JsonObject | null): McpState {
-  const entry = cursorEntry(file);
-  if (!entry) return { ok: false, exists: false, detail: "MCP server botnote is not configured" };
-  if (entry.url !== target.mcpUrl) {
-    return {
-      ok: false,
-      exists: true,
-      detail: `MCP server points at ${typeof entry.url === "string" ? entry.url : "(no url)"}, expected ${target.mcpUrl}`
-    };
-  }
-  const headers = isObject(entry.headers) ? entry.headers : {};
-  if (target.token && headers.Authorization !== `Bearer ${target.token}`) {
-    if (typeof headers.Authorization === "string" && headers.Authorization.includes("${")) {
-      return { ok: true, exists: true, detail: `MCP server ${target.mcpUrl} reads its token from the environment; left as is` };
-    }
-    return { ok: false, exists: true, detail: "MCP server sends no token or a different one" };
-  }
-  return { ok: true, exists: true, detail: `MCP server ${target.mcpUrl}` };
-}
-
 function writeCursorEntry(ctx: AgentContext, entry: JsonObject | null, secret: boolean): void {
   const file = cursorMcpPath(ctx);
   const json = readJsonObject(file) ?? {};
@@ -623,7 +621,7 @@ const cursor: Agent = {
 
   status(ctx, target) {
     if (cursorPluginInstalled(ctx)) {
-      const duplicate = cursorEntry(readJsonLenient(cursorMcpPath(ctx))) !== null;
+      const duplicate = jsonMcpEntry(readJsonLenient(cursorMcpPath(ctx))) !== null;
       return {
         state: duplicate ? "outdated" : "installed",
         details: [
@@ -632,7 +630,7 @@ const cursor: Agent = {
         ]
       };
     }
-    const mcp = cursorMcp(ctx, target, readJsonLenient(cursorMcpPath(ctx)));
+    const mcp = jsonMcp(target, readJsonLenient(cursorMcpPath(ctx)));
     if (!mcp.ok) return { state: mcp.exists ? "outdated" : "not installed", details: [mcp.detail] };
     return { state: "installed", details: [mcp.detail, CURSOR_PLUGIN_HINT] };
   },
@@ -646,7 +644,7 @@ const cursor: Agent = {
       plan.notes.push(
         "the botnote plugin is installed and brings its own MCP server; set its URL and token under Plugins -> Configure."
       );
-      if (!cursorEntry(json)) return plan;
+      if (!jsonMcpEntry(json)) return plan;
       if (ctx.records.cursor?.mcp) {
         plan.steps.push({
           label: `remove the duplicate botnote entry from ${shown}`,
@@ -660,14 +658,14 @@ const cursor: Agent = {
       }
       return plan;
     }
-    const mcp = cursorMcp(ctx, target, json);
+    const mcp = jsonMcp(target, json);
     if (mcp.ok) {
       plan.notes.push(`${mcp.detail}.`);
     } else {
       plan.steps.push({
         label: `${mcp.exists ? "update" : "add"} mcpServers.botnote in ${shown}${target.token ? " (URL and token)" : ""}`,
         run: () => {
-          const previous = cursorEntry(readJsonObject(file)) ?? {};
+          const previous = jsonMcpEntry(readJsonObject(file)) ?? {};
           const entry: JsonObject = { ...previous, url: target.mcpUrl };
           if (target.token) {
             entry.headers = {
@@ -692,7 +690,7 @@ const cursor: Agent = {
       plan.steps.push({
         label: `remove mcpServers.botnote from ${tildePath(cursorMcpPath(ctx), ctx.env)}`,
         run: () => {
-          if (cursorEntry(readJsonObject(cursorMcpPath(ctx)))) writeCursorEntry(ctx, null, false);
+          if (jsonMcpEntry(readJsonObject(cursorMcpPath(ctx)))) writeCursorEntry(ctx, null, false);
         }
       });
     }
