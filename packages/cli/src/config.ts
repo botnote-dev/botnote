@@ -3,14 +3,13 @@
  *
  * Every client surface (CLI, session hooks) falls back to
  * the local daemon. A remote instance is always an explicit choice: config.json
- * written by `botnote login`, BOTNOTE_URL, or the plugin's userConfig.
+ * written by `botnote login` or BOTNOTE_URL.
  */
 
 export const DEFAULT_PORT = 4280;
 export const DEFAULT_BASE_URL = `http://127.0.0.1:${DEFAULT_PORT}`;
 
-/** Env lookup that treats an empty string the same as unset. Plugin hosts
- *  substitute `${user_config.x}` with "" when the user left it blank. */
+/** Env lookup that treats an empty string the same as unset. */
 export function envValue(raw: string | undefined): string | undefined {
   const v = raw?.trim();
   return v ? v : undefined;

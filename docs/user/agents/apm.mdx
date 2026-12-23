@@ -1,0 +1,90 @@
+---
+title: Install with APM
+description: Install the botnote skills, hooks and MCP server into Claude Code, Codex and Antigravity from one apm.yml with Microsoft's Agent Package Manager.
+---
+
+[APM](https://github.com/microsoft/apm) (Agent Package Manager) deploys agent
+packages and MCP servers to several coding agents from one manifest. It
+installs the same plugin as [`botnote setup`](./index.mdx). Use it when you
+already keep your agent setup in `~/.apm/apm.yml`, or when you want
+Antigravity covered as well.
+
+The steps below were tested with APM 1.0.0.
+
+## Add botnote to your manifest
+
+Put two entries in `~/.apm/apm.yml`: the plugin, and the MCP server of your own
+instance.
+
+```yaml
+targets:
+  - claude
+  - codex
+  - antigravity
+dependencies:
+  apm:
+    - botnote-dev/botnote/plugins/botnote
+  mcp:
+    - name: botnote
+      registry: false
+      transport: http
+      url: https://notes.example.com/mcp
+      headers:
+        Authorization: Bearer ${BOTNOTE_TOKEN}
+```
+
+Write the URL out in full. APM rejects a URL that starts with a variable. For a
+daemon on the same machine use `http://127.0.0.1:4280/mcp`, and leave out
+`headers` if it accepts local requests without a token.
+
+Create a token in **Settings → API tokens**, export it, then install:
+
+```bash
+export BOTNOTE_TOKEN=bn_...
+apm install -g
+```
+
+Export `BOTNOTE_TOKEN` in your shell profile as well. Claude Code and Codex
+read it each time they start.
+
+## What each agent gets
+
+| Agent | MCP server | Skills | Curator subagent | Session hooks |
+|---|---|---|---|---|
+| Claude Code | Yes, token read from `BOTNOTE_TOKEN` at start | Yes (`/botnote:today`, …) | Yes | Yes |
+| Codex | Yes, token read from `BOTNOTE_TOKEN` at start | Yes | Yes | Installed, not verified |
+| Antigravity | Yes, token written into the config file | Yes | No | No |
+
+- **Claude Code** loads the plugin from `~/.agents/plugins/`. The MCP server is
+  registered in `~/.claude.json`, the same place `botnote setup` puts it.
+- **Session hooks** do not read the MCP entry. For an instance that is not on
+  this machine, also export `BOTNOTE_URL` (the base URL, without `/mcp`) next
+  to `BOTNOTE_TOKEN`.
+- **Antigravity** has no variable expansion for headers, so APM writes the
+  token itself into `~/.gemini/config/mcp_config.json`. If `BOTNOTE_TOKEN` is
+  not set when you run `apm install -g`, the file gets the literal text
+  `${BOTNOTE_TOKEN}` and the connection fails. Rotate the token and reinstall
+  if that file is ever shared.
+- **Antigravity hooks.** A user-level install (`apm install -g`) deploys no
+  hooks to Antigravity, so no opening brief is loaded when a session starts.
+  The agent still calls `opening_brief` itself, as the MCP server instructs. A
+  project-level install (`apm install` inside a repository) adds the
+  `SessionStart` hook, which loads the brief. Antigravity has no
+  `UserPromptSubmit` event and no `PostToolUse` matcher for MCP tools, so the
+  worklog reminder and the session snapshot do not run there.
+
+## Do not install botnote twice
+
+Use one route per agent. If you installed with `botnote setup` or a plugin
+marketplace, run `npx botnote setup --remove` (or uninstall the plugin and
+remove the `botnote` MCP server) before `apm install -g`.
+
+## Update and remove
+
+```bash
+apm update -g                                          # newer plugin version
+apm uninstall -g botnote-dev/botnote/plugins/botnote   # remove the plugin
+```
+
+To remove the MCP server, delete its entry from `apm.yml` and run
+`apm install -g` again.

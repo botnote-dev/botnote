@@ -10,8 +10,7 @@ const files = [
   ["Claude plugin manifest", "plugins/botnote/.claude-plugin/plugin.json", "version"],
   ["Codex plugin manifest", "plugins/botnote/.codex-plugin/plugin.json", "version"],
   ["Cursor plugin manifest", "plugins/botnote/.cursor-plugin/plugin.json", "version"],
-  ["Cursor plugin version header", "plugins/botnote/.cursor-plugin/plugin.json", "mcpServers.botnote.headers.X-Botnote-Plugin-Version"],
-  ["Claude plugin version header", "plugins/botnote/.mcp.json", "mcpServers.botnote.headers.X-Botnote-Plugin-Version"]
+  ["Cursor plugin version header", "plugins/botnote/.cursor-plugin/plugin.json", "mcpServers.botnote.headers.X-Botnote-Plugin-Version"]
 ];
 
 function getPath(obj, path) {

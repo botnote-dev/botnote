@@ -30,6 +30,10 @@ A release bumps one version number across both packages and every plugin manifes
 | `plugins/botnote/.codex-plugin/plugin.json` | `version` |
 | `plugins/botnote/.cursor-plugin/plugin.json` | `version` |
 
+The Claude Code manifest must not gain `userConfig` or an MCP server of its
+own: APM skips a plugin that asks for options at install time, and
+`botnote setup` and APM both register the MCP server separately.
+
 `scripts/sync-plugin-versions.mjs` copies `package.json`'s version into
 `packages/cli/package.json` and the five plugin manifests;
 `scripts/check-plugin-versions.mjs` fails CI if any drift. Both run

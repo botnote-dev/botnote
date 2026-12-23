@@ -46,13 +46,17 @@ else if (args[1] === "install" || args[1] === "update") {
   f.plugins[args[2]] = [{ scope: "user", version: process.env.FAKE_PLUGIN_VERSION }];
   write(installed, f);
 } else if (args[1] === "uninstall") { const f = read(installed, { version: 2, plugins: {} }); delete f.plugins[args[2]]; write(installed, f); }
-else if (args[1] === "configure") {
-  const values = JSON.parse(fs.readFileSync(0, "utf8"));
-  const settings = read(path.join(dir, "settings.json"), {});
-  settings.pluginConfigs = settings.pluginConfigs || {};
-  settings.pluginConfigs[args[2]] = { options: { botnote_url: values.botnote_url } };
-  write(path.join(dir, "settings.json"), settings);
-  if ("botnote_token" in values) write(path.join(dir, "fake-keychain.json"), { botnote_token: values.botnote_token });
+else if (cmd === "mcp add-json botnote" || cmd === "mcp add --transport") {
+  const file = path.join(process.env.CLAUDE_CONFIG_DIR || process.env.HOME, ".claude.json");
+  const f = read(file, {});
+  f.mcpServers = f.mcpServers || {};
+  f.mcpServers.botnote = args[1] === "add" ? { type: "http", url: args[7] } : JSON.parse(fs.readFileSync(0, "utf8"));
+  write(file, f);
+} else if (cmd === "mcp remove botnote") {
+  const file = path.join(process.env.CLAUDE_CONFIG_DIR || process.env.HOME, ".claude.json");
+  const f = read(file, {});
+  if (f.mcpServers) delete f.mcpServers.botnote;
+  write(file, f);
 } else { console.error("unexpected: " + args.join(" ")); process.exit(2); }
 `;
 
@@ -206,11 +210,13 @@ describe("botnote setup on a fresh machine", () => {
     expect(calls()).toEqual([
       "claude plugin marketplace add botnote-dev/botnote",
       "claude plugin install botnote@botnote",
+      `claude mcp add --transport http --scope user botnote ${LOCAL}/mcp`,
       "codex plugin marketplace add https://github.com/botnote-dev/botnote.git --sparse .agents/plugins --sparse plugins/botnote",
       "codex plugin add botnote@botnote-plugins",
       `codex mcp add botnote --url ${LOCAL}/mcp`
     ]);
 
+    expect(json(".claude.json").mcpServers.botnote).toEqual({ type: "http", url: `${LOCAL}/mcp` });
     expect(json(".cursor", "mcp.json")).toEqual({
       mcpServers: { other: { url: "https://other.example/mcp" }, botnote: { url: `${LOCAL}/mcp` } }
     });
@@ -248,7 +254,7 @@ describe("botnote setup on a fresh machine", () => {
 
     const accepted = await setup([], { interactive: true, ask: async () => "" });
     expect(accepted.code, accepted.text).toBe(0);
-    expect(calls()).toHaveLength(5);
+    expect(calls()).toHaveLength(6);
   });
 
   it("--agent restricts the run to the named agents", async () => {
@@ -294,6 +300,7 @@ describe("botnote setup on a fresh machine", () => {
     const { code, text } = await setup(["--remove", "--yes"]);
     expect(code, text).toBe(0);
     expect(calls().slice(callsBefore)).toEqual([
+      "claude mcp remove botnote --scope user",
       "claude plugin uninstall botnote@botnote",
       "claude plugin marketplace remove botnote",
       "codex plugin remove botnote@botnote-plugins",
@@ -358,12 +365,13 @@ describe("botnote setup next to an existing install", () => {
     expect(code, text).toBe(0);
     expect(text).toContain(`plugin botnote@botnote ${CLI_VERSION} is already installed; left as is.`);
     expect(text).toContain("separate copies of botnote skills (today)");
-    expect(calls()).toEqual([]);
-    expect(snapshot()).toEqual(before);
+    // The plugin holds no MCP server, so setup still registers one.
+    expect(calls()).toEqual([`claude mcp add --transport http --scope user botnote ${LOCAL}/mcp`]);
 
     const removed = await setup(["--remove", "--yes"]);
-    expect(removed.text).toContain("Nothing to remove");
-    expect(calls()).toEqual([]);
+    expect(removed.text).toContain("plugin botnote@botnote was installed before setup ran; left in place.");
+    expect(calls().slice(1)).toEqual(["claude mcp remove botnote --scope user"]);
+    expect(json(".claude", "plugins", "installed_plugins.json").plugins["botnote@botnote"]).toBeDefined();
   });
 
   it("does not add a second MCP entry when the Cursor plugin is installed, and drops its own earlier one", async () => {
@@ -412,6 +420,20 @@ describe("botnote setup next to an existing install", () => {
     expect(readFileSync(file(".cursor", "mcp.json"), "utf8")).toBe("{ not json");
   });
 
+  it("replaces a Claude Code MCP server that points at another daemon", async () => {
+    writeFileSync(
+      file(".claude.json"),
+      JSON.stringify({ numStartups: 3, mcpServers: { botnote: { type: "http", url: "http://127.0.0.1:9999/mcp" } } })
+    );
+    const { code, text } = await setup(["--yes", "--agent", "claude-code"]);
+    expect(code, text).toBe(0);
+    expect(calls().slice(-2)).toEqual([
+      "claude mcp remove botnote --scope user",
+      `claude mcp add --transport http --scope user botnote ${LOCAL}/mcp`
+    ]);
+    expect(json(".claude.json")).toEqual({ numStartups: 3, mcpServers: { botnote: { type: "http", url: `${LOCAL}/mcp` } } });
+  });
+
   it("says so when the client command is missing instead of installing by hand", async () => {
     rmSync(path.dirname(box.home), { recursive: true, force: true });
     box = makeSandbox([]);
@@ -421,6 +443,7 @@ describe("botnote setup next to an existing install", () => {
     expect(code).toBe(1);
     expect(text).toContain("Found Claude Code (~/.claude exists)");
     expect(text).toContain("the claude command is not on PATH");
+    expect(text).toContain(`claude mcp add --transport http --scope user botnote ${LOCAL}/mcp`);
     expect(text).toContain("the codex command is not on PATH");
     expect(tomlString(tomlTable(readFileSync(file(".codex", "config.toml"), "utf8"), "mcp_servers.botnote")!, "url")).toBe(
       `${LOCAL}/mcp`
@@ -465,12 +488,14 @@ describe("botnote setup against a remote daemon", () => {
     expect(text).toContain(`Daemon ${REMOTE}: reachable, token from ~/.config/botnote/config.json`);
     expect(text).not.toContain(TOKEN);
     expect(calls().join("\n")).not.toContain(TOKEN);
-    expect(calls()).toContain("claude plugin configure botnote@botnote --values-stdin");
+    expect(calls()).toContain("claude mcp add-json botnote - --scope user");
     expect(calls().some((c) => c.startsWith("codex mcp add"))).toBe(false);
 
-    expect(json(".claude", "fake-keychain.json")).toEqual({ botnote_token: TOKEN });
-    expect(json(".claude", "settings.json").pluginConfigs["botnote@botnote"].options).toEqual({ botnote_url: REMOTE });
-    expect(readFileSync(file(".claude", "settings.json"), "utf8")).not.toContain(TOKEN);
+    expect(json(".claude.json").mcpServers.botnote).toEqual({
+      type: "http",
+      url: `${REMOTE}/mcp`,
+      headers: { Authorization: `Bearer ${TOKEN}` }
+    });
 
     const toml = readFileSync(file(".codex", "config.toml"), "utf8");
     expect(tomlString(tomlTable(toml, "mcp_servers.botnote")!, "url")).toBe(`${REMOTE}/mcp`);
@@ -491,6 +516,18 @@ describe("botnote setup against a remote daemon", () => {
     expect(calls()).toEqual(callsBefore);
     expect(snapshot()).toEqual(before);
     expect((await setup(["--check"])).code).toBe(0);
+  });
+
+  it("explains what to do when Claude Code refuses the token on stdin", async () => {
+    saveLogin();
+    const { code, text } = await setup(["--yes", "--agent", "claude-code"], {
+      fetch: daemon("remote"),
+      env: { ...box.env, FAKE_FAIL: "mcp add-json" }
+    });
+    expect(code).toBe(1);
+    expect(text).toContain("run setup from a plain terminal");
+    expect(text).not.toContain(TOKEN);
+    expect(existsSync(file(".claude.json"))).toBe(false);
   });
 
   it("does not offer a token saved for another instance", async () => {

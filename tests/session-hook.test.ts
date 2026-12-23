@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPT = path.resolve(import.meta.dirname, "../plugins/botnote/scripts/session-hook.mjs");
-const TOOL = "mcp__plugin_botnote_botnote__";
+const TOOL = "mcp__botnote__";
 const MINUTE = 60_000;
 
 interface Received {
@@ -302,30 +302,14 @@ describe("daemon address and token", () => {
     expect(received[0]!.headers.authorization).toBe("Bearer bn_config");
   });
 
-  it("prefers the plugin options over the environment and the config file", async () => {
-    await stopWorker(
-      { last_assistant_message: "done" },
-      {
-        CLAUDE_PLUGIN_OPTION_BOTNOTE_URL: daemonUrl,
-        CLAUDE_PLUGIN_OPTION_BOTNOTE_TOKEN: "bn_plugin",
-        BOTNOTE_URL: "http://127.0.0.1:1",
-        BOTNOTE_TOKEN: "bn_env"
-      }
+  it("prefers BOTNOTE_URL and BOTNOTE_TOKEN over the config file", async () => {
+    writeFileSync(
+      path.join(scratch, "botnote", "config.json"),
+      JSON.stringify({ baseUrl: "http://127.0.0.1:1", token: "bn_config" })
     );
+    await stopWorker({ last_assistant_message: "done" }, { BOTNOTE_URL: daemonUrl, BOTNOTE_TOKEN: "bn_env" });
     expect(received).toHaveLength(1);
-    expect(received[0]!.headers.authorization).toBe("Bearer bn_plugin");
-  });
-
-  it("skips plugin options left as unsubstituted placeholders", async () => {
-    await stopWorker(
-      { last_assistant_message: "done" },
-      {
-        CLAUDE_PLUGIN_OPTION_BOTNOTE_URL: "${user_config.botnote_url}",
-        CLAUDE_PLUGIN_OPTION_BOTNOTE_TOKEN: "${user_config.botnote_token}"
-      }
-    );
-    expect(received).toHaveLength(1);
-    expect(received[0]!.headers.authorization).toBe("Bearer bn_config");
+    expect(received[0]!.headers.authorization).toBe("Bearer bn_env");
   });
 });
 

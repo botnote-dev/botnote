@@ -20,7 +20,9 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, st
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const TOOL_PREFIX = "mcp__plugin_botnote_botnote__";
+// The plugin declares no MCP server of its own. `botnote setup`, APM or
+// `claude mcp add` registers one named `botnote`.
+const TOOL_PREFIX = "mcp__botnote__";
 const TASK_KEY_RE = /\b([A-Z][A-Z0-9_]*-\d+)\b/;
 const NUDGE_PROMPTS = Number(process.env.BOTNOTE_NUDGE_PROMPTS) || 8;
 const NUDGE_MINUTES = Number(process.env.BOTNOTE_NUDGE_MINUTES) || 30;
@@ -114,12 +116,10 @@ function daemon() {
     if (existsSync(path)) cfg = JSON.parse(readFileSync(path, "utf8"));
   } catch {}
   const url =
-    setting(process.env.CLAUDE_PLUGIN_OPTION_BOTNOTE_URL) ||
     setting(process.env.BOTNOTE_URL) ||
     setting(cfg.baseUrl) ||
     "http://127.0.0.1:4280";
   const token =
-    setting(process.env.CLAUDE_PLUGIN_OPTION_BOTNOTE_TOKEN) ||
     setting(process.env.BOTNOTE_TOKEN) ||
     setting(cfg.token);
   return { url: url.replace(/\/+$/, ""), token };
