@@ -15,7 +15,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__plugin_botnote_botnote__.*",
+        "matcher": "mcp__(plugin_botnote_)?botnote__.*",
         "hooks": [
           {
             "type": "command",

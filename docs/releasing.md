@@ -30,6 +30,11 @@ A release bumps one version number across both packages and every plugin manifes
 | `plugins/botnote/.codex-plugin/plugin.json` | `version` |
 | `plugins/botnote/.cursor-plugin/plugin.json` | `version` |
 
+`plugins/botnote-apm/` is a generated copy of `plugins/botnote/` for installs
+through APM (no `userConfig`, no MCP server). `scripts/sync-apm-plugin.mjs`
+rewrites it, and its `--check` mode fails CI when the copy is stale. Run
+`pnpm sync:apm-plugin` after any change under `plugins/botnote/`.
+
 `scripts/sync-plugin-versions.mjs` copies `package.json`'s version into
 `packages/cli/package.json` and the five plugin manifests;
 `scripts/check-plugin-versions.mjs` fails CI if any drift. Both run

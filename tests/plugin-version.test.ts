@@ -3,7 +3,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -157,6 +157,28 @@ describe("opening brief of a server newer than the plugin", () => {
     expect(lines.slice(1, 3)).toEqual(["", expect.stringMatching(/^botnote opening brief, loaded when the session started/)]);
     expect(lines.filter((l) => l.includes("is older than this server"))).toHaveLength(1);
     expect(lines).toContain("# Workspace");
+  });
+});
+
+describe("APM variant of the plugin", () => {
+  const variant = path.join(ROOT, "plugins/botnote-apm");
+
+  it("is the generated copy of plugins/botnote, without userConfig or an MCP server", async () => {
+    await run("node", ["scripts/sync-apm-plugin.mjs", "--check"], { cwd: ROOT });
+    const manifest = JSON.parse(readFileSync(path.join(variant, ".claude-plugin/plugin.json"), "utf8"));
+    expect(manifest.version).toBe(pluginVersion);
+    expect(manifest.name).toBe("botnote");
+    expect(manifest).not.toHaveProperty("userConfig");
+    expect(manifest).not.toHaveProperty("mcpServers");
+    expect(existsSync(path.join(variant, ".mcp.json"))).toBe(false);
+  });
+
+  it("its PostToolUse hook matches the server under both of its names", () => {
+    const hooks = JSON.parse(readFileSync(path.join(variant, "hooks/hooks.json"), "utf8"));
+    const matcher = new RegExp(`^(?:${hooks.hooks.PostToolUse[0].matcher})$`);
+    expect(matcher.test("mcp__botnote__add_worklog")).toBe(true);
+    expect(matcher.test("mcp__plugin_botnote_botnote__add_worklog")).toBe(true);
+    expect(matcher.test("mcp__other__add_worklog")).toBe(false);
   });
 });
 

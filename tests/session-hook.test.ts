@@ -165,6 +165,14 @@ describe("PostToolUse hook: which task the session works on", () => {
     expect(readState().taskRef).toBeNull();
   });
 
+  it("tracks a botnote server registered outside the plugin (APM, claude mcp add)", async () => {
+    await run(["post-tool-use"], {
+      tool_name: "mcp__botnote__update_entity",
+      tool_input: { id: "BOT-16", status: "in_progress" }
+    });
+    expect(readState().taskRef).toBe("BOT-16");
+  });
+
   it("ignores read-only botnote tools, field edits and tools of other servers", async () => {
     await toolUse("get_entity", { id: "BOT-15" });
     await toolUse("search", { query: "BOT-15" });

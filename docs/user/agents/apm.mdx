@@ -1,0 +1,84 @@
+---
+title: Install with APM
+description: Install the botnote skills, hooks and MCP server into Claude Code, Codex and Antigravity from one apm.yml with Microsoft's Agent Package Manager.
+---
+
+[APM](https://github.com/microsoft/apm) (Agent Package Manager) deploys agent
+packages and MCP servers to several coding agents from one manifest. Use it
+when you already keep your agent setup in `~/.apm/apm.yml`. Otherwise
+[`botnote setup`](./index.mdx) is shorter.
+
+The steps below were tested with APM 1.0.0.
+
+## Add botnote to your manifest
+
+Put two entries in `~/.apm/apm.yml`: the plugin, and the MCP server of your own
+instance.
+
+```yaml
+targets:
+  - claude
+  - codex
+  - antigravity
+dependencies:
+  apm:
+    - botnote-dev/botnote/plugins/botnote-apm
+  mcp:
+    - name: botnote
+      registry: false
+      transport: http
+      url: https://notes.example.com/mcp
+      headers:
+        Authorization: Bearer ${BOTNOTE_TOKEN}
+```
+
+Write the URL out in full. APM rejects a URL that starts with a variable. For a
+daemon on the same machine use `http://127.0.0.1:4280/mcp`, and leave out
+`headers` if it accepts local requests without a token.
+
+Create a token in **Settings → API tokens**, export it, then install:
+
+```bash
+export BOTNOTE_TOKEN=bn_...
+apm install -g
+```
+
+Export `BOTNOTE_TOKEN` in your shell profile as well. Claude Code and Codex
+read it each time they start.
+
+## What each agent gets
+
+| Agent | MCP server | Skills | Curator subagent | Session hooks |
+|---|---|---|---|---|
+| Claude Code | Yes, token read from `BOTNOTE_TOKEN` at start | Yes (`/botnote:today`, …) | Yes | Yes |
+| Codex | Yes, token read from `BOTNOTE_TOKEN` at start | Yes | Yes | Installed, not verified |
+| Antigravity | Yes, token written into the config file | Yes | No | No |
+
+- **Claude Code** loads `plugins/botnote-apm` as a plugin from
+  `~/.agents/plugins/`. The MCP server is registered in `~/.claude.json`, so its
+  tools are named `mcp__botnote__*`.
+- **Antigravity** has no variable expansion for headers, so APM writes the
+  token itself into `~/.gemini/config/mcp_config.json`. If `BOTNOTE_TOKEN` is
+  not set when you run `apm install -g`, the file gets the literal text
+  `${BOTNOTE_TOKEN}` and the connection fails. Rotate the token and reinstall
+  if that file is ever shared.
+
+## Do not install botnote twice
+
+`plugins/botnote-apm` is a generated copy of the regular plugin without its MCP
+server and install-time options. Use one route per agent:
+
+- If you installed with `botnote setup` or a plugin marketplace, run
+  `npx botnote setup --remove` (or uninstall the plugin) before `apm install -g`.
+- Do not list `botnote-dev/botnote/plugins/botnote` in `apm.yml`. APM skips it
+  for Claude Code because it asks for options at install time.
+
+## Update and remove
+
+```bash
+apm update -g                                              # newer plugin version
+apm uninstall -g botnote-dev/botnote/plugins/botnote-apm   # remove the plugin
+```
+
+To remove the MCP server, delete its entry from `apm.yml` and run
+`apm install -g` again.

@@ -38,6 +38,7 @@ export default defineConfig({
           "/agents/codex",
           "/agents/cursor",
           "/agents/other-clients",
+          "/agents/apm",
           "/agents/skills",
           "/agents/working-with-agents",
           "/agents/updating",
