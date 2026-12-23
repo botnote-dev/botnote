@@ -62,6 +62,13 @@ read it each time they start.
   not set when you run `apm install -g`, the file gets the literal text
   `${BOTNOTE_TOKEN}` and the connection fails. Rotate the token and reinstall
   if that file is ever shared.
+- **Antigravity hooks.** A user-level install (`apm install -g`) deploys no
+  hooks to Antigravity, so no opening brief is loaded when a session starts.
+  The agent still calls `opening_brief` itself, as the MCP server instructs. A
+  project-level install (`apm install` inside a repository) adds the
+  `SessionStart` hook, which loads the brief. Antigravity has no
+  `UserPromptSubmit` event and no `PostToolUse` matcher for MCP tools, so the
+  worklog reminder and the session snapshot do not run there.
 
 ## Do not install botnote twice
 
