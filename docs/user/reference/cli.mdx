@@ -281,6 +281,9 @@ botnote task "Rotate the staging certs" --project OPS --due 2026-10-01 --priorit
 | `--no-project` | File it outside any project. |
 | `--due YYYY-MM-DD` | Due date. |
 | `--priority P` | Priority. Default `none`. |
+| `--body "..."` | Description of the task. |
+| `--parent ID` | Make it a sub-task of this task. |
+| `--assignee WHO` | Give it to a member: their name or email, `me`, or `none` to leave it unassigned. Default: you. The person must be able to see the project. |
 
 To make the task repeat, add `--repeat` or `--rrule`. A repeating task needs
 `--due` (the first occurrence) or `--dtstart`. See
@@ -332,6 +335,9 @@ botnote update OPS-12 --status in_progress --priority high --due none
 | `--priority P` | New priority. |
 | `--due YYYY-MM-DD\|none` | New due date, or `none` to clear it. |
 | `--title "..."` | New title. |
+| `--body "..."` | Replace the whole body. |
+| `--parent ID\|none` | Move it under another task, or `none` to detach it. |
+| `--assignee WHO\|none` | Tasks only. Give it to a member (name, email or `me`), or `none` to unassign it. |
 | `--project KEY` | Move to another project. The item gets a new `KEY-SEQ` there. |
 | `--tags a,b` | Replace the tags with this comma-separated list. |
 

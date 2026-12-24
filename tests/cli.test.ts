@@ -289,6 +289,42 @@ describe("botnote CLI", () => {
     expect(started.stdout).toContain("✓ updated BETA-2 [in progress] Beta waiting");
   }, 30000);
 
+  it("task and update take --body, --parent and --assignee", async () => {
+    const created = await cli(
+      "task", "Sub-task from the CLI", "--project", "BETA", "--body", "First line.\nSecond line.", "--parent", "beta-1"
+    );
+    expect(created.status).toBe(0);
+    const key = /created task (BETA-\d+) Sub-task from the CLI/.exec(created.stdout)?.[1];
+    expect(key).toBeTruthy();
+    expect(created.stdout).toContain("  parent: beta-1");
+    const parentOf = async (ref: string) =>
+      JSON.parse((await cli("show", ref, "--json")).stdout) as { entity: Created; parent: Created | null };
+    const first = await parentOf(key!);
+    expect(first.entity.body).toBe("First line.\nSecond line.");
+    expect(first.parent?.title).toBe("Beta started");
+
+    const moved = await cli("update", key!, "--parent", "BETA-2", "--body", "Rewritten.", "--assignee", "none");
+    expect(moved.status).toBe(0);
+    expect(moved.stdout).toContain("  parent: BETA-2");
+    expect(moved.stdout).toContain("  body: replaced (10 characters)");
+    expect(moved.stdout).toContain("  assignee: (unassigned)");
+    const second = await parentOf(key!);
+    expect(second.entity.body).toBe("Rewritten.");
+    expect(second.parent?.title).toBe("Beta waiting");
+
+    const detached = await cli("update", key!, "--parent", "none");
+    expect(detached.stdout).toContain("  parent: (cleared)");
+    expect((await parentOf(key!)).parent).toBeNull();
+
+    const stranger = await cli("update", key!, "--assignee", "nobody@example.com");
+    expect(stranger.status).toBe(1);
+    expect(stranger.stderr).toContain('No member matches "nobody@example.com"');
+    const orphan = await cli("task", "No such parent", "--project", "BETA", "--parent", "BETA-999");
+    expect(orphan.status).toBe(1);
+    expect(orphan.stderr).toContain("BETA-999 not found");
+    await cli("delete", key!);
+  }, 60000);
+
   it("--json prints API objects for projects, today and search; search drops the score", async () => {
     const [projects, today, searchJson, search, none] = await Promise.all([
       cli("projects", "--json"),
