@@ -210,6 +210,7 @@ Usage:
                                            Search tasks, memories and worklog entries
 
   botnote task "<title>" --project KEY [--due YYYY-MM-DD] [--priority P]
+                       [--body "..."] [--parent ID] [--assignee WHO]
                        [--repeat daily|weekly|monthly|yearly] [--interval N]
                        [--on MO,WE] [--anchor scheduled|completion]
                        [--count N] [--until YYYY-MM-DD]
@@ -218,7 +219,8 @@ Usage:
                                            Create a memory (\`botnote note\` is an alias)
   botnote done ID [--worklog "..."]        Mark a task done, optionally with a worklog entry
   botnote update ID [--status S] [--priority P] [--due YYYY-MM-DD|none]
-                    [--title "..."] [--project KEY] [--tags a,b]
+                    [--title "..."] [--body "..."] [--project KEY] [--tags a,b]
+                    [--parent ID|none] [--assignee WHO|none]
                                            Update a task or memory
   botnote worklog ID "<body>"              Append a worklog entry
   botnote delete ID...                     Move tasks or memories to the trash
@@ -355,6 +357,7 @@ interface Entity {
   actorKind?: string;
   createdAt?: string;
   completedAt?: string | null;
+  assignee?: { id: string; name: string; me: boolean } | null;
 }
 
 interface RecurrenceRule {
@@ -574,6 +577,7 @@ async function cmdShow(args: Args): Promise<void> {
     field("status", statusWord(entity.status));
     field("due", entity.dueAt ? entity.dueAt.slice(0, 10) : "no date");
     field("priority", entity.priority);
+    if (entity.assignee) field("assignee", entity.assignee.name);
   }
   if (entity.pinned) field("pinned", "yes");
   if (entity.tags.length) field("tags", entity.tags.join(", "));
@@ -744,22 +748,40 @@ async function cmdTask(args: Args): Promise<void> {
       ? requireEnum("priority", args.flags.priority, PRIORITIES)
       : "none";
   const projectId = await projectForNewEntity(args, "task");
+  const parentId =
+    typeof args.flags.parent === "string" ? (await resolveEntity(args.flags.parent)).id : undefined;
   const entity = await callApi<Entity>("POST", "/v1/tasks", {
     projectId,
     title,
     actorKind: "human",
     dueAt,
-    priority
+    priority,
+    ...(typeof args.flags.body === "string" ? { body: args.flags.body } : {}),
+    ...(parentId ? { parentId } : {}),
+    ...(typeof args.flags.assignee === "string" ? { assignee: args.flags.assignee } : {})
   });
+  const extras = (): void => {
+    if (parentId) console.log(`  parent: ${args.flags.parent as string}`);
+    if (typeof args.flags.assignee === "string") console.log(`  assignee: ${assigneeWord(entity)}`);
+  };
   const recurrence = recurrenceBody(args, dueAt);
   if (recurrence) {
     const rule = await callApi<RecurrenceRule>("POST", `/v1/tasks/${entity.id}/recurrence`, recurrence);
     console.log(`✓ created recurring task ${await entityLabel(entity)} ${displayTitle(entity)}`);
     console.log(`  recurrence ${rule.rrule} (${rule.anchor})`);
+    extras();
     return;
   }
   console.log(`✓ created task ${await entityLabel(entity)} ${displayTitle(entity)}`);
+  extras();
 }
+
+/** Who the server says the task now belongs to, not what was typed. */
+function assigneeWord(e: Entity): string {
+  return e.assignee ? e.assignee.name : "(unassigned)";
+}
+
+const CLEAR_WORDS = new Set(["none", "clear", "null"]);
 
 const PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const;
 
@@ -767,7 +789,7 @@ const PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const;
  *  timezone the user might be in. `none` / `clear` wipes the field. */
 function parseDueFlag(value: string): string | null {
   const v = value.trim().toLowerCase();
-  if (v === "none" || v === "clear" || v === "null") return null;
+  if (CLEAR_WORDS.has(v)) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
     throw new Error(`--due expects YYYY-MM-DD or none; got ${value}`);
   }
@@ -807,6 +829,17 @@ async function updatePatchFromFlags(args: Args): Promise<Record<string, unknown>
   if (typeof args.flags.title === "string") {
     patch.title = args.flags.title;
   }
+  if (typeof args.flags.body === "string") {
+    patch.body = args.flags.body;
+  }
+  if (typeof args.flags.parent === "string") {
+    patch.parentId = CLEAR_WORDS.has(args.flags.parent.trim().toLowerCase())
+      ? null
+      : (await resolveEntity(args.flags.parent)).id;
+  }
+  if (typeof args.flags.assignee === "string") {
+    patch.assignee = args.flags.assignee;
+  }
   if (typeof args.flags.project === "string") {
     patch.projectId = await resolveProjectId(args.flags.project);
   }
@@ -819,21 +852,26 @@ async function cmdUpdate(args: Args): Promise<void> {
   const identifier = args.positional[0];
   if (!identifier) {
     console.error(
-      'usage: botnote update ID [--status S] [--priority P] [--due YYYY-MM-DD|none] [--title "..."] [--project KEY] [--tags a,b]'
+      'usage: botnote update ID [--status S] [--priority P] [--due YYYY-MM-DD|none] [--title "..."] [--body "..."] [--project KEY] [--tags a,b] [--parent ID|none] [--assignee WHO|none]'
     );
     process.exit(1);
   }
   const patch = await updatePatchFromFlags(args);
   if (Object.keys(patch).length === 0) {
-    console.error("nothing to update — pass at least one of --status --priority --due --title --project --tags");
+    console.error("nothing to update — pass at least one of --status --priority --due --title --body --project --tags --parent --assignee");
     process.exit(1);
   }
   const target = await resolveEntity(identifier);
   const updated = await callApi<Entity>("PATCH", `/v1/entities/${target.id}`, patch);
   console.log(`✓ updated ${describeEntity(identifier, updated)}`);
   for (const [field, value] of Object.entries(patch)) {
-    const shown = field === "status" ? statusWord(String(value)) : String(value);
-    console.log(`  ${field}: ${value === null ? "(cleared)" : shown}`);
+    if (field === "assignee") console.log(`  assignee: ${assigneeWord(updated)}`);
+    else if (field === "parentId") console.log(`  parent: ${value === null ? "(cleared)" : (args.flags.parent as string)}`);
+    else if (field === "body") console.log(`  body: replaced (${String(value).length} characters)`);
+    else {
+      const shown = field === "status" ? statusWord(String(value)) : String(value);
+      console.log(`  ${field}: ${value === null ? "(cleared)" : shown}`);
+    }
   }
 }
 
@@ -1115,6 +1153,9 @@ const COMMAND_FLAGS: Record<string, FlagSpec> = {
     ...ENTITY_CREATE_FLAGS,
     due: "value",
     priority: "value",
+    body: "value",
+    parent: "value",
+    assignee: "value",
     repeat: "value",
     rrule: "value",
     interval: "value",
@@ -1135,8 +1176,11 @@ const COMMAND_FLAGS: Record<string, FlagSpec> = {
     priority: "value",
     due: "value",
     title: "value",
+    body: "value",
     project: "value",
-    tags: "value"
+    tags: "value",
+    parent: "value",
+    assignee: "value"
   },
   worklog: {},
   delete: {},
