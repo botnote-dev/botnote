@@ -469,13 +469,12 @@ describe("authorization code", () => {
       lastUsedAt: null
     });
 
-    const access = await consumeAccessToken(db, issued.accessToken);
+    const access = await consumeAccessToken(db, config, issued.accessToken);
     expect(access).toEqual({
       tokenId: connection!.id,
       workspaceId: DEFAULT_WORKSPACE_ID,
       userId: ann.userId,
-      clientId: client.clientId,
-      resource: config.resource
+      clientId: client.clientId
     });
     const [used] = await db.select().from(tokens);
     expect(used!.lastUsedAt).not.toBeNull();
@@ -524,6 +523,17 @@ describe("authorization code", () => {
     expect((await exchange(code, verifier)).accessToken).toMatch(/^bno_/);
   });
 
+  it("refuses a code made out to an address the server no longer has, without spending it", async () => {
+    const moved: OAuthConfig = { issuer: "https://moved.example.com", resource: "https://moved.example.com/mcp" };
+    const { code, verifier } = await approve(ann, client);
+    const input = { code, codeVerifier: verifier, clientId: client.clientId };
+    const err = await failure(exchangeAuthorizationCode(db, moved, input));
+    expect(err.code).toBe("invalid_grant");
+    expect(err.message).toContain("address has changed");
+    expect(await connectionCount()).toBe(0);
+    expect((await exchangeAuthorizationCode(db, config, input)).accessToken).toMatch(/^bno_/);
+  });
+
   it("refuses an expired code", async () => {
     const { code, verifier } = await approve(ann, client);
     await db.execute(sql`UPDATE oauth_codes SET expires_at = now() - interval '1 second'`);
@@ -534,10 +544,10 @@ describe("authorization code", () => {
   it("ends the connection when its code is presented a second time", async () => {
     const { code, verifier } = await approve(ann, client);
     const issued = await exchange(code, verifier);
-    expect(await consumeAccessToken(db, issued.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, issued.accessToken)).not.toBeNull();
 
     expect((await failure(exchange(code, verifier))).code).toBe("invalid_grant");
-    expect(await consumeAccessToken(db, issued.accessToken)).toBeNull();
+    expect(await consumeAccessToken(db, config, issued.accessToken)).toBeNull();
     expect(await connectionCount()).toBe(0);
     expect(await db.select().from(oauthTokens)).toHaveLength(0);
   });
@@ -547,7 +557,7 @@ describe("authorization code", () => {
     const { code, verifier } = await approve(ann, client);
     const issued = await exchange(code, verifier);
     expect((await failure(exchange(code, verifier, { clientId: other.clientId }))).code).toBe("invalid_grant");
-    expect(await consumeAccessToken(db, issued.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, issued.accessToken)).not.toBeNull();
     expect(await connectionCount()).toBe(1);
   });
 
@@ -572,8 +582,8 @@ describe("authorization code", () => {
     const first = await connect(ann, client);
     const second = await connect(ann, client);
     expect(await connectionCount()).toBe(2);
-    const a = await consumeAccessToken(db, first.accessToken);
-    const b = await consumeAccessToken(db, second.accessToken);
+    const a = await consumeAccessToken(db, config, first.accessToken);
+    const b = await consumeAccessToken(db, config, second.accessToken);
     expect(a!.tokenId).not.toBe(b!.tokenId);
   });
 });
@@ -604,22 +614,22 @@ describe("refresh", () => {
     expect(next.refreshToken).not.toBe(connection.refreshToken);
     expect(next).toMatchObject({ expiresIn: ACCESS_TOKEN_TTL_SECONDS, scope: "botnote" });
 
-    const fresh = await consumeAccessToken(db, next.accessToken);
-    const earlier = await consumeAccessToken(db, connection.accessToken);
+    const fresh = await consumeAccessToken(db, config, next.accessToken);
+    const earlier = await consumeAccessToken(db, config, connection.accessToken);
     expect(fresh).not.toBeNull();
     expect(earlier!.tokenId).toBe(fresh!.tokenId);
     expect(await connectionCount()).toBe(1);
 
     const again = await refresh(next.refreshToken);
-    expect(await consumeAccessToken(db, again.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, again.accessToken)).not.toBeNull();
   });
 
   it("accepts a retried refresh within the grace period", async () => {
     const first = await refresh(connection.refreshToken);
     const retry = await refresh(connection.refreshToken);
     expect(retry.refreshToken).not.toBe(first.refreshToken);
-    expect(await consumeAccessToken(db, first.accessToken)).not.toBeNull();
-    expect(await consumeAccessToken(db, retry.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, first.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, retry.accessToken)).not.toBeNull();
     expect((await refresh(first.refreshToken)).accessToken).toMatch(/^bno_/);
     expect((await refresh(retry.refreshToken)).accessToken).toMatch(/^bno_/);
   });
@@ -627,8 +637,8 @@ describe("refresh", () => {
   it("gives two simultaneous refreshes a working pair each", async () => {
     const [a, b] = await Promise.all([refresh(connection.refreshToken), refresh(connection.refreshToken)]);
     expect(a.refreshToken).not.toBe(b.refreshToken);
-    expect(await consumeAccessToken(db, a.accessToken)).not.toBeNull();
-    expect(await consumeAccessToken(db, b.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, a.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, b.accessToken)).not.toBeNull();
     expect(await connectionCount()).toBe(1);
   });
 
@@ -639,8 +649,8 @@ describe("refresh", () => {
     const err = await failure(refresh(connection.refreshToken));
     expect(err.code).toBe("invalid_grant");
     expect(await connectionCount()).toBe(0);
-    expect(await consumeAccessToken(db, next.accessToken)).toBeNull();
-    expect(await consumeAccessToken(db, connection.accessToken)).toBeNull();
+    expect(await consumeAccessToken(db, config, next.accessToken)).toBeNull();
+    expect(await consumeAccessToken(db, config, connection.accessToken)).toBeNull();
     expect((await failure(refresh(next.refreshToken))).code).toBe("invalid_grant");
   });
 
@@ -682,6 +692,23 @@ describe("refresh", () => {
     expect((await failure(refresh(connection.refreshToken))).code).toBe("invalid_grant");
   });
 
+  it("refuses tokens made out to an address the server no longer has, until it has it again", async () => {
+    const moved: OAuthConfig = { issuer: "https://moved.example.com", resource: "https://moved.example.com/mcp" };
+    await db.execute(sql`UPDATE tokens SET last_used_at = now() - interval '1 day'`);
+    expect(await consumeAccessToken(db, moved, connection.accessToken)).toBeNull();
+    const [row] = await db.select().from(tokens);
+    expect(Date.now() - row!.lastUsedAt!.getTime()).toBeGreaterThan(3_600_000);
+
+    const input = { refreshToken: connection.refreshToken, clientId: connection.client.clientId };
+    const err = await failure(refreshTokens(db, moved, input));
+    expect(err.code).toBe("invalid_grant");
+    expect(err.message).toContain("address has changed");
+    expect(await connectionCount()).toBe(1);
+
+    expect(await consumeAccessToken(db, config, connection.accessToken)).not.toBeNull();
+    expect((await refreshTokens(db, config, input)).accessToken).toMatch(/^bno_/);
+  });
+
   it("notes that the client is still in use", async () => {
     await db.execute(sql`UPDATE oauth_clients SET last_used_at = now() - interval '2 years'`);
     await refresh(connection.refreshToken);
@@ -693,10 +720,10 @@ describe("refresh", () => {
     const ben = await addMember("ben@example.com", "member");
     const bens = await connect(ben);
     await removeMember(ann, db, ben.userId!);
-    expect(await consumeAccessToken(db, bens.accessToken)).toBeNull();
+    expect(await consumeAccessToken(db, config, bens.accessToken)).toBeNull();
     const err = await failure(refreshTokens(db, config, { refreshToken: bens.refreshToken, clientId: bens.client.clientId }));
     expect(err.code).toBe("invalid_grant");
-    expect(await consumeAccessToken(db, connection.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, connection.accessToken)).not.toBeNull();
   });
 });
 
@@ -705,20 +732,20 @@ describe("access tokens", () => {
     const connection = await connect(ann);
     const api = await createToken(ann, db, { name: "laptop" });
 
-    expect(await consumeAccessToken(db, connection.refreshToken)).toBeNull();
-    expect(await consumeAccessToken(db, api.plaintext)).toBeNull();
-    expect(await consumeAccessToken(db, `${ACCESS_TOKEN_PREFIX}${"0".repeat(64)}`)).toBeNull();
-    expect(await consumeAccessToken(db, "")).toBeNull();
+    expect(await consumeAccessToken(db, config, connection.refreshToken)).toBeNull();
+    expect(await consumeAccessToken(db, config, api.plaintext)).toBeNull();
+    expect(await consumeAccessToken(db, config, `${ACCESS_TOKEN_PREFIX}${"0".repeat(64)}`)).toBeNull();
+    expect(await consumeAccessToken(db, config, "")).toBeNull();
     expect(await consumeToken(db, connection.accessToken)).toBeNull();
     expect(await consumeToken(db, connection.refreshToken)).toBeNull();
 
     await db.execute(sql`UPDATE oauth_tokens SET expires_at = now() - interval '1 second' WHERE kind = 'access'`);
-    expect(await consumeAccessToken(db, connection.accessToken)).toBeNull();
+    expect(await consumeAccessToken(db, config, connection.accessToken)).toBeNull();
     const renewed = await refreshTokens(db, config, {
       refreshToken: connection.refreshToken,
       clientId: connection.client.clientId
     });
-    expect(await consumeAccessToken(db, renewed.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, renewed.accessToken)).not.toBeNull();
   });
 
   it("leave API tokens working as before", async () => {
@@ -743,7 +770,7 @@ describe("ending a connection", () => {
       expect(await revokeConnectionByToken(db, { token: connection[pick], clientId: connection.client.clientId })).toBe(
         true
       );
-      expect(await consumeAccessToken(db, connection.accessToken)).toBeNull();
+      expect(await consumeAccessToken(db, config, connection.accessToken)).toBeNull();
       const err = await failure(
         refreshTokens(db, config, { refreshToken: connection.refreshToken, clientId: connection.client.clientId })
       );
@@ -757,7 +784,7 @@ describe("ending a connection", () => {
     const other = await registerClient(db, { clientName: "Other", redirectUris: [WEB_CALLBACK] });
     expect(await revokeConnectionByToken(db, { token: connection.accessToken, clientId: other.clientId })).toBe(false);
     expect(await revokeConnectionByToken(db, { token: "bno_unknown", clientId: connection.client.clientId })).toBe(false);
-    expect(await consumeAccessToken(db, connection.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, connection.accessToken)).not.toBeNull();
   });
 
   it("ends it when the person revokes it in the token list", async () => {
@@ -765,7 +792,7 @@ describe("ending a connection", () => {
     const [listed] = await listTokens(ann, db);
     expect(listed).toMatchObject({ kind: "oauth", name: "Chat" });
     expect(await revokeToken(ann, db, listed!.id)).toBe(true);
-    expect(await consumeAccessToken(db, connection.accessToken)).toBeNull();
+    expect(await consumeAccessToken(db, config, connection.accessToken)).toBeNull();
     expect(await db.select().from(oauthTokens)).toHaveLength(0);
   });
 
@@ -775,7 +802,7 @@ describe("ending a connection", () => {
     const [row] = await db.select().from(tokens);
     expect(await revokeToken(ben, db, row!.id)).toBe(false);
     expect(await listTokens(ben, db)).toHaveLength(0);
-    expect(await consumeAccessToken(db, connection.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, connection.accessToken)).not.toBeNull();
   });
 });
 
@@ -816,8 +843,8 @@ describe("pruning", () => {
     expect(await pruneExpiredOAuth(db)).toBe(1);
 
     expect(await connectionCount()).toBe(2);
-    expect(await consumeAccessToken(db, refreshed.accessToken)).not.toBeNull();
-    expect(await consumeAccessToken(db, idle.accessToken)).toBeNull();
+    expect(await consumeAccessToken(db, config, refreshed.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, config, idle.accessToken)).toBeNull();
     const kept = await db
       .select({ kind: oauthTokens.kind })
       .from(oauthTokens)
