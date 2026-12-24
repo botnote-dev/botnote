@@ -20,6 +20,7 @@ import { corsOrigins, DEFAULT_PORT, envValue } from "../config.js";
 import type { Database } from "../db/client.js";
 import type { EmbeddingService } from "../service/embedding.js";
 import { ownerMember, resolveMember } from "../service/members.js";
+import type { OAuthConfig } from "../service/oauth.js";
 import { DEFAULT_SCOPE, scopeFor, type Scope } from "../service/scope.js";
 import { consumeSession } from "../service/sessions.js";
 import { hasUsers } from "../service/users.js";
@@ -35,6 +36,13 @@ import {
 } from "./auth.js";
 import { serializeError } from "./log.js";
 import { isMcpPath, MCP_PATH, registerMcpRoute } from "./mcp.js";
+import {
+  isOAuthEndpointPath,
+  OAUTH_ROUTES,
+  oauthFromEnv,
+  offeredOAuth,
+  registerOAuthRoutes
+} from "./oauth.js";
 import { decodedPath, matchedRoute } from "./route_match.js";
 import { registerRoutes } from "./routes.js";
 import { registerSetupRoutes } from "./setup.js";
@@ -49,13 +57,18 @@ export interface ServerContext {
    *  auth routes; once true, a credential is required and browser sessions
    *  must belong to a user. */
   accounts: { hasUsers: boolean };
+  /** Settings for OAuth sign-in of MCP clients, or null when it is not
+   *  offered. Even then it only takes effect once accounts exist. */
+  oauth: OAuthConfig | null;
 }
 
 export interface BuildServerOpts
-  extends Omit<ServerContext, "auth" | "defaultScope" | "accounts"> {
+  extends Omit<ServerContext, "auth" | "defaultScope" | "accounts" | "oauth"> {
   logLevel?: string;
   webDist?: string;
   auth?: AuthConfig;
+  /** Default: from the environment (see oauthFromEnv). */
+  oauth?: OAuthConfig | null;
   defaultScope?: Scope;
   /** Requests per minute per client address. Tests that make thousands raise it. */
   rateLimitMax?: number;
@@ -107,12 +120,34 @@ const PUBLIC_ROUTES = new Set([
   "POST /v1/auth/invite/lookup",
   "POST /v1/auth/invite/accept",
   "POST /v1/auth/device",
-  "POST /v1/auth/device/token"
+  "POST /v1/auth/device/token",
+  // OAuth for MCP clients: what a client fetches and calls before it has a
+  // token. Each answers 404 while OAuth is not offered.
+  `GET ${OAUTH_ROUTES.protectedResource}`,
+  `GET ${OAUTH_ROUTES.protectedResourceOfMcp}`,
+  `GET ${OAUTH_ROUTES.authorizationServer}`,
+  `POST ${OAUTH_ROUTES.register}`,
+  `POST ${OAUTH_ROUTES.token}`,
+  `POST ${OAUTH_ROUTES.revoke}`
 ]);
 
 function isPublicRoute(method: string, route: string): boolean {
   return PUBLIC_ROUTES.has(`${method === "HEAD" ? "GET" : method} ${route}`);
 }
+
+/**
+ * Public routes a page on another origin may write to. The cross-site check
+ * exists because a browser attaches the session cookie and loopback trust to
+ * any request; these routes act on neither, only on the code or token in the
+ * request itself, and OAuth clients that run in a browser must reach them.
+ * Listing a route here that reads `req.scope`, a cookie or the peer address
+ * for trust would undo that check for it.
+ */
+const CREDENTIAL_FREE_ROUTES = new Set([
+  `POST ${OAUTH_ROUTES.register}`,
+  `POST ${OAUTH_ROUTES.token}`,
+  `POST ${OAUTH_ROUTES.revoke}`
+]);
 
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -193,6 +228,15 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
   const auth = opts.auth ?? authConfigFromEnv();
   const defaultScope = opts.defaultScope ?? DEFAULT_SCOPE;
   const accounts = { hasUsers: await hasUsers(opts.db) };
+  const oauthEnv = opts.oauth === undefined ? oauthFromEnv() : { config: opts.oauth, note: null };
+  const ctx: ServerContext = {
+    db: opts.db,
+    embedding: opts.embedding,
+    auth,
+    defaultScope,
+    accounts,
+    oauth: oauthEnv.config
+  };
 
   const app = Fastify({
     logger: { level: opts.logLevel ?? "info", serializers: { err: (err) => serializeError(err) } },
@@ -228,7 +272,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
   const allowedOrigins = corsOrigins();
   const allowedOriginSet = new Set(allowedOrigins.map((o) => o.toLowerCase().replace(/\/+$/, "")));
 
-  await app.register(cors, {
+  const apiCors = {
     origin: allowedOrigins,
     // credentials: true so cookies can be sent across origins (browser will
     // refuse to attach cookies on a fetch to a different origin otherwise).
@@ -236,6 +280,18 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["content-type", "authorization"],
     maxAge: 86400
+  };
+  // The OAuth endpoints act on no cookie and no trusted connection, so while
+  // OAuth is offered any origin may read them, without credentials. Decided
+  // on the path because a preflight matches no route; the path must equal an
+  // endpoint exactly, so nothing else gets this.
+  const oauthCors = { origin: "*", credentials: false, methods: ["GET", "POST", "OPTIONS"], maxAge: 86400 };
+  await app.register(cors, {
+    delegator: (req, callback) =>
+      callback(
+        null,
+        offeredOAuth(ctx) && isOAuthEndpointPath(decodedPath(req.url ?? "")) ? oauthCors : apiCors
+      )
   });
 
   await app.register(rateLimit, {
@@ -392,7 +448,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
       });
 
     if (route !== null && isPublicRoute(req.method, route)) {
-      if (crossSiteWrite) return refuseCrossSite();
+      if (crossSiteWrite && !CREDENTIAL_FREE_ROUTES.has(`${req.method} ${route}`)) return refuseCrossSite();
       return;
     }
 
@@ -469,9 +525,11 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     return reply.code(401).send({ error: "unauthenticated" });
   });
   app.log.info(describeAuthConfig(auth));
+  if (oauthEnv.note) app.log.info(oauthEnv.note);
 
   registerSetupRoutes(app, { db: opts.db });
-  await registerRoutes(app, { db: opts.db, embedding: opts.embedding, auth, defaultScope, accounts });
+  await registerRoutes(app, ctx);
+  await registerOAuthRoutes(app, ctx);
   registerMcpRoute(app);
 
   const webDist = resolveWebDist(opts.webDist);

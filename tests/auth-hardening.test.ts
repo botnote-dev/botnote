@@ -358,6 +358,18 @@ describe("M-5: a public URL turns the loopback default off", () => {
     expect(authConfigFromEnv({ BOTNOTE_PUBLIC_URL: "https://notes.example.com" }).localHosts).toEqual([]);
   });
 
+  it("does not take a name that merely starts with 127. for this machine", () => {
+    for (const url of ["http://127.example.com", "http://127.0.0.1.nip.io:4280"]) {
+      const cfg = authConfigFromEnv({ BOTNOTE_PUBLIC_URL: url });
+      expect(cfg, url).toMatchObject({ required: true, trustLocalhost: false, localHosts: [] });
+    }
+    for (const url of ["http://127.0.0.1:4280", "http://127.8.8.8", "http://[::1]:4280", "http://localhost:4280"]) {
+      const cfg = authConfigFromEnv({ BOTNOTE_PUBLIC_URL: url });
+      expect(cfg, url).toMatchObject({ required: false, trustLocalhost: true });
+      expect(cfg.localHosts, url).toHaveLength(1);
+    }
+  });
+
   it("asks a same-host reverse proxy's visitors for a credential, even one that adds no forwarded header", async () => {
     const app = await build({ auth: authConfigFromEnv({ BOTNOTE_PUBLIC_URL: "https://notes.example.com" }) });
     for (const host of ["notes.example.com", "127.0.0.1:4280", "localhost:4280"]) {
