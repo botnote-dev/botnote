@@ -179,7 +179,10 @@ describe("botnote MCP", () => {
     expect(byName.get("opening_brief")?.annotations?.readOnlyHint).toBe(true);
     expect(byName.get("search")?.annotations?.readOnlyHint).toBe(true);
     expect(byName.get("remember")?.annotations?.idempotentHint).toBe(true);
-    expect(byName.get("update_entity")?.annotations?.destructiveHint).toBe(true);
+    // Updates keep what they replace as a revision; a client that asks before
+    // every destructive call would otherwise ask on each status change.
+    expect(byName.get("update_entity")?.annotations?.destructiveHint).toBe(false);
+    expect(byName.get("update_entities")?.annotations?.destructiveHint).toBe(false);
     expect(byName.get("link")?.annotations?.idempotentHint).toBe(true);
     expect(byName.get("update_project")?.annotations?.destructiveHint).toBe(true);
     expect(byName.get("delete_entities")?.annotations?.destructiveHint).toBe(true);
