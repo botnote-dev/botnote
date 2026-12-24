@@ -52,11 +52,16 @@ read it each time they start.
 | Agent | MCP server | Skills | Curator subagent | Session hooks |
 |---|---|---|---|---|
 | Claude Code | Yes, token read from `BOTNOTE_TOKEN` at start | Yes (`/botnote:today`, …) | Yes | Yes |
-| Codex | Yes, token read from `BOTNOTE_TOKEN` at start | Yes | Yes | Installed, not verified |
+| Codex | Yes, token read from `BOTNOTE_TOKEN` at start | Yes | Yes | Yes, after you trust them once |
 | Antigravity | Yes, token written into the config file | Yes | No | No |
 
 - **Claude Code** loads the plugin from `~/.agents/plugins/`. The MCP server is
   registered in `~/.claude.json`, the same place `botnote setup` puts it.
+- **Codex hooks need your approval once.** APM writes them to
+  `~/.codex/hooks.json`, and Codex runs no hook from that file until you trust
+  it. Start `codex` after the install and approve the botnote hooks when it
+  asks. Until then the session works, but no opening brief is loaded and no
+  session snapshot is written.
 - **Session hooks** do not read the MCP entry. For an instance that is not on
   this machine, also export `BOTNOTE_URL` (the base URL, without `/mcp`) next
   to `BOTNOTE_TOKEN`.
@@ -65,13 +70,13 @@ read it each time they start.
   not set when you run `apm install -g`, the file gets the literal text
   `${BOTNOTE_TOKEN}` and the connection fails. Rotate the token and reinstall
   if that file is ever shared.
-- **Antigravity hooks.** A user-level install (`apm install -g`) deploys no
-  hooks to Antigravity, so no opening brief is loaded when a session starts.
-  The agent still calls `opening_brief` itself, as the MCP server instructs. A
-  project-level install (`apm install` inside a repository) adds the
-  `SessionStart` hook, which loads the brief. Antigravity has no
-  `UserPromptSubmit` event and no `PostToolUse` matcher for MCP tools, so the
-  worklog reminder and the session snapshot do not run there.
+- **Antigravity hooks do not work yet.** A user-level install
+  (`apm install -g`) deploys no hooks to Antigravity. A project-level install
+  (`apm install` inside a repository) writes `SessionStart` and `Stop` to
+  `.agents/hooks.json`, but the hook script speaks the Claude Code hook
+  format, which Antigravity does not read, so no opening brief is loaded and
+  no session snapshot is written. The agent still calls `opening_brief`
+  itself, as the MCP server instructs.
 
 ## Do not install botnote twice
 
