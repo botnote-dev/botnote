@@ -4325,6 +4325,36 @@ describe("search recall and ranking", () => {
     const hits = await search(S, db, { query: "quasar", projectId: p.id, limit: 5 });
     expect(hits.map((h) => h.entity.id)).toEqual([strong.id, weak.id]);
   });
+
+  it("without embeddings, falls back to items holding two or more of a longer query's terms", async () => {
+    const p = await createProject(S, db, { key: "ANYT", name: "Any term" });
+    const csv = await note(p.id, "Add CSV output to the export command", "so the data opens in a spreadsheet");
+    const rounding = await note(p.id, "Round monthly summary totals", "format them with two decimals");
+    await note(p.id, "Export the yearly report", "as a PDF");
+    await note(p.id, "Renew the domain", "it is due in March");
+    const find = async (query: string, queryEmbedding?: number[]) =>
+      (await search(S, db, { query, projectId: p.id, limit: 5 }, { queryEmbedding })).map((h) => h.entity.id);
+
+    // "excel" is in none of them, so no item holds every term. One shared word is not enough.
+    expect(await find("export csv excel spreadsheet")).toEqual([csv.id]);
+    expect(await find("summary total float money formatting")).toEqual([rounding.id]);
+    // With embeddings the vector leg does the recalling; these notes have no vectors.
+    expect(await find("export csv excel spreadsheet", Array(384).fill(0.01))).toEqual([]);
+  });
+
+  it("keeps a short query strict, and ignores short words when counting terms", async () => {
+    const p = await createProject(S, db, { key: "STRC", name: "Strict first" });
+    const both = await note(p.id, "Rotate the staging certs", "certs and staging");
+    await note(p.id, "Staging database", "nothing about certificates");
+    const find = async (query: string) =>
+      (await search(S, db, { query, projectId: p.id, limit: 5 })).map((h) => h.entity.id);
+
+    expect(await find("staging certs")).toEqual([both.id]);
+    expect(await find("staging zzqx")).toEqual([]);
+    // "to" and "of" do not count: this is still a two-word query, so it stays strict.
+    expect(await find("staging zzqx to of")).toEqual([]);
+    expect(await find("staging certs zzqx")).toEqual([both.id]);
+  });
 });
 
 describe("search by KEY-SEQ identifier", () => {
