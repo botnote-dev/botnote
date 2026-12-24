@@ -1,3 +1,4 @@
+import { isIP, isIPv6 } from "node:net";
 import type { FastifyRequest } from "fastify";
 
 /**
@@ -89,9 +90,10 @@ function stripBrackets(hostname: string): string {
   return hostname.replace(/^\[|\]$/g, "").toLowerCase();
 }
 
-function isLoopbackHost(hostname: string): boolean {
+export function isLoopbackHost(hostname: string): boolean {
   const h = stripBrackets(hostname);
-  return h === "localhost" || h.endsWith(".localhost") || isLoopback(h);
+  // Only an address literal: "127.example.com" is a name anyone can register.
+  return h === "localhost" || h.endsWith(".localhost") || (isIP(h) !== 0 && isLoopback(h));
 }
 
 function publicUrlHostname(env: NodeJS.ProcessEnv): string | null {
@@ -210,6 +212,41 @@ export function clientIp(req: HeaderBag, cfg: AuthConfig): string {
     if (hop) return hop;
   }
   return peer || "unknown";
+}
+
+/**
+ * What a limit on an unauthenticated endpoint counts per: the address itself
+ * for IPv4, its /64 for IPv6. One IPv6 subscriber holds a whole /64 and can
+ * send every request from a new address in it, so counting full addresses
+ * would not limit them at all.
+ */
+export function addressGroup(addr: string): string {
+  const a = addr.toLowerCase().split("%", 1)[0]!;
+  if (!isIPv6(a)) return a;
+  const groups = ipv6Groups(a);
+  // An IPv4 address written as IPv6 (::ffff:a.b.c.d, in any spelling) counts
+  // as that IPv4 address.
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    return [groups[6]! >> 8, groups[6]! & 255, groups[7]! >> 8, groups[7]! & 255].join(".");
+  }
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.toString(16))
+    .join(":")}::/64`;
+}
+
+/** The eight 16-bit groups of a valid IPv6 address. */
+function ipv6Groups(a: string): number[] {
+  const parse = (part: string | undefined): number[] =>
+    (part ? part.split(":") : []).flatMap((g) => {
+      if (!g.includes(".")) return [parseInt(g, 16)];
+      const b = g.split(".").map(Number);
+      return [(b[0]! << 8) | b[1]!, (b[2]! << 8) | b[3]!];
+    });
+  const [head, tail] = a.split("::");
+  const front = parse(head);
+  const back = parse(tail);
+  return [...front, ...Array<number>(8 - front.length - back.length).fill(0), ...back];
 }
 
 /**

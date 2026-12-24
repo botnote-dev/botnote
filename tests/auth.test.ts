@@ -650,7 +650,7 @@ describe("auth gate on /mcp (enforcing, loopback trusted)", () => {
     expect(mcpResult(res.payload).isError).toBeFalsy();
   });
 
-  it("answers non-POST methods with 405 and never serves the SPA for OAuth discovery", async () => {
+  it("answers non-POST methods with 405 and, with OAuth off, 404 JSON for OAuth discovery", async () => {
     const get = await server.inject({ method: "GET", url: "/mcp", remoteAddress: "127.0.0.1" });
     expect(get.statusCode).toBe(405);
     const discovery = await server.inject({

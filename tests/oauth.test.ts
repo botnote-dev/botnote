@@ -158,6 +158,7 @@ describe("redirect URIs", () => {
       "https://user:pw@chat.example.com/cb",
       "https://chat.example.com/a b",
       "https://chat.example.com/cb\n",
+      "https://chat.example.com/\ud800",
       "javascript:alert(1)",
       "javascript://chat.example.com/%0aalert(1)",
       "data:text/html,<script>alert(1)</script>",

@@ -82,6 +82,7 @@ export type OAuthErrorCode =
   | "invalid_grant"
   | "invalid_target"
   | "unsupported_response_type"
+  | "unsupported_grant_type"
   | "invalid_redirect_uri"
   | "invalid_client_metadata"
   | "temporarily_unavailable"
@@ -166,6 +167,8 @@ export function redirectUriProblem(uri: string): string | null {
   // The URL parser drops tabs and line breaks silently, so the stored string
   // and the parsed one would differ.
   if (/[\u0000-\u0020\u007f]/.test(uri)) return "contains whitespace or control characters";
+  // Half of a surrogate pair is not text; the database refuses to store it.
+  if (/\p{Cs}/u.test(uri)) return "contains characters that are not valid text";
   let url: URL;
   try {
     url = new URL(uri);
@@ -259,7 +262,7 @@ function clientNameFrom(raw: string | null | undefined): string {
     );
   }
   // Shown to the person who approves, and later as an author name.
-  if (/[\p{Cc}\p{Cf}]/u.test(name)) {
+  if (/[\p{Cc}\p{Cf}\p{Cs}]/u.test(name)) {
     throw new OAuthError("invalid_client_metadata", 400, "client_name must not contain control characters.");
   }
   return name;
