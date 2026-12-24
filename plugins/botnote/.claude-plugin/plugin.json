@@ -1,7 +1,7 @@
 {
   "name": "botnote",
   "displayName": "botnote",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Open-source task manager for agents — tasks, worklogs, and shared project memory via MCP, slash commands, and a curator subagent.",
   "author": {
     "name": "Jianhua Wang"

@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "botnote plugins for Cursor",
-    "version": "0.6.1"
+    "version": "0.6.2"
   },
   "plugins": [
     {
       "name": "botnote",
       "source": "./plugins/botnote",
       "description": "Open-source task manager for agents — MCP server, workflow skills, and shared project memory for Cursor.",
-      "version": "0.6.1"
+      "version": "0.6.2"
     }
   ]
 }
