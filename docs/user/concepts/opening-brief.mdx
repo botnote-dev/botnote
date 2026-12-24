@@ -45,7 +45,7 @@ Because the brief is injected at the start of every session, botnote bounds each
 
 | Section | Cap | Behavior when exceeded |
 |---|---|---|
-| In Progress + Open Tasks | 10 tasks total | Tasks appear before pinned notes so truncation drops note text before active work. |
+| In Progress + Open Tasks | 10 tasks total | The heading shows how many are listed out of the total (`Open Tasks (9 of 42)`), and a line tells the agent to search before it creates a task, because the work may already be planned further down. Tasks appear before pinned notes so truncation drops note text before active work. |
 | Pinned Notes | 20 notes, 2,000 chars per note, 8,000 chars total | Long notes are truncated and extra notes omit their bodies, each printing its reference so the agent can fetch the full note with `get_entity`. |
 | Latest worklog / session snapshot excerpt | 300 chars each | Truncated with `…`. |
 | Recent Activity | 10 items by default (REST accepts `recentLimit` 1–50; the `SessionStart` hook requests 5) | Older activity is omitted; use `recent` to page through history. |

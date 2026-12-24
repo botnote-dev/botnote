@@ -31,6 +31,9 @@ export interface OpeningBrief {
   projects: ProjectSummary[];
   pinnedNotes: Entity[];
   openTasks: Entity[];
+  /** How many tasks `openTasks` was cut from. Larger than its length when the
+   *  project has more unfinished tasks than a brief lists. */
+  openTaskTotal: number;
   /** Latest worklog entry per in_progress task, so a resuming session sees
    *  where the previous one stopped. */
   latestWorklog: Entity[];
@@ -109,7 +112,19 @@ export async function openingBrief(
     input.projectId ? eq(entities.projectId, input.projectId) : isNull(entities.projectId)
   )!;
 
-  const [settings, pinnedNotes, openTasks, recentRows] = await Promise.all([
+  const unfinishedTasks = and(
+    projectFilter,
+    eq(entities.kind, "task"),
+    // In a shared project a session opens with its own person's work,
+    // plus what nobody has taken yet.
+    scope.userId
+      ? or(eq(entities.assigneeUserId, scope.userId), isNull(entities.assigneeUserId))
+      : undefined,
+    inArray(entities.status, ["open", "in_progress"]),
+    isNull(entities.deletedAt)
+  );
+
+  const [settings, pinnedNotes, openTasks, openTaskCount, recentRows] = await Promise.all([
     getWorkspaceSettings(scope, db).catch(() => ({
       timezone: DEFAULT_WORKSPACE_TIMEZONE,
       contentLanguage: null
@@ -123,19 +138,7 @@ export async function openingBrief(
     db
       .select()
       .from(entities)
-      .where(
-        and(
-          projectFilter,
-          eq(entities.kind, "task"),
-          // In a shared project a session opens with its own person's work,
-          // plus what nobody has taken yet.
-          scope.userId
-            ? or(eq(entities.assigneeUserId, scope.userId), isNull(entities.assigneeUserId))
-            : undefined,
-          inArray(entities.status, ["open", "in_progress"]),
-          isNull(entities.deletedAt)
-        )
-      )
+      .where(unfinishedTasks)
       // in_progress first (that's what a resuming session needs), then by
       // urgency: earliest due date (overdue sorts first naturally), then
       // priority, then recency. Tasks without a due date rank after dated ones.
@@ -147,6 +150,10 @@ export async function openingBrief(
         desc(entities.createdAt)
       )
       .limit(OPEN_TASK_LIMIT),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(entities)
+      .where(unfinishedTasks),
     db
       .select()
       .from(entities)
@@ -212,6 +219,7 @@ export async function openingBrief(
     projects: projectIndex,
     pinnedNotes,
     openTasks,
+    openTaskTotal: Math.max(openTaskCount[0]?.n ?? 0, openTasks.length),
     latestWorklog,
     blockedBy,
     recent: recentRows,
@@ -432,9 +440,20 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     lines.push("");
   }
 
+  // A long backlog is cut to the most urgent tasks. Say so: read as the whole
+  // backlog, the list makes an agent file a second task for work that is
+  // already planned further down.
+  const unlisted = brief.openTaskTotal - brief.openTasks.length;
   if (openOnly.length) {
-    lines.push(`## Open Tasks (${openOnly.length})`);
+    const count = unlisted > 0 ? `${openOnly.length} of ${openOnly.length + unlisted}` : `${openOnly.length}`;
+    lines.push(`## Open Tasks (${count})`);
     for (const t of openOnly) lines.push(taskLine(t));
+    lines.push("");
+  }
+  if (unlisted > 0) {
+    lines.push(
+      `_${unlisted} more open ${unlisted === 1 ? "task is" : "tasks are"} not listed here. Before you create a task, search for one that already covers the work._`
+    );
     lines.push("");
   }
 
