@@ -7,6 +7,7 @@ import { LOCK_KEYS, withAdvisoryLock } from "./service/locks.js";
 import { materializeScheduledRecurrences } from "./service/recurrence.js";
 import { resolveDefaultScope } from "./service/scope.js";
 import { pruneExpiredDeviceAuthorizations } from "./service/device_auth.js";
+import { pruneExpiredOAuth } from "./service/oauth.js";
 import { pruneExpired as pruneExpiredNotifications } from "./service/notifications.js";
 import { pruneExpiredSessions } from "./service/sessions.js";
 import { DEFAULT_PORT, envValue, privateEmbeddingUrlsAllowed } from "./config.js";
@@ -127,6 +128,7 @@ async function runRest(): Promise<void> {
     try {
       const run = await withAdvisoryLock(pool, LOCK_KEYS.sessionPrune, async () => {
         await pruneExpiredDeviceAuthorizations(db);
+        await pruneExpiredOAuth(db);
         return pruneExpiredSessions(db);
       });
       if (!run.acquired) {

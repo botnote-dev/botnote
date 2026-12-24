@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
-import type { Database } from "../db/client.js";
+import type { Database, Executor } from "../db/client.js";
 import { tokens, type Token } from "../db/schema.js";
 import { isAdmin, type Scope } from "./scope.js";
 
@@ -60,6 +60,46 @@ export async function tokenLabels(scope: Scope, db: Database["db"]): Promise<Map
 
 export function resetTokenLabelCache(): void {
   labelCache.clear();
+}
+
+/** Shown where an API token shows the start of its secret. */
+export const CONNECTION_TOKEN_PREFIX = "oauth";
+
+/**
+ * The row that stands for one OAuth connection. It carries the name shown as
+ * the author of what the connection writes and in the token list, and it is
+ * what a person revokes. It has no secret, so it can never be presented as a
+ * bearer token: the connection's credentials are in oauth_tokens.
+ */
+export async function createConnectionToken(
+  db: Executor,
+  input: { workspaceId: string; userId: string; name: string }
+): Promise<Token> {
+  const [row] = await db
+    .insert(tokens)
+    .values({
+      workspaceId: input.workspaceId,
+      name: input.name,
+      kind: "oauth",
+      tokenHash: null,
+      prefix: CONNECTION_TOKEN_PREFIX,
+      userId: input.userId
+    })
+    .returning();
+  if (!row) throw new Error("token insert returned no row");
+  labelCache.delete(input.workspaceId);
+  return row;
+}
+
+/** Ends an OAuth connection, whoever asks: the caller has already decided.
+ *  Its grant and credentials go with the row. */
+export async function deleteConnectionToken(db: Executor, id: string): Promise<boolean> {
+  const res = await db
+    .delete(tokens)
+    .where(and(eq(tokens.id, id), eq(tokens.kind, "oauth")))
+    .returning({ workspaceId: tokens.workspaceId });
+  for (const row of res) labelCache.delete(row.workspaceId);
+  return res.length > 0;
 }
 
 /**
