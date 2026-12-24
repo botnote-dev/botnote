@@ -92,14 +92,32 @@ type IdRow = { id: string };
 const UNSPACED_SCRIPT = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
 
 const MAX_LIKE_TERMS = 8;
+/** The some-terms fallback: how many distinctive words a query needs, and an item must hold. */
+const ANY_TERM_MIN_QUERY_TERMS = 3;
+const ANY_TERM_MIN_HITS = 2;
+
+function queryTerms(query: string): string[] {
+  return query.split(/[\s\u3000]+/).filter(Boolean);
+}
+
+function likePattern(term: string): string {
+  return `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
 
 /** The query's terms as ILIKE patterns, with LIKE wildcards taken literally. */
 function likePatterns(query: string): string[] {
-  return query
-    .split(/[\s\u3000]+/)
-    .filter(Boolean)
-    .slice(0, MAX_LIKE_TERMS)
-    .map((term) => `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+  return queryTerms(query).slice(0, MAX_LIKE_TERMS).map(likePattern);
+}
+
+/**
+ * The terms worth matching one at a time. A one- or two-letter word in Latin
+ * script ("to", "of", "a") is in almost every body and says nothing about the
+ * subject; a two-character Chinese word does, so only ASCII terms are cut.
+ */
+function distinctiveTerms(query: string): string[] {
+  return queryTerms(query)
+    .filter((term) => term.length >= 3 || /[^\x00-\x7f]/.test(term))
+    .slice(0, MAX_LIKE_TERMS);
 }
 
 /** Rows arrive in the sub-query's ORDER BY; position is the modality rank. */
@@ -216,6 +234,32 @@ export async function search(
     ).rows;
   };
 
+  // Last resort for an instance without embeddings, when no item holds every
+  // term: items that hold at least two of them, most terms first. Someone
+  // looking for an existing task writes several words and one is often not in
+  // the task ("export CSV Excel" for a task about CSV export). Requiring every
+  // word then finds nothing, nothing else finds it either, and an agent files a
+  // duplicate. With embeddings the vector leg already recalls such a task, and
+  // a one- or two-word query keeps meaning exactly what it says.
+  const anyTermRows = async (): Promise<IdRow[]> => {
+    if (opts.queryEmbedding?.length) return [];
+    const terms = distinctiveTerms(input.query).map(likePattern);
+    if (terms.length < ANY_TERM_MIN_QUERY_TERMS) return [];
+    const count = (column: (t: string) => ReturnType<typeof sql>) =>
+      sql.join(terms.map((t) => sql`(${column(t)})::int`), sql` + `);
+    const termHits = count((t) => sql`coalesce(title, '') ILIKE ${t} OR body ILIKE ${t}`);
+    const titleHits = count((t) => sql`coalesce(title, '') ILIKE ${t}`);
+    return (
+      await db.execute<IdRow>(sql`
+        SELECT id
+        FROM entities
+        WHERE (${termHits}) >= ${ANY_TERM_MIN_HITS} ${commonFilter}
+        ORDER BY (${termHits}) DESC, (${titleHits}) DESC, created_at DESC
+        LIMIT ${fetchN}
+      `)
+    ).rows;
+  };
+
   const lexicalRows = async (): Promise<IdRow[]> => {
     const bm25 = (
       await db.execute<IdRow>(sql`
@@ -229,10 +273,12 @@ export async function search(
     if (UNSPACED_SCRIPT.test(input.query)) {
       const substring = await substringRows();
       const seen = new Set(substring.map((r) => r.id));
-      return [...substring, ...bm25.filter((r) => !seen.has(r.id))].slice(0, fetchN);
+      const strict = [...substring, ...bm25.filter((r) => !seen.has(r.id))].slice(0, fetchN);
+      return strict.length > 0 ? strict : anyTermRows();
     }
     if (bm25.length > 0) return bm25;
-    return substringRows();
+    const substring = await substringRows();
+    return substring.length > 0 ? substring : anyTermRows();
   };
 
   const keyRefs = opts.matchKeys === false ? [] : parseKeyRefs(input.query);

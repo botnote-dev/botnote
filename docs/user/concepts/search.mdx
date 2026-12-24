@@ -44,6 +44,8 @@ Lexical and semantic ranks combine via `1 / (60 + rank)` for each leg where an e
 
 Embeddings are optional. If embeddings are disabled, no local model or API key is configured, or the embedding provider fails during a query, search never throws an error: it falls back to `KEY-SEQ` + BM25 + substring matching and reports `embedding=off` in MCP output (`embeddingUsed: false` in REST).
 
+Keyword matching needs every word of the query to appear in an item. Without embeddings nothing else can recall an item that lacks one of the words, so in this mode a query of three or more words that no item matches in full falls back to the items that hold at least two of them, most words first. A search for `export CSV Excel` then still finds a task about CSV export. Words of one or two Latin letters are not counted, and a query of one or two words is never loosened.
+
 > [!TIP]
 > On a self-hosted instance, choose **Built-in Local (ONNX · no API key)** or an embedding provider under **Settings → Search** (or set `OPENAI_API_KEY`) to turn semantic search on. See [Semantic search](../self-hosting/embeddings.mdx).
 
