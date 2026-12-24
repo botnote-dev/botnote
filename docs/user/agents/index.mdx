@@ -110,12 +110,14 @@ with MCP alone or add the plugin on top:
 | [MCP tools](../reference/mcp.mdx) and server instructions | Yes | Yes |
 | Always current when the daemon upgrades | Yes | Tools yes; skills and hooks update with the plugin |
 | [Workflow skills](./skills.mdx) (`today`, `start-work`, `done`, …) | No (add separately with `npx skills add`) | Yes |
-| Curator subagent and session hooks | No | Claude Code only |
+| Curator subagent | No | Claude Code; Codex with [APM](./apm.mdx) |
+| Session hooks (optional) | No | Claude Code; Codex and Antigravity with [APM](./apm.mdx) |
 
 Use the **plugin** when your client supports it (Claude Code, Codex, Cursor) so
 you get the workflow skills and, in Claude Code, automatic session briefs and
 snapshots. Use **MCP-only** for clients without a plugin system or when you want
-no client-side files to update.
+no client-side files to update. An agent connected with MCP alone still reads
+the brief and records its work: the hooks are an addition, not a requirement.
 
 ## Next steps
 

@@ -49,19 +49,26 @@ read it each time they start.
 
 ## What each agent gets
 
-| Agent | MCP server | Skills | Curator subagent | Session hooks |
+| Agent | MCP server | Skills | Curator subagent | Session hooks (optional) |
 |---|---|---|---|---|
 | Claude Code | Yes, token read from `BOTNOTE_TOKEN` at start | Yes (`/botnote:today`, …) | Yes | Yes |
 | Codex | Yes, token read from `BOTNOTE_TOKEN` at start | Yes | Yes | Yes, after you trust them once |
 | Antigravity | Yes, token written into the config file | Yes | No | Yes, after you add one file |
 
+- **Session hooks are optional.** With the MCP server alone an agent still
+  reads the brief, creates and picks up tasks and writes worklog entries,
+  because the server's instructions and tool results ask it to. The hooks add
+  a session snapshot when a session ends with a task unfinished, the brief
+  again after compaction, and a worklog reminder in a long session. Skip the
+  Codex approval and the Antigravity file below if you do not need those.
 - **Claude Code** loads the plugin from `~/.agents/plugins/`. The MCP server is
   registered in `~/.claude.json`, the same place `botnote setup` puts it.
 - **Codex hooks need your approval once.** APM writes them to
   `~/.codex/hooks.json`, and Codex runs no hook from that file until you trust
   it. Start `codex` after the install and approve the botnote hooks when it
-  asks. Until then the session works, but no opening brief is loaded and no
-  session snapshot is written.
+  asks. Until then the agent still calls `opening_brief` itself and records
+  its work; only the brief loaded ahead of the first turn and the session
+  snapshot are missing.
 - **Session hooks** do not read the MCP entry. For an instance that is not on
   this machine, also export `BOTNOTE_URL` (the base URL, without `/mcp`) next
   to `BOTNOTE_TOKEN`.
