@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -37,7 +37,8 @@ beforeAll(async () => {
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       received.push({ method: req.method ?? "", url: req.url ?? "", headers: req.headers, body: JSON.parse(raw || "{}") });
-      res.writeHead(200, { "content-type": "application/json" }).end("{}");
+      const reply = req.url === "/v1/opening-brief" ? { markdown: "# Workspace\n\nTwo projects." } : {};
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(reply));
       onRequest?.();
     });
   });
@@ -78,20 +79,35 @@ function writeState(state: Partial<State>) {
   );
 }
 
-function run(
+/** Runs the hook on exactly this event; `run` adds the session id Claude Code and Codex send. */
+function runRaw(
   args: string[],
   event: Record<string, unknown> | null,
-  env: Record<string, string> = {}
+  env: Record<string, string> = {},
+  script = SCRIPT
 ): Promise<{ status: number; stdout: string }> {
   return new Promise((resolve) => {
     const child = execFile(
       "node",
-      [SCRIPT, ...args],
+      [script, ...args],
       { env: { PATH: process.env.PATH ?? "", XDG_CONFIG_HOME: scratch, CLAUDE_PLUGIN_DATA: scratch, ...env } },
       (error, stdout) => resolve({ status: error ? 1 : 0, stdout })
     );
-    child.stdin?.end(event ? JSON.stringify({ session_id: sessionId(), ...event }) : "");
+    child.stdin?.end(event ? JSON.stringify(event) : "");
   });
+}
+
+function run(args: string[], event: Record<string, unknown> | null, env: Record<string, string> = {}) {
+  return runRaw(args, event ? { session_id: sessionId(), ...event } : null, env);
+}
+
+/** An event as Antigravity sends it: camelCase, and no `session_id`. */
+function antigravity(args: string[], event: Record<string, unknown> = {}, env: Record<string, string> = {}) {
+  return runRaw(args, { conversationId: sessionId(), hookEventName: "X", cwd: scratch, ...event }, env);
+}
+
+function mcpCall(server: string, tool: string, input: Record<string, unknown>) {
+  return { toolCall: { id: "call_1", name: "call_mcp_tool", args: { ServerName: server, ToolName: tool, Arguments: input } } };
 }
 
 function toolUse(name: string, input: Record<string, unknown>, response?: unknown) {
@@ -283,6 +299,87 @@ describe("Stop hook: session snapshot", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
     expect(result.fileLeft).toBe(false);
+  });
+});
+
+describe("Antigravity events", () => {
+  it("puts the opening brief into the session as an injected step", async () => {
+    const result = await antigravity(["session-start"], {}, { BOTNOTE_URL: daemonUrl });
+    expect(result.status).toBe(0);
+    const out = JSON.parse(result.stdout) as { injectSteps: { userMessage: string }[] };
+    expect(out.injectSteps).toHaveLength(1);
+    expect(out.injectSteps[0]!.userMessage).toContain("botnote opening brief, loaded when the session started.");
+    expect(out.injectSteps[0]!.userMessage).toContain("Two projects.");
+  });
+
+  it("reads a botnote call out of call_mcp_tool and answers with empty JSON", async () => {
+    const worklog = await antigravity(["post-tool-use"], mcpCall("botnote", "add_worklog", { id: "BOT-50" }));
+    expect(worklog).toEqual({ status: 0, stdout: "{}" });
+    expect(readState().taskRef).toBe("BOT-50");
+
+    await antigravity(["post-tool-use"], mcpCall("botnote_botnote", "update_entity", { id: "BOT-51", status: "in_progress" }));
+    expect(readState().taskRef).toBe("BOT-51");
+
+    await antigravity(["post-tool-use"], {
+      toolCall: { id: "call_2", name: "mcp_botnote_update_entity", args: { id: "BOT-51", status: "done" } }
+    });
+    expect(readState().taskRef).toBeNull();
+  });
+
+  it("ignores other servers' tools and built-in tools", async () => {
+    await antigravity(["post-tool-use"], mcpCall("supabase", "add_worklog", { id: "BOT-52" }));
+    await antigravity(["post-tool-use"], { toolCall: { id: "call_3", name: "run_command", args: { id: "BOT-52" } } });
+    expect(existsSync(statePath())).toBe(false);
+  });
+
+  it("counts a prompt on the first model call of a turn only, and reminds as an injected step", async () => {
+    writeState({ taskRef: "BOT-53", since: Date.now() - 40 * MINUTE, prompts: 6 });
+    expect(await antigravity(["pre-invocation"], { invocationNum: 0 })).toEqual({ status: 0, stdout: "{}" });
+    expect(await antigravity(["pre-invocation"], { invocationNum: 1 })).toEqual({ status: 0, stdout: "{}" });
+    expect(readState().prompts).toBe(7);
+
+    const reminded = await antigravity(["pre-invocation"], { invocationNum: 0 });
+    const out = JSON.parse(reminded.stdout) as { injectSteps: { userMessage: string }[] };
+    expect(out.injectSteps[0]!.userMessage).toMatch(/^botnote: BOT-53 has had no worklog entry for 40 min \(8 prompts\)/);
+  });
+
+  it("writes the snapshot with the reply from the transcript and the client name", async () => {
+    writeState({ taskRef: "BOT-54" });
+    const transcript = path.join(scratch, "transcript_full.jsonl");
+    writeFileSync(
+      transcript,
+      [
+        { source: "USER_EXPLICIT", type: "USER_INPUT", content: "do it" },
+        { source: "MODEL", type: "PLANNER_RESPONSE", content: "Working on it." },
+        { source: "MODEL", type: "PLANNER_RESPONSE", content: "All done." },
+        { source: "MODEL", type: "PLANNER_RESPONSE", content: "" }
+      ]
+        .map((step) => JSON.stringify(step))
+        .join("\n") + "\n"
+    );
+    const request = nextRequest();
+    const result = await antigravity(
+      ["stop"],
+      { cwd: "", workspacePaths: [scratch], transcriptPath: transcript },
+      { BOTNOTE_URL: daemonUrl }
+    );
+    expect(result).toEqual({ status: 0, stdout: "{}" });
+    const got = await request;
+    expect(got.url).toBe("/v1/tasks/BOT-54/session-snapshot");
+    expect(got.body).toMatchObject({ sessionId: sessionId(), client: "antigravity", summary: "All done.", cwd: scratch });
+  });
+});
+
+describe("client name on the snapshot", () => {
+  it("is codex when the script runs from Codex's directory", async () => {
+    writeState({ taskRef: "BOT-55" });
+    const dir = path.join(scratch, ".codex", "hooks", "botnote", "scripts");
+    mkdirSync(dir, { recursive: true });
+    const copy = path.join(dir, "session-hook.mjs");
+    copyFileSync(SCRIPT, copy);
+    const request = nextRequest();
+    await runRaw(["stop"], { session_id: sessionId(), last_assistant_message: "done", cwd: scratch }, { BOTNOTE_URL: daemonUrl }, copy);
+    expect((await request).body).toMatchObject({ client: "codex", summary: "done" });
   });
 });
 

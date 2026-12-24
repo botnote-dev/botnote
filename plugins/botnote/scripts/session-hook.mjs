@@ -1,5 +1,10 @@
 #!/usr/bin/env node
-// Claude Code hooks for botnote. Usage: session-hook.mjs <session-start|post-tool-use|stop|user-prompt-submit>
+// Agent hooks for botnote. Usage: session-hook.mjs <session-start|post-tool-use|stop|user-prompt-submit|pre-invocation>
+//
+// Written for Claude Code's hook contract, which Codex shares. Antigravity
+// has its own (camelCase events, every MCP tool named `call_mcp_tool`, JSON
+// on stdout, `PreInvocation` in place of `UserPromptSubmit`): its events are
+// translated on the way in and the output on the way out, see `antigravity`.
 //
 // `stop` hands the event to a detached `stop-worker` child and returns at
 // once. An async hook would be simpler, but Claude Code cancels async hooks
@@ -18,7 +23,8 @@
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // The plugin declares no MCP server of its own. `botnote setup`, APM or
 // `claude mcp add` registers one named `botnote`.
@@ -29,6 +35,81 @@ const NUDGE_MINUTES = Number(process.env.BOTNOTE_NUDGE_MINUTES) || 30;
 const STATE_TTL_MS = 14 * 24 * 3600_000;
 const HTTP_TIMEOUT_MS = 5000;
 const BRIEF_MAX_CHARS = 9000;
+
+// Set once the event turns out to come from Antigravity. It reads stdout as
+// JSON and takes context only as an injected step, so a bare line of text, or
+// no output at all, is logged there as a failed hook.
+let antigravity = false;
+let wroteOutput = false;
+
+/** Put `text` into the session's context. */
+function say(text) {
+  wroteOutput = true;
+  process.stdout.write(antigravity ? JSON.stringify({ injectSteps: [{ userMessage: text }] }) : text);
+}
+
+function parseObject(value) {
+  if (value && typeof value === "object") return value;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * An Antigravity event in the shape the handlers below expect, or null for an
+ * event from Claude Code or Codex. An MCP call arrives as the one tool
+ * `call_mcp_tool` with the server and tool in its arguments, or as
+ * `mcp_<server>_<tool>` for a server loaded eagerly; the server is `botnote`,
+ * or `<plugin>_botnote` when a plugin brought it.
+ */
+function fromAntigravity(event) {
+  if (!event || event.session_id || typeof event.conversationId !== "string") return null;
+  const call = event.toolCall || {};
+  const args = parseObject(call.args);
+  let tool = "";
+  let input = {};
+  if (call.name === "call_mcp_tool" && /(^|_)botnote$/.test(String(args.ServerName || ""))) {
+    tool = TOOL_PREFIX + String(args.ToolName || "");
+    input = parseObject(args.Arguments);
+  } else if (/^mcp_(\w+_)?botnote_/.test(String(call.name || ""))) {
+    tool = TOOL_PREFIX + String(call.name).replace(/^mcp_(\w+_)?botnote_/, "");
+    input = args;
+  }
+  return {
+    session_id: event.conversationId,
+    cwd: event.cwd || event.workspacePaths?.[0] || null,
+    tool_name: tool,
+    tool_input: input,
+    tool_response: event.result,
+    client: "antigravity",
+    antigravityTranscript: typeof event.transcriptPath === "string" ? event.transcriptPath : null,
+    invocationNum: event.invocationNum
+  };
+}
+
+/** Antigravity's Stop event carries no reply; its transcript's last model step does. */
+function lastAntigravityReply(file) {
+  try {
+    const lines = readFileSync(file, "utf8").trimEnd().split("\n");
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const step = JSON.parse(lines[i]);
+      if (step.source === "MODEL" && typeof step.content === "string" && step.content.trim()) return step.content;
+    }
+  } catch {}
+  return "";
+}
+
+/** Which agent runs this script. Codex sends Claude Code's events, so only where it keeps the script tells them apart. */
+function clientName(event) {
+  if (event.client) return event.client;
+  const here = fileURLToPath(import.meta.url);
+  const codexHome = process.env.CODEX_HOME;
+  if ((codexHome && here.startsWith(codexHome + sep)) || here.split(sep).includes(".codex")) return "codex";
+  return "claude-code";
+}
 
 function readStdin() {
   try {
@@ -149,7 +230,7 @@ async function onSessionStart() {
     markdown.length > BRIEF_MAX_CHARS
       ? `${markdown.slice(0, BRIEF_MAX_CHARS)}\n\n[Brief cut here. Call the opening_brief tool for the rest.]`
       : markdown;
-  process.stdout.write(
+  say(
     `${notice ? `${notice}\n\n` : ""}botnote opening brief, loaded when the session started. Call the opening_brief tool with a project key for one project's full context.\n\n${brief}\n`
   );
 }
@@ -251,13 +332,14 @@ async function onStop(event) {
   pruneOldState();
   if (!state.taskRef) return;
   const { url, token } = daemon();
-  const summary = String(event.last_assistant_message || "").trim().slice(0, 2000);
+  const reply = event.last_assistant_message || (event.antigravityTranscript ? lastAntigravityReply(event.antigravityTranscript) : "");
+  const summary = String(reply).trim().slice(0, 2000);
   await fetch(`${url}/v1/tasks/${encodeURIComponent(state.taskRef)}/session-snapshot`, {
     method: "PUT",
     headers: requestHeaders(token),
     body: JSON.stringify({
       sessionId: String(event.session_id),
-      client: "claude-code",
+      client: clientName(event),
       summary,
       changedFiles: changedFiles(event.cwd || process.cwd()).slice(0, 4000),
       cwd: event.cwd || null,
@@ -276,7 +358,7 @@ function onUserPromptSubmit(event) {
   const nudgedRecently = state.lastNudgeAt && now - state.lastNudgeAt < NUDGE_MINUTES * 60_000;
   if (state.taskRef && state.prompts >= NUDGE_PROMPTS && minutes >= NUDGE_MINUTES && !nudgedRecently) {
     state.lastNudgeAt = now;
-    process.stdout.write(
+    say(
       `botnote: ${state.taskRef} has had no worklog entry for ${minutes} min (${state.prompts} prompts). ` +
         "If you have reached a checkpoint, record what was done, what's next, and any blockers with add_worklog.\n"
     );
@@ -287,12 +369,22 @@ function onUserPromptSubmit(event) {
 async function main() {
   const kind = process.argv[2];
   if (kind === "stop-worker") return onStopWorker(process.argv[3]);
-  const event = readStdin();
+  const raw = readStdin();
+  const translated = fromAntigravity(raw);
+  antigravity = translated !== null;
+  const event = translated ?? raw;
   if (!event?.session_id) return;
   if (kind === "session-start") await onSessionStart();
   else if (kind === "post-tool-use") onPostToolUse(event);
   else if (kind === "stop") handOffStop(event);
   else if (kind === "user-prompt-submit") onUserPromptSubmit(event);
+  // Antigravity has no prompt event: its first model call of a turn stands in for one.
+  else if (kind === "pre-invocation" && event.invocationNum === 0) onUserPromptSubmit(event);
 }
 
-main().catch(() => {}).finally(() => process.exit(0));
+main()
+  .catch(() => {})
+  .finally(() => {
+    if (antigravity && !wroteOutput) process.stdout.write("{}");
+    process.exit(0);
+  });
