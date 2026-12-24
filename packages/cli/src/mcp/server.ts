@@ -219,7 +219,7 @@ function formatToolError(err: unknown): { isError: true; content: Array<{ type: 
  * in every MCP client, unlike client-specific hooks.
  */
 const TASK_NUDGE_BRIEF =
-  "Task capture: if this session starts work that has no matching task above, create one with create_task before you begin. Log out-of-scope follow-ups as tasks too, with parentId set to the current task.";
+  "Task capture: if this session starts work that has no matching task, create one with create_task before you begin. The list above can be partial: when it says tasks are not listed, search before you decide none matches. Log out-of-scope follow-ups as tasks too, with parentId set to the current task.";
 const TASK_NUDGE_SEARCH =
   "No matching task. If you are about to start this work, create a task for it first.";
 
@@ -424,8 +424,8 @@ Session start:
 - File tasks and memories under that project, never at workspace level. If no project fits, ask the user which to use or offer create_project. Do not guess between two plausible projects.
 
 Tasks (create first, then tell the user):
-- Before starting work the user asked for (build, fix, change, investigate), make sure it has a task. If none matches, create_task, then report it in one line ("Added BOT-55: <title>"). Skip trivial asks finished in the same turn.
-- Work that emerges outside the current task's scope (a bug found, a follow-up, a "later" item) gets its own task linked via parentId.
+- Before starting work the user asked for (build, fix, change, investigate), make sure it has a task (search if the brief lists only some open tasks). If none matches, create_task, then report it in one line ("Added BOT-55: <title>"). Skip trivial asks finished in the same turn.
+- Work that emerges outside the current task's scope (a bug found, a follow-up, a "later" item) gets its own task linked via parentId, unless one already exists.
 - Keep tasks to one focused session; split bigger work into a parent task plus subtasks.
 - Set in_progress when you start and done when finished. Your client's todo list does not replace botnote tasks.
 

@@ -1684,6 +1684,7 @@ describe("botnote service", () => {
     expect(formatted).toContain("## In Progress (1)");
     expect(formatted).toContain("Started yesterday");
     expect(formatted).toContain("## Open Tasks (3)");
+    expect(formatted).not.toContain("not listed here");
     expect(formatted).toContain("(OVERDUE 2026-01-05)");
     expect(formatted).toContain("!urgent");
   });
@@ -1699,13 +1700,16 @@ describe("botnote service", () => {
 
     const brief = await openingBrief(S, db, { projectId: p.id, recentLimit: 3 });
     expect(brief.openTasks).toHaveLength(10);
+    expect(brief.openTaskTotal).toBe(13);
     expect(brief.openTasks[0]!.title).toBe("Started");
 
     const formatted = formatOpeningBrief(brief);
     const at = (heading: string) => formatted.indexOf(heading);
     expect(at("## In Progress (1)")).toBeGreaterThan(-1);
-    expect(at("## Open Tasks (9)")).toBeGreaterThan(at("## In Progress (1)"));
-    expect(at("## Pinned Notes (1)")).toBeGreaterThan(at("## Open Tasks (9)"));
+    expect(at("## Open Tasks (9 of 12)")).toBeGreaterThan(at("## In Progress (1)"));
+    expect(at("3 more open tasks are not listed here")).toBeGreaterThan(at("## Open Tasks (9 of 12)"));
+    expect(formatted).toContain("Before you create a task, search for one that already covers the work.");
+    expect(at("## Pinned Notes (1)")).toBeGreaterThan(at("3 more open tasks are not listed here"));
     expect(at("## Recent Activity (3)")).toBeGreaterThan(at("## Pinned Notes (1)"));
   });
 
