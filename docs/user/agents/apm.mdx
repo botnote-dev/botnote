@@ -53,7 +53,7 @@ read it each time they start.
 |---|---|---|---|---|
 | Claude Code | Yes, token read from `BOTNOTE_TOKEN` at start | Yes (`/botnote:today`, …) | Yes | Yes |
 | Codex | Yes, token read from `BOTNOTE_TOKEN` at start | Yes | Yes | Yes, after you trust them once |
-| Antigravity | Yes, token written into the config file | Yes | No | No |
+| Antigravity | Yes, token written into the config file | Yes | No | Yes, after you add one file |
 
 - **Claude Code** loads the plugin from `~/.agents/plugins/`. The MCP server is
   registered in `~/.claude.json`, the same place `botnote setup` puts it.
@@ -70,13 +70,56 @@ read it each time they start.
   not set when you run `apm install -g`, the file gets the literal text
   `${BOTNOTE_TOKEN}` and the connection fails. Rotate the token and reinstall
   if that file is ever shared.
-- **Antigravity hooks do not work yet.** A user-level install
-  (`apm install -g`) deploys no hooks to Antigravity. A project-level install
-  (`apm install` inside a repository) writes `SessionStart` and `Stop` to
-  `.agents/hooks.json`, but the hook script speaks the Claude Code hook
-  format, which Antigravity does not read, so no opening brief is loaded and
-  no session snapshot is written. The agent still calls `opening_brief`
-  itself, as the MCP server instructs.
+- **Antigravity hooks** need one file that APM does not write, see below.
+
+## Session hooks in Antigravity
+
+APM deploys no hooks to Antigravity for a user-level install, so add them
+yourself, once. Create `~/.gemini/config/hooks.json` with this content. If the
+file already exists, add the `botnote` entry next to the ones it has.
+
+```json
+{
+  "botnote": {
+    "SessionStart": [
+      { "type": "command", "command": "node \"$HOME/.apm/apm_modules/botnote-dev/botnote/plugins/botnote/scripts/session-hook.mjs\" session-start", "timeout": 10 }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_.*",
+        "hooks": [
+          { "type": "command", "command": "node \"$HOME/.apm/apm_modules/botnote-dev/botnote/plugins/botnote/scripts/session-hook.mjs\" post-tool-use", "timeout": 10 }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      { "type": "command", "command": "node \"$HOME/.apm/apm_modules/botnote-dev/botnote/plugins/botnote/scripts/session-hook.mjs\" pre-invocation", "timeout": 10 }
+    ],
+    "Stop": [
+      { "type": "command", "command": "node \"$HOME/.apm/apm_modules/botnote-dev/botnote/plugins/botnote/scripts/session-hook.mjs\" stop", "timeout": 10 }
+    ]
+  }
+}
+```
+
+The commands run the copy of the hook script that APM keeps under
+`~/.apm/apm_modules/`, so `apm update -g` updates the hooks as well. It needs
+plugin 0.6.2 or later and Node.js on your `PATH`.
+
+All four hooks then work as they do in Claude Code: the opening brief is
+loaded when a session starts, the session's task is tracked, a session
+snapshot is written when the agent stops, and the worklog reminder appears
+after a long stretch without an entry. Antigravity has no event for a new
+prompt, so the reminder counts the first model call of each turn instead.
+
+Antigravity asks before an agent calls a botnote tool that writes. In a
+headless run (`agy -p`) it cannot ask and refuses the call: allow the botnote
+tools in Antigravity's permission settings if you use it that way.
+
+A project-level install (`apm install` inside a repository) deploys only
+`SessionStart` and `Stop` to `.agents/hooks.json`. That loads the opening
+brief, but without `PostToolUse` no task is tracked and no session snapshot is
+written. Use the file above for the full set.
 
 ## Do not install botnote twice
 
