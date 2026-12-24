@@ -96,10 +96,10 @@ The plugin adds `$today`, `$show-todo`, `$start-work`, `$add-task`, `$done`,
 
 ## Differences from Claude Code
 
-- **No session hooks or curator subagent.** Those are Claude Code features.
-  Codex still receives server-level instructions from `/mcp`, so it calls
-  `opening_brief` at session start and tracks tasks, worklog and memory on its
-  own.
+- **No session hooks or curator subagent with this install.** The
+  [APM install](./apm.mdx) adds both. The hooks are optional: Codex still
+  receives server-level instructions from `/mcp`, so it calls `opening_brief`
+  at session start and tracks tasks, worklog and memory on its own.
 - **No automatic plugin update notice.** Because the Codex plugin carries skills
   only and does not configure the MCP connection, Codex does not send
   `X-Botnote-Plugin-Version`. Update the Codex plugin whenever you upgrade the

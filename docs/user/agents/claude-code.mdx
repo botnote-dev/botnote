@@ -83,6 +83,14 @@ The plugin ships four hooks (`plugins/botnote/hooks/hooks.json`, backed by
 an extra turn, or calls a model. Any failure exits silently so a hook never
 interrupts a session.
 
+The hooks are optional. An agent reads the brief, creates and picks up tasks
+and writes worklog entries because the MCP server's instructions and tool
+results ask it to, and those reach every MCP client. With the hooks off it
+does the same. An MCP server only speaks when the agent calls it, so the hooks
+cover what happens in between: a session snapshot when a session ends with a
+task unfinished, the brief again after compaction, and a worklog reminder in a
+long session.
+
 | Hook | Trigger | What it does |
 |---|---|---|
 | `SessionStart` | New session, `/clear`, compaction | Calls `POST /v1/opening-brief` (`recentLimit: 5`) and injects the opening brief into the session context, capped at 9,000 characters. Workspace-wide by default; set `BOTNOTE_PROJECT` to load one project's brief. |
