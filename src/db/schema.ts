@@ -334,13 +334,19 @@ export const workspaceInvites = pgTable(
   })
 );
 
+export const TOKEN_KINDS = ["api", "oauth"] as const;
+export type TokenKind = (typeof TOKEN_KINDS)[number];
+
+// An 'api' row is a bn_ token. An 'oauth' row stands for one OAuth connection
+// (see oauthGrants): it has no hash of its own and cannot be presented.
 export const tokens = pgTable(
   "tokens",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     workspaceId: workspaceRef(),
     name: text("name").notNull(),
-    tokenHash: text("token_hash").notNull(),
+    kind: text("kind").$type<TokenKind>().notNull().default("api"),
+    tokenHash: text("token_hash"),
     prefix: text("prefix").notNull(),
     // Legacy and always NULL (emptied by migration 0044). Never write it.
     plaintext: text("plaintext"),
@@ -464,6 +470,111 @@ export const deviceAuthorizations = pgTable(
   })
 );
 
+export const OAUTH_CLIENT_SOURCES = ["dcr", "cimd"] as const;
+export type OAuthClientSource = (typeof OAUTH_CLIENT_SOURCES)[number];
+
+// OAuth for /mcp. A client is either registered here (dcr: clientId is
+// generated) or identified by the URL of its metadata document (cimd: the row
+// caches that document until expiresAt). requesterIp only decides which unused
+// client to drop when the table is full.
+export const oauthClients = pgTable(
+  "oauth_clients",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: text("client_id").notNull(),
+    source: text("source").$type<OAuthClientSource>().notNull(),
+    clientName: text("client_name").notNull(),
+    redirectUris: jsonb("redirect_uris").$type<string[]>().notNull(),
+    clientUri: text("client_uri"),
+    requesterIp: text("requester_ip"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => ({
+    clientIdIdx: uniqueIndex("oauth_clients_client_id_idx").on(t.clientId),
+    createdIdx: index("oauth_clients_created_idx").on(t.createdAt)
+  })
+);
+
+// One approved connection, tied one-to-one to a `tokens` row of kind 'oauth'.
+// Deleting that row ends the connection. clientId is the client's identifier,
+// not a reference: a cached metadata document may go while connections stay.
+export const oauthGrants = pgTable(
+  "oauth_grants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tokenId: uuid("token_id")
+      .notNull()
+      .references(() => tokens.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    resource: text("resource").notNull(),
+    scope: text("scope").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => ({
+    tokenIdx: uniqueIndex("oauth_grants_token_idx").on(t.tokenId),
+    clientIdx: index("oauth_grants_client_idx").on(t.clientId)
+  })
+);
+
+export const OAUTH_TOKEN_KINDS = ["access", "refresh"] as const;
+export type OAuthTokenKind = (typeof OAUTH_TOKEN_KINDS)[number];
+
+// Access and refresh tokens of a connection, as sha256 only. Several of each
+// can be live at once. An exchanged refresh token stays (supersededAt) until
+// it would have expired, so that a later reuse is recognised.
+export const oauthTokens = pgTable(
+  "oauth_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => oauthGrants.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<OAuthTokenKind>().notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    supersededAt: timestamp("superseded_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => ({
+    tokenHashIdx: uniqueIndex("oauth_tokens_token_hash_idx").on(t.tokenHash),
+    grantIdx: index("oauth_tokens_grant_idx").on(t.grantId),
+    expiresIdx: index("oauth_tokens_expires_at_idx").on(t.expiresAt)
+  })
+);
+
+// A single-use authorization code. clientName is copied at approval so the
+// exchange can name the connection; grantId records what the code became, so
+// a second use of the code can end that connection.
+export const oauthCodes = pgTable(
+  "oauth_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    codeHash: text("code_hash").notNull(),
+    clientId: text("client_id").notNull(),
+    clientName: text("client_name").notNull(),
+    redirectUri: text("redirect_uri").notNull(),
+    codeChallenge: text("code_challenge").notNull(),
+    resource: text("resource").notNull(),
+    scope: text("scope").notNull(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    grantId: uuid("grant_id").references(() => oauthGrants.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => ({
+    codeHashIdx: uniqueIndex("oauth_codes_code_hash_idx").on(t.codeHash),
+    expiresIdx: index("oauth_codes_expires_at_idx").on(t.expiresAt)
+  })
+);
+
 export const NOTIFICATION_TYPES = ["assigned", "status_changed", "worklog_added", "decision_requested"] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -509,6 +620,10 @@ export type EmbeddingSettings = typeof embeddingSettings.$inferSelect;
 export type WorkspaceSettings = typeof workspaceSettings.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type DeviceAuthorization = typeof deviceAuthorizations.$inferSelect;
+export type OAuthClient = typeof oauthClients.$inferSelect;
+export type OAuthGrant = typeof oauthGrants.$inferSelect;
+export type OAuthToken = typeof oauthTokens.$inferSelect;
+export type OAuthCode = typeof oauthCodes.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type WorkspaceMember = typeof workspaceMembers.$inferSelect;
 export type WorkspaceInvite = typeof workspaceInvites.$inferSelect;

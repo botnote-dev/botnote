@@ -62,6 +62,34 @@ export async function resolveMember(
   return row ?? null;
 }
 
+/**
+ * resolveMember for a transaction that is about to create a credential for
+ * the person. The membership row stays locked until the transaction ends, so
+ * a removal running at the same moment has either finished already (null
+ * here) or waits, and then deletes the new credential with the person's
+ * others.
+ */
+export async function holdMember(
+  tx: Executor,
+  workspaceId: string,
+  userId: string
+): Promise<{ userId: string; role: MemberRole } | null> {
+  const [row] = await tx
+    .select({ userId: workspaceMembers.userId, role: workspaceMembers.role })
+    .from(workspaceMembers)
+    .innerJoin(users, eq(users.id, workspaceMembers.userId))
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, workspaceId),
+        eq(workspaceMembers.userId, userId),
+        isNull(users.disabledAt)
+      )
+    )
+    .limit(1)
+    .for("share", { of: workspaceMembers });
+  return row ?? null;
+}
+
 /** The workspace owner, whom a trusted connection from the daemon host acts as. */
 export async function ownerMember(
   db: Database["db"],
