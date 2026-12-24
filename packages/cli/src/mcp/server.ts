@@ -1234,9 +1234,13 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         "- title=null clears the title (notes only).\n" +
         "- fix completion time: `completedAt` overrides the automatic stamp on a done task (e.g. the user actually finished it yesterday). Combine with `status='done'` in the same call to complete-and-backdate at once.\n" +
         "- repeat: `recurrence` makes a dated task repeat, or changes the schedule of a repeating one from its current occurrence on (earlier occurrences are kept). `recurrence: null` stops the series. Only when the user asks.",
+      // An update overwrites fields, but the title, body and tags it replaces are
+      // kept as a revision, so nothing is lost. Marked destructive, a client that
+      // asks before every destructive call (Codex) asks on each status change and
+      // refuses them all when it runs headless.
       annotations: {
         readOnlyHint: false,
-        destructiveHint: true,
+        destructiveHint: false,
         idempotentHint: false,
         openWorldHint: false
       },
@@ -1857,7 +1861,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         "Apply per-item patches to multiple tasks or notes in a single call. Each item specifies an entity ref (UUID, UUID prefix, or KEY-SEQ like BOT-55) and the fields to change — same as update_entity. A per-item failure does NOT abort the rest; partial success is reported. Returns one line per item plus a final tally.",
       annotations: {
         readOnlyHint: false,
-        destructiveHint: true,
+        destructiveHint: false,
         idempotentHint: false,
         openWorldHint: false
       },
