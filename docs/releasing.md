@@ -26,13 +26,14 @@ A release bumps one version number across both packages and every plugin manifes
 | `packages/cli/package.json` | `version` |
 | `.claude-plugin/marketplace.json` | `metadata.version`, `plugins[0].version` |
 | `.cursor-plugin/marketplace.json` | `metadata.version`, `plugins[0].version` |
-| `plugins/botnote/.claude-plugin/plugin.json` | `version` |
+| `plugins/botnote/.claude-plugin/plugin.json` | `version`, `mcpServers.botnote.headers.X-Botnote-Plugin-Version` |
 | `plugins/botnote/.codex-plugin/plugin.json` | `version` |
-| `plugins/botnote/.cursor-plugin/plugin.json` | `version` |
+| `plugins/botnote/.cursor-plugin/plugin.json` | `version`, `mcpServers.botnote.headers.X-Botnote-Plugin-Version` |
 
-The Claude Code manifest must not gain `userConfig` or an MCP server of its
-own: APM skips a plugin that asks for options at install time, and
-`botnote setup` and APM both register the MCP server separately.
+The Claude Code manifest holds the plugin's MCP server and the one option it
+needs, the address of the instance. APM sets aside a plugin that asks for an
+option, so an APM install gives Claude Code the MCP server only. The rules for
+these files are in `AGENTS.md` under "Plugin rules".
 
 `scripts/sync-plugin-versions.mjs` copies `package.json`'s version into
 `packages/cli/package.json` and the five plugin manifests;

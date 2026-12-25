@@ -3,11 +3,12 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { DEFAULT_PORT } from "../src/config.js";
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
 import { pluginUpdateNotice } from "../src/service/opening_brief.js";
@@ -160,34 +161,89 @@ describe("opening brief of a server newer than the plugin", () => {
   });
 });
 
-describe("Claude Code plugin manifest", () => {
-  // APM refuses a plugin with userConfig, and one that declared its own MCP
-  // server would register botnote a second time next to setup's or APM's.
-  it("asks for no options and declares no MCP server", () => {
-    const plugin = path.join(ROOT, "plugins/botnote");
-    const manifest = JSON.parse(readFileSync(path.join(plugin, ".claude-plugin/plugin.json"), "utf8"));
-    expect(manifest).not.toHaveProperty("userConfig");
-    expect(manifest).not.toHaveProperty("mcpServers");
+describe("plugin manifests and their MCP server", () => {
+  const plugin = path.join(ROOT, "plugins/botnote");
+  const claude = JSON.parse(readFileSync(path.join(plugin, ".claude-plugin/plugin.json"), "utf8"));
+  const codex = JSON.parse(readFileSync(path.join(plugin, ".codex-plugin/plugin.json"), "utf8"));
+
+  // With a default, someone whose instance is elsewhere would get a second
+  // connection, to this machine, the day the plugin updates. Left unfilled, a
+  // required option keeps Claude Code from loading the server at all.
+  it("Claude Code asks for the instance address and nothing else, and offers no default", () => {
+    expect(Object.keys(claude.userConfig)).toEqual(["instance_url"]);
+    expect(claude.userConfig.instance_url).toMatchObject({ type: "string", required: true });
+    expect(claude.userConfig.instance_url).not.toHaveProperty("default");
+  });
+
+  // A token in the entry would switch off sign-in: Claude Code reports a
+  // refused Authorization header as a failure and does not fall back.
+  it("its server goes to that address, carries the plugin version and sends no token", () => {
+    expect(Object.keys(claude.mcpServers)).toEqual(["botnote"]);
+    const server = claude.mcpServers.botnote;
+    expect(server.type).toBe("http");
+    expect(server.url).toBe("${user_config.instance_url}/mcp");
+    expect(server.headers).toEqual({ [HEADER]: pluginVersion });
+  });
+
+  // Codex reads a .mcp.json at the plugin root whether or not its manifest
+  // names one, and would take the ${user_config...} address literally.
+  it("no agent's MCP file sits at the plugin root", () => {
     expect(existsSync(path.join(plugin, ".mcp.json"))).toBe(false);
   });
 
-  it("its PostToolUse hook matches the botnote server and no other", () => {
-    const hooks = JSON.parse(readFileSync(path.join(ROOT, "plugins/botnote/hooks/hooks.json"), "utf8"));
-    const matcher = new RegExp(`^(?:${hooks.hooks.PostToolUse[0].matcher})$`);
-    expect(matcher.test("mcp__botnote__add_worklog")).toBe(true);
-    expect(matcher.test("mcp__other__add_worklog")).toBe(false);
+  // Codex cannot ask for an address when a plugin is installed, so its copy
+  // points at this machine. A server of the same name in config.toml replaces it.
+  it("Codex gets the instance on this machine, under the name setup uses", () => {
+    expect(codex.mcpServers).toBe("./.codex-plugin/mcp.json");
+    const file = JSON.parse(readFileSync(path.join(plugin, codex.mcpServers), "utf8"));
+    expect(file).toEqual({ mcpServers: { botnote: { type: "http", url: `http://127.0.0.1:${DEFAULT_PORT}/mcp` } } });
+  });
+
+  it("the PostToolUse hook fires for botnote however it was connected, and for nothing else", () => {
+    const hooks = JSON.parse(readFileSync(path.join(plugin, "hooks/hooks.json"), "utf8"));
+    const matcher = new RegExp(hooks.hooks.PostToolUse[0].matcher);
+    for (const tool of [
+      "mcp__botnote__add_worklog",
+      "mcp__plugin_botnote_botnote__add_worklog",
+      "mcp__claude_ai_botnote__add_worklog",
+      "mcp__claude_ai_Botnote_notes__add_worklog"
+    ]) {
+      expect(matcher.test(tool), tool).toBe(true);
+    }
+    for (const tool of [
+      "mcp__other__add_worklog",
+      "mcp__claude_ai_Linear__add_worklog",
+      "mcp__plugin_other_botnote__add_worklog",
+      "xmcp__botnote__add_worklog"
+    ]) {
+      expect(matcher.test(tool), tool).toBe(false);
+    }
+  });
+
+  it("skills and the curator name tools without a client's prefix", () => {
+    const files = [
+      ...readdirSync(path.join(plugin, "skills")).map((name) => path.join(plugin, "skills", name, "SKILL.md")),
+      path.join(plugin, "agents/botnote-curator.md")
+    ];
+    expect(files.length).toBeGreaterThan(7);
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      expect(text.match(/mcp__\w+/g) ?? [], file).toEqual(["mcp__botnote__", "mcp__plugin_botnote_botnote__"]);
+    }
   });
 });
 
 describe("plugin version sources", () => {
-  it("the Cursor MCP config carries the manifest version, and the release check covers it", async () => {
-    const cursor = JSON.parse(readFileSync(path.join(ROOT, "plugins/botnote/.cursor-plugin/plugin.json"), "utf8"));
-    expect(cursor.mcpServers.botnote.headers[HEADER]).toBe(pluginVersion);
+  it("the Claude Code and Cursor MCP configs carry the manifest version, and the release check covers both", async () => {
+    for (const agent of ["claude", "cursor"]) {
+      const manifest = JSON.parse(readFileSync(path.join(ROOT, `plugins/botnote/.${agent}-plugin/plugin.json`), "utf8"));
+      expect(manifest.mcpServers.botnote.headers[HEADER], agent).toBe(pluginVersion);
+    }
     await run("node", ["scripts/check-plugin-versions.mjs"], { cwd: ROOT });
     const check = readFileSync(path.join(ROOT, "scripts/check-plugin-versions.mjs"), "utf8");
     const sync = readFileSync(path.join(ROOT, "scripts/sync-plugin-versions.mjs"), "utf8");
     for (const script of [check, sync]) {
-      expect(script.match(new RegExp(`headers\\.${HEADER}`, "g"))).toHaveLength(1);
+      expect(script.match(new RegExp(`headers\\.${HEADER}`, "g"))).toHaveLength(2);
     }
   });
 });

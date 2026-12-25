@@ -1,13 +1,14 @@
 ---
 title: Install with APM
-description: Install the botnote skills, hooks and MCP server into Claude Code, Codex and Antigravity from one apm.yml with Microsoft's Agent Package Manager.
+description: Install the botnote skills, hooks and MCP server into Codex and Antigravity, and the MCP server into Claude Code, from one apm.yml with Microsoft's Agent Package Manager.
 ---
 
 [APM](https://github.com/microsoft/apm) (Agent Package Manager) deploys agent
 packages and MCP servers to several coding agents from one manifest. It
-installs the same plugin as [`botnote setup`](./index.mdx). Use it when you
+installs the same plugin as [`botnote setup`](./index.mdx) into Codex and
+Antigravity, and the MCP server into Claude Code as well. Use it when you
 already keep your agent setup in `~/.apm/apm.yml`, or when you want
-Antigravity covered as well.
+Antigravity covered.
 
 The steps below were tested with APM 1.0.0.
 
@@ -51,7 +52,7 @@ read it each time they start.
 
 | Agent | MCP server | Skills | Curator subagent | Session hooks (optional) |
 |---|---|---|---|---|
-| Claude Code | Yes, token read from `BOTNOTE_TOKEN` at start | Yes (`/botnote:today`, …) | Yes | Yes |
+| Claude Code | Yes, token read from `BOTNOTE_TOKEN` at start | No, install the plugin yourself | No | No |
 | Codex | Yes, token read from `BOTNOTE_TOKEN` at start | Yes | Yes | Yes, after you trust them once |
 | Antigravity | Yes, token written into the config file | Yes | No | Yes, after you add one file |
 
@@ -61,8 +62,17 @@ read it each time they start.
   a session snapshot when a session ends with a task unfinished, the brief
   again after compaction, and a worklog reminder in a long session. Skip the
   Codex approval and the Antigravity file below if you do not need those.
-- **Claude Code** loads the plugin from `~/.agents/plugins/`. The MCP server is
-  registered in `~/.claude.json`, the same place `botnote setup` puts it.
+- **Claude Code gets the MCP server only.** APM sets the plugin aside
+  ("Parked native plugin … it ships userConfig") because the plugin asks for
+  the address of your instance when it is installed, which APM does not
+  support. The MCP server from `apm.yml` is still registered in
+  `~/.claude.json`, so the tools work. For the slash commands, the curator and
+  the hooks, install the plugin in Claude Code yourself
+  (`/plugin marketplace add botnote-dev/botnote`, then
+  `/plugin install botnote@botnote`) and give it the address from `apm.yml`,
+  written the same way and without `/mcp`. Claude Code then keeps the server
+  APM registered and drops the plugin's own. See
+  [Claude Code](./claude-code.mdx).
 - **Codex hooks need your approval once.** APM writes them to
   `~/.codex/hooks.json`, and Codex runs no hook from that file until you trust
   it. Start `codex` after the install and approve the botnote hooks when it
@@ -132,7 +142,9 @@ written. Use the file above for the full set.
 
 Use one route per agent. If you installed with `botnote setup` or a plugin
 marketplace, run `npx botnote setup --remove` (or uninstall the plugin and
-remove the `botnote` MCP server) before `apm install -g`.
+remove the `botnote` MCP server) before `apm install -g`. Claude Code is the
+one case with two parts: the MCP server from APM and the plugin from its own
+marketplace, as described above.
 
 ## Update and remove
 

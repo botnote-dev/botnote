@@ -8,5 +8,22 @@
   },
   "homepage": "https://botnote.net",
   "repository": "https://github.com/botnote-dev/botnote",
-  "license": "MIT"
+  "license": "MIT",
+  "userConfig": {
+    "instance_url": {
+      "type": "string",
+      "title": "botnote address",
+      "description": "Address of your botnote instance, without a trailing slash and without /mcp. For one on this machine: http://127.0.0.1:4280. For one elsewhere: its https address, e.g. https://notes.example.com.",
+      "required": true
+    }
+  },
+  "mcpServers": {
+    "botnote": {
+      "type": "http",
+      "url": "${user_config.instance_url}/mcp",
+      "headers": {
+        "X-Botnote-Plugin-Version": "0.6.5"
+      }
+    }
+  }
 }

@@ -105,6 +105,24 @@ duplicated on purpose and pinned equal by a test.
   address a client supplied any other way, and NEVER put text taken from such
   a document into a message shown to a person, beyond the app's name.
 
+## Plugin rules
+
+- `plugins/botnote/` is one directory that Claude Code, Codex and Cursor all
+  read. Each agent's MCP entry lives in that agent's own manifest folder.
+  NEVER put a `.mcp.json` at the plugin root: Codex reads one there whatever
+  its manifest says.
+- The Claude Code entry takes its address from the one `userConfig` option,
+  `instance_url`. That option is required and MUST NOT get a default: left
+  unfilled it keeps the server from loading, while a default would give
+  everyone whose instance is elsewhere a second connection on the day the
+  plugin updates.
+- The Claude Code entry MUST NOT carry a token: when an `Authorization` header
+  is refused, Claude Code reports a failure and does not fall back to sign-in.
+- Skills and the curator name tools without a prefix. The hooks MUST recognise
+  every name Claude Code gives a botnote tool (`TOOL_RE` in
+  `plugins/botnote/scripts/session-hook.mjs`).
+- A hook sends the saved token only to the instance it was saved for.
+
 ## Testing
 
 - Every service operation needs a unit test for happy path + idempotency.

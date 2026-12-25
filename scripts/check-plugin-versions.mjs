@@ -8,6 +8,7 @@ const files = [
   ["Cursor marketplace metadata", ".cursor-plugin/marketplace.json", "metadata.version"],
   ["Cursor marketplace plugin", ".cursor-plugin/marketplace.json", "plugins.0.version"],
   ["Claude plugin manifest", "plugins/botnote/.claude-plugin/plugin.json", "version"],
+  ["Claude plugin version header", "plugins/botnote/.claude-plugin/plugin.json", "mcpServers.botnote.headers.X-Botnote-Plugin-Version"],
   ["Codex plugin manifest", "plugins/botnote/.codex-plugin/plugin.json", "version"],
   ["Cursor plugin manifest", "plugins/botnote/.cursor-plugin/plugin.json", "version"],
   ["Cursor plugin version header", "plugins/botnote/.cursor-plugin/plugin.json", "mcpServers.botnote.headers.X-Botnote-Plugin-Version"]

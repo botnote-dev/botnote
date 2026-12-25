@@ -3,11 +3,13 @@ title: Codex
 description: Connect OpenAI Codex to your botnote MCP endpoint via config or CLI, and install the Codex workflow skills plugin.
 ---
 
-Codex connects to botnote in two parts: an MCP server entry pointing at your
-daemon's `/mcp` endpoint, and the Codex plugin (`botnote@botnote-plugins`) for
-the seven workflow skills. Codex plugins cannot prompt each user for a daemon
-URL, so the MCP connection is configured separately. `botnote setup` sets up
-both in one step.
+Codex connects to botnote through the Codex plugin
+(`botnote@botnote-plugins`): the seven workflow skills, and an MCP server
+named `botnote` that points at an instance on this machine
+(`http://127.0.0.1:4280/mcp`). Codex plugins cannot ask each user for an
+address, so for an instance anywhere else you add an MCP server entry named
+`botnote` yourself; it replaces the plugin's. `botnote setup` does both in one
+step.
 
 ## Install with `botnote setup`
 
@@ -30,6 +32,10 @@ Start a new Codex session afterwards.
 ## Manual setup
 
 ### 1. Connect the MCP endpoint
+
+Skip this step for an instance on this machine at the default address: the
+plugin already points there. For any other instance, name the server
+`botnote` so that it takes the place of the plugin's.
 
 With the token in an environment variable (`BOTNOTE_TOKEN`):
 
@@ -100,7 +106,7 @@ The plugin adds `$today`, `$show-todo`, `$start-work`, `$add-task`, `$done`,
   [APM install](./apm.mdx) adds both. The hooks are optional: Codex still
   receives server-level instructions from `/mcp`, so it calls `opening_brief`
   at session start and tracks tasks, worklog and memory on its own.
-- **No automatic plugin update notice.** Because the Codex plugin carries skills
-  only and does not configure the MCP connection, Codex does not send
-  `X-Botnote-Plugin-Version`. Update the Codex plugin whenever you upgrade the
-  daemon — see [Updating the plugin](./updating.mdx).
+- **No automatic plugin update notice.** Neither the plugin's MCP server nor
+  an entry in `config.toml` sends `X-Botnote-Plugin-Version`. Update the Codex
+  plugin whenever you upgrade the daemon — see
+  [Updating the plugin](./updating.mdx).

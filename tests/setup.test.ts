@@ -365,7 +365,7 @@ describe("botnote setup next to an existing install", () => {
     expect(code, text).toBe(0);
     expect(text).toContain(`plugin botnote@botnote ${CLI_VERSION} is already installed; left as is.`);
     expect(text).toContain("separate copies of botnote skills (today)");
-    // The plugin holds no MCP server, so setup still registers one.
+    // The plugin's own server stays off until it is given an address, so setup still registers one.
     expect(calls()).toEqual([`claude mcp add --transport http --scope user botnote ${LOCAL}/mcp`]);
 
     const removed = await setup(["--remove", "--yes"]);

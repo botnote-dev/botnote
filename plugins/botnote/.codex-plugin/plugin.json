@@ -16,10 +16,11 @@
     "agents"
   ],
   "skills": "./skills/",
+  "mcpServers": "./.codex-plugin/mcp.json",
   "interface": {
     "displayName": "botnote",
     "shortDescription": "Tasks, notes, memory, and project context",
-    "longDescription": "Use botnote as the agent-native source of truth for projects, tasks, notes, and durable memory. The plugin adds workflow skills for starting work, capturing tasks, remembering context, recalling notes, and marking work done. The skills call the botnote MCP tools: add your daemon's /mcp endpoint to Codex once.",
+    "longDescription": "Use botnote as the agent-native source of truth for projects, tasks, notes, and durable memory. The plugin adds workflow skills for starting work, capturing tasks, remembering context, recalling notes, and marking work done. The skills call the botnote MCP tools. The plugin connects to a botnote instance on this machine; for one elsewhere, run `npx botnote setup` or add its /mcp address to Codex under the name botnote.",
     "developerName": "Jianhua Wang",
     "category": "Productivity",
     "capabilities": [

@@ -3,13 +3,15 @@ name: add-task
 description: Capture a small botnote task without starting it. Use when the user says "add-task", "$add-task", or asks to capture a backlog item.
 ---
 
+botnote's MCP tools are named below without the prefix your client puts before them. In Claude Code that prefix is `mcp__botnote__`, `mcp__plugin_botnote_botnote__` or a connector's name, depending on how botnote was connected.
+
 When the user wants to add a task:
 
 1. Parse the task description. If it is missing, ask what should be captured.
 
 2. Resolve the project.
-   - If the user names a project key like `BOT` or `OPS`, call `mcp__botnote__get_project` with `key`.
-   - If the user does not specify a project, call `mcp__botnote__list_projects` and infer the best project from the task text, active conversation, project keys/names, and recent context.
+   - If the user names a project key like `BOT` or `OPS`, call `get_project` with `key`.
+   - If the user does not specify a project, call `list_projects` and infer the best project from the task text, active conversation, project keys/names, and recent context.
    - Suggest the best project first with a brief reason, then ask for confirmation. If confidence is low, show 2-3 candidates with the recommended one first.
    - Do not dump the full project list as the first response.
    - Do not invent a new project unless the user explicitly asks for one.
@@ -33,7 +35,7 @@ When the user wants to add a task:
    - Use `completion` recurrence for maintenance work where the next due date should be based on when the current occurrence was actually completed.
    - Write the cadence as an RRULE, for example `FREQ=WEEKLY;BYDAY=MO` or `FREQ=MONTHLY;INTERVAL=3`. Add `COUNT=` or `UNTIL=` when the series should end.
 
-6. Call `mcp__botnote__create_task` with `status: "open"`, `actorKind: "agent"`, and the resolved fields. For a repeating task, pass `recurrence` (`rrule`, and `anchor` when it is `completion`) in the same call.
+6. Call `create_task` with `status: "open"`, `actorKind: "agent"`, and the resolved fields. For a repeating task, pass `recurrence` (`rrule`, and `anchor` when it is `completion`) in the same call.
 
 7. Confirm in one concise line:
 

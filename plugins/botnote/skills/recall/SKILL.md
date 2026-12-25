@@ -3,11 +3,13 @@ name: recall
 description: Search botnote for stored memories and tasks. Use when the user says "find", "search", "recall", "do you remember", or asks what was stored about a topic.
 ---
 
+botnote's MCP tools are named below without the prefix your client puts before them. In Claude Code that prefix is `mcp__botnote__`, `mcp__plugin_botnote_botnote__` or a connector's name, depending on how botnote was connected.
+
 When the user asks to recall something:
 
 1. Extract the search subject from their message. Strip filler words and keep the actual concept.
 
-2. Call `mcp__botnote__search` with:
+2. Call `search` with:
    - `query`: the cleaned search string.
    - `kind`: `"task"` if they asked for tasks/todos; `"note"` if they asked for memories or notes (memories are stored with kind `note`). Otherwise omit it.
    - `projectId`: include only if they specified a project.
