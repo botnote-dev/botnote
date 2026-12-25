@@ -166,3 +166,15 @@ apm uninstall -g botnote-dev/botnote/plugins/botnote   # remove the plugin
 
 To remove the MCP server, delete its entry from `apm.yml` and run
 `apm install -g` again.
+
+Plugins `0.6.0` to `0.6.5` were installed into Claude Code by APM. The first
+`apm update -g` to a later version takes that copy out again ("1 native
+plugin(s) removed"), and Claude Code is left without the plugin until you
+install it yourself. Claude Code can still list a disabled
+`botnote@apm-u-…` plugin and an `apm-u-…` marketplace whose folder is gone.
+Remove both, using the names `claude plugin list` shows:
+
+```bash
+claude plugin uninstall botnote@apm-u-<id>
+claude plugin marketplace remove apm-u-<id>
+```

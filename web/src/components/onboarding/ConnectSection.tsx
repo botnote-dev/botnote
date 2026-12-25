@@ -10,6 +10,7 @@ const CLIENTS = [
   { value: "claude", label: "Claude Code" },
   { value: "codex", label: "Codex" },
   { value: "cursor", label: "Cursor" },
+  { value: "apps", label: "Claude or ChatGPT app" },
   { value: "mcp", label: "MCP" },
   { value: "cli", label: "CLI" },
   { value: "skills", label: "Skills CLI" }
@@ -27,6 +28,7 @@ export function ConnectSection() {
   const origin = window.location.origin;
   const endpoint = `${origin}/mcp`;
   const needsToken = Boolean(me) || !isLoopbackHost(window.location.hostname);
+  const reachableFromApps = window.location.protocol === "https:" && !isLoopbackHost(window.location.hostname);
 
   const cursorMcpJson = JSON.stringify(
     {
@@ -46,14 +48,20 @@ export function ConnectSection() {
         "Install in Claude Code",
         "/plugin marketplace add botnote-dev/botnote\n/plugin install botnote@botnote"
       ],
-      needsToken
-        ? ["Set botnote_url to this address and supply botnote_token when prompted.", origin]
-        : [
-            origin === "http://127.0.0.1:4280"
-              ? "Local instance uses this default URL with no token needed. Restart Claude Code to load the plugin."
-              : "Set botnote_url to this address and leave botnote_token empty.",
-            origin
-          ]
+      [
+        needsToken
+          ? "Enter this address when Claude Code asks for the botnote address."
+          : "Enter this address when Claude Code asks for the botnote address, then start a new session. No token is needed.",
+        origin
+      ],
+      ...(needsToken
+        ? ([
+            [
+              "If this instance offers sign-in, approve the connection under /mcp in Claude Code. Otherwise register the server with an API token (replace <token>):",
+              `claude mcp add --transport http --scope user botnote ${endpoint} --header "Authorization: Bearer <token>"`
+            ]
+          ] as [string, string][])
+        : [])
     ],
     codex: [
       [
@@ -79,6 +87,10 @@ export function ConnectSection() {
             cursorMcpJson
           ]
         ],
+    apps: [
+      ["Add a custom connector with this address, then approve the connection in your browser.", endpoint],
+      ["For the workflow skills in Claude, add this plugin marketplace and install botnote.", "botnote-dev/botnote"]
+    ],
     mcp: [
       ["Streamable HTTP endpoint", endpoint],
       [
@@ -139,6 +151,12 @@ export function ConnectSection() {
         />
         {client && (
           <div className="space-y-5 rounded-lg border border-kumo-line bg-kumo-base p-5">
+            {client === "apps" && !reachableFromApps && (
+              <p className="text-sm text-kumo-subtle">
+                The apps connect from their vendor's servers, which cannot reach this address. Give the instance a
+                public https:// address first, or connect your coding agent with the prompt above.
+              </p>
+            )}
             {steps[client]?.map(([label, text]) => (
               <div className="space-y-2" key={label}>
                 <p className="text-sm wrap-anywhere">{label}</p>
@@ -162,6 +180,9 @@ export function ConnectSection() {
           </a>
           <a href={`${DOCS}/agents/other-clients`} target="_blank" rel="noreferrer">
             MCP guide
+          </a>
+          <a href={`${DOCS}/agents/claude-chatgpt`} target="_blank" rel="noreferrer">
+            Claude and ChatGPT apps
           </a>
         </div>
       </section>
