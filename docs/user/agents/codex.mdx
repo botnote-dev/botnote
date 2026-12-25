@@ -22,10 +22,9 @@ For a daemon on the same machine, leave `--url` out. `botnote setup`:
 1. Registers the `botnote-plugins` marketplace using a sparse checkout of
    `.agents/plugins` and `plugins/botnote`.
 2. Installs `botnote@botnote-plugins` (skills).
-3. Configures `[mcp_servers.botnote]` — via `codex mcp add` when no token is
-   needed, or by writing `[mcp_servers.botnote]` into `~/.codex/config.toml`
-   (or `$CODEX_HOME/config.toml`) with a backup at `config.toml.bak` and `0600`
-   permissions when a token is set.
+3. Writes `[mcp_servers.botnote]` into `~/.codex/config.toml` (or
+   `$CODEX_HOME/config.toml`), with a backup at `config.toml.bak`. When the
+   entry holds a token, both files are kept readable by you alone.
 
 Start a new Codex session afterwards.
 

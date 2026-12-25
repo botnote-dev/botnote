@@ -193,8 +193,27 @@ function claudeMcp(ctx: AgentContext, target: Target): McpState {
   return jsonMcp(target, readJsonLenient(claudeJsonPath(ctx)));
 }
 
-function claudeNotes(ctx: AgentContext): string[] {
-  return standaloneSkills(ctx, [path.join(claudeDir(ctx), "skills")]);
+/** The address the plugin's own MCP server was given in Claude Code, if any. */
+function claudePluginAddress(ctx: AgentContext): string | null {
+  const settings = readJsonLenient(path.join(claudeDir(ctx), "settings.json"));
+  const configs = isObject(settings?.pluginConfigs) ? settings.pluginConfigs : {};
+  const entry = isObject(configs[CLAUDE_PLUGIN]) ? configs[CLAUDE_PLUGIN] : {};
+  const options = isObject(entry.options) ? entry.options : {};
+  const address = options.instance_url;
+  return typeof address === "string" && address.trim() ? address.trim() : null;
+}
+
+function claudeNotes(ctx: AgentContext, target: Target): string[] {
+  const notes = standaloneSkills(ctx, [path.join(claudeDir(ctx), "skills")]);
+  const address = claudePluginAddress(ctx);
+  // Claude Code drops the plugin's server only when its address is spelled
+  // exactly like the registered one.
+  if (address && `${address}/mcp` !== target.mcpUrl) {
+    notes.push(
+      `the plugin's own connection is set to ${address}, and the registered MCP server is ${target.url}. Claude Code keeps both and lists every botnote tool twice. Give the plugin the same address: run /plugin configure ${CLAUDE_PLUGIN} in Claude Code and enter ${target.url}`
+    );
+  }
+  return notes;
 }
 
 const claudeCode: Agent = {
@@ -219,14 +238,14 @@ const claudeCode: Agent = {
     }
     if (!mcp.ok) states.push(mcp.exists ? "outdated" : "not installed");
     details.push(mcp.detail);
-    return { state: worst(states), details: [...details, ...(plugin.installed ? claudeNotes(ctx) : [])] };
+    return { state: worst(states), details: [...details, ...(plugin.installed ? claudeNotes(ctx, target) : [])] };
   },
 
   plan(ctx, target) {
     const plan = emptyPlan();
     const hasCli = which("claude", ctx.env) !== null;
     const plugin = claudePlugin(ctx);
-    plan.notes.push(...claudeNotes(ctx));
+    plan.notes.push(...claudeNotes(ctx, target));
 
     if (!plugin.installed) {
       if (!hasCli) {
@@ -340,7 +359,10 @@ const claudeCode: Agent = {
         }
       });
     } else if (claudePlugin(ctx).installed) {
-      plan.notes.push(`plugin ${CLAUDE_PLUGIN} was installed before setup ran; left in place.`);
+      const address = claudePluginAddress(ctx);
+      plan.notes.push(
+        `plugin ${CLAUDE_PLUGIN} was installed before setup ran; left in place.${address ? ` It still connects to ${address} on its own.` : ""}`
+      );
     }
     if (rec.marketplace) {
       plan.steps.push({
@@ -508,15 +530,9 @@ const codex: Agent = {
     const mcp = codexMcp(ctx, target);
     if (mcp.ok) {
       plan.notes.push(`${mcp.detail}.`);
-    } else if (hasCli && !mcp.exists && !target.token) {
-      plan.steps.push({
-        label: `codex mcp add botnote --url ${target.mcpUrl}`,
-        run: () => {
-          run(ctx, "codex", ["mcp", "add", "botnote", "--url", target.mcpUrl]);
-          Object.assign(record(ctx, "codex"), { mcp: true, url: target.url });
-        }
-      });
     } else {
+      // Written here and not through `codex mcp add`, which opens a browser
+      // and waits when the instance offers sign-in.
       const file = codexConfigPath(ctx);
       plan.steps.push({
         label: `write [${CODEX_MCP_TABLE}] to ${tildePath(file, ctx.env)}${target.token ? " (URL and token)" : ""}`,
