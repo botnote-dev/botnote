@@ -472,6 +472,24 @@ describe("botnote setup next to an existing install", () => {
     expect(readFileSync(file(".codex", "config.toml"), "utf8")).not.toContain(TOKEN);
   });
 
+  it("keeps a Claude Code MCP entry that gets its token from a helper command", async () => {
+    box.env.BOTNOTE_TOKEN = TOKEN;
+    box.env.BOTNOTE_URL = REMOTE;
+    const existing = { type: "http", url: `${REMOTE}/mcp`, headersHelper: "/usr/local/bin/botnote-headers" };
+    writeFileSync(file(".claude.json"), JSON.stringify({ numStartups: 3, mcpServers: { botnote: existing } }));
+    const remote = { fetch: daemon("remote") };
+    const { code, text } = await setup(["--yes", "--agent", "claude-code", "--url", REMOTE], remote);
+    expect(code, text).toBe(0);
+    expect(text).toContain("gets its headers from a helper command; left as is");
+    expect(calls().filter((c) => c.startsWith("claude mcp"))).toEqual([]);
+    expect(json(".claude.json")).toEqual({ numStartups: 3, mcpServers: { botnote: existing } });
+    expect((await setup(["--check", "--agent", "claude-code", "--url", REMOTE], remote)).code).toBe(0);
+
+    const removed = await setup(["--remove", "--yes", "--agent", "claude-code"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(json(".claude.json").mcpServers.botnote).toEqual(existing);
+  });
+
   it("never replaces a config file it cannot parse", async () => {
     mkdirSync(file(".cursor"), { recursive: true });
     writeFileSync(file(".cursor", "mcp.json"), "{ not json");
