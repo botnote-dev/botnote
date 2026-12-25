@@ -126,10 +126,10 @@ describe("settings sections", () => {
     expect(screen.queryByText(/botnote_url|botnote_token/)).toBeNull();
   });
 
-  it("lists the connector address and the plugin marketplace for the apps, and says when they cannot reach it", async () => {
+  it("lists the connector address for the apps, and says what it leaves out and when they cannot reach it", async () => {
     renderApp("/settings/connect?client=apps");
     expect(await screen.findByText(`${window.location.origin}/mcp`)).toBeTruthy();
-    expect(screen.getByText("botnote-dev/botnote")).toBeTruthy();
+    expect(screen.getByText(/A connector brings the tools only/)).toBeTruthy();
     expect(screen.getByText(/cannot reach this address/)).toBeTruthy();
   });
 

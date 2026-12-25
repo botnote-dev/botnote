@@ -103,7 +103,7 @@ Every connected agent shares the exact same projects, tasks, worklogs, and memor
 | **Claude Code** | Bundled plugin (Streamable HTTP MCP + workflow skills + session hooks) | [Claude Code guide](https://botnote.net/docs/agents/claude-code) |
 | **Codex** | Bundled skills plugin + Streamable HTTP MCP | [Codex guide](https://botnote.net/docs/agents/codex) |
 | **Cursor** | Bundled plugin (Streamable HTTP MCP + workflow skills) | [Cursor guide](https://botnote.net/docs/agents/cursor) |
-| **claude.ai, Claude Desktop & ChatGPT** | Custom connector with browser sign-in, plus the skills plugin in Claude; set up once for every device | [Claude and ChatGPT apps](https://botnote.net/docs/agents/claude-chatgpt) |
+| **claude.ai, Claude Desktop & ChatGPT** | Custom connector with browser sign-in; the tools on every device, Claude Code included | [Claude and ChatGPT apps](https://botnote.net/docs/agents/claude-chatgpt) |
 | **OpenCode, Antigravity & any MCP client** | Direct Streamable HTTP MCP at `https://<your-host>/mcp` + CLI (`botnote`) | [Other MCP clients](https://botnote.net/docs/agents/other-clients) |
 
 ---

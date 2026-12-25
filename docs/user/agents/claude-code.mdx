@@ -65,18 +65,17 @@ session afterwards.
 > so that it never appears on a command line, and Claude Code refuses that
 > inside one of its own sessions.
 
-## A plugin installed on claude.ai
+## A plugin added on claude.ai
 
-If you added the botnote plugin to your Claude account (see
-[Claude and ChatGPT apps](./claude-chatgpt.mdx#add-the-skills-in-claude)),
-Claude Code downloads it when a session starts and lists it as
-`botnote@synced`. It needs no install on the machine and follows the version
-on claude.ai, where it is also updated.
+Install the plugin on the machine, as above. Adding it to your Claude account
+on claude.ai is not supported for a self-hosted instance: its connection is
+left out there, and the session hooks still need a token saved on the
+machine.
 
-Claude Code loads one copy of the plugin. While a copy installed on the
-machine is enabled, that one is used and `claude plugin list` reports the
-copy from claude.ai as not loaded. To use the copy from claude.ai, uninstall
-or disable the other.
+Claude Code downloads a plugin added on claude.ai and lists it as
+`botnote@synced`. While a copy installed on the machine is enabled, that one
+is used and `claude plugin list` reports the one from claude.ai as not
+loaded. Remove the plugin on claude.ai to clear that line.
 
 ## Register the MCP server by hand
 
