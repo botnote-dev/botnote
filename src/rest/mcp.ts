@@ -1,7 +1,22 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { FastifyInstance, FastifyRequest, LightMyRequestResponse } from "fastify";
 import { handleMcpHttpRequest } from "botnote/mcp";
 
 export const MCP_PATH = "/mcp";
+
+// Set while a REST call made by a tool is being dispatched into the app. It
+// belongs to the call in progress, not to the request, so nothing a client
+// sends can set it.
+const toolCall = new AsyncLocalStorage<true>();
+
+/**
+ * Whether the request being handled is a REST call a tool made while serving
+ * /mcp. It says where the call came from and nothing about who is calling:
+ * the caller is still identified by the credential replayed with it.
+ */
+export function isMcpToolCall(): boolean {
+  return toolCall.getStore() === true;
+}
 
 /** For a decoded path no route matched. A matched request is recognised by
  *  its route template instead: `matchedRoute(req) === MCP_PATH`. */
@@ -44,12 +59,22 @@ function inProcessFetch(app: FastifyInstance, caller: FastifyRequest): typeof fe
       if (typeof value === "string") headers[name] = value;
       else delete headers[name];
     }
-    const res = await app.inject({
-      method: (init?.method ?? "GET") as "GET",
-      url: url.pathname + url.search,
-      headers,
-      payload: typeof init?.body === "string" ? init.body : undefined,
-      remoteAddress: caller.socket.remoteAddress
+    // Given a callback, inject() dispatches the request before it returns,
+    // so inside run(). Without one it only builds the request and dispatches
+    // it wherever the result is first awaited, which would be outside.
+    const res = await new Promise<LightMyRequestResponse>((resolve, reject) => {
+      toolCall.run(true, () => {
+        app.inject(
+          {
+            method: (init?.method ?? "GET") as "GET",
+            url: url.pathname + url.search,
+            headers,
+            payload: typeof init?.body === "string" ? init.body : undefined,
+            remoteAddress: caller.socket.remoteAddress
+          },
+          (err, response) => (response ? resolve(response) : reject(err ?? new Error("inject gave no response")))
+        );
+      });
     });
     const responseHeaders = new Headers();
     for (const [key, value] of Object.entries(res.headers)) {

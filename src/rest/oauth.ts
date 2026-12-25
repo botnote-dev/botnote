@@ -116,6 +116,25 @@ export function authorizationServerMetadata(config: OAuthConfig) {
   };
 }
 
+function quoted(value: string): string {
+  return `"${value.replace(/[\\"]/g, "\\$&")}"`;
+}
+
+/**
+ * The WWW-Authenticate value of a 401 from /mcp. It is how a client that has
+ * no token, or one that stopped working, learns where to get one (RFC 9728
+ * section 5.1). `rejected` says why a token that was presented did not work
+ * (RFC 6750 section 3) and is left out when none was.
+ */
+export function mcpChallenge(config: OAuthConfig, rejected?: string): string {
+  const params = [
+    ...(rejected ? [`error="invalid_token"`, `error_description=${quoted(rejected)}`] : []),
+    `resource_metadata=${quoted(`${config.issuer}${OAUTH_ROUTES.protectedResourceOfMcp}`)}`,
+    `scope=${quoted(OAUTH_SCOPE)}`
+  ];
+  return `Bearer ${params.join(", ")}`;
+}
+
 // Registration writes a row for anyone who asks. Everything else here is
 // bounded by needing a valid code or token.
 const REGISTER_LIMIT = { max: 30, timeWindow: "1 hour" };

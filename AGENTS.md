@@ -90,6 +90,9 @@ duplicated on purpose and pinned equal by a test.
   `/mcp` goes through the same auth gate as `/v1`, and every REST call a tool
   makes is replayed in-process with the caller's credentials and peer address.
   NEVER give those inner calls an identity of their own.
+- An OAuth access token (`bno_`) is accepted on `/mcp` and on those replayed
+  calls (`isMcpToolCall`), nowhere else. NEVER accept one on `/v1` directly: a
+  connection may do what the tools do and no more.
 
 ## Testing
 

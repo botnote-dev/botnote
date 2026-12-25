@@ -456,8 +456,8 @@ describe("token endpoint", () => {
       refresh_token: expect.stringMatching(/^bnr_[0-9a-f]{64}$/),
       scope: "botnote"
     });
-    const access = await consumeAccessToken(db, res.json().access_token);
-    expect(access).toMatchObject({ clientId: a.clientId, resource: oauth.resource });
+    const access = await consumeAccessToken(db, oauth, res.json().access_token);
+    expect(access).toMatchObject({ clientId: a.clientId });
     const [connection] = await db.select().from(tokens);
     expect(connection).toMatchObject({ kind: "oauth", name: "Chat" });
   });
@@ -500,7 +500,7 @@ describe("token endpoint", () => {
     const body = res.json();
     expect(body.access_token).not.toBe(c.accessToken);
     expect(body.refresh_token).not.toBe(c.refreshToken);
-    expect(await consumeAccessToken(db, body.access_token)).not.toBeNull();
+    expect(await consumeAccessToken(db, oauth, body.access_token)).not.toBeNull();
   });
 
   it("limits token and revocation requests per address", async () => {
@@ -569,7 +569,7 @@ describe("revocation", () => {
     const done = await revoke({ token: c.accessToken, client_id: c.clientId, token_type_hint: "access_token" });
     expect(done.statusCode, done.body).toBe(200);
     expect(done.json()).toEqual({});
-    expect(await consumeAccessToken(db, c.accessToken)).toBeNull();
+    expect(await consumeAccessToken(db, oauth, c.accessToken)).toBeNull();
     expectOAuthError(await refresh(c), 400, "invalid_grant");
 
     const unknown = await revoke({ token: "bno_unknown", client_id: c.clientId });
@@ -581,11 +581,11 @@ describe("revocation", () => {
     const c = await connected();
     const other = (await register()).json().client_id as string;
     expect((await revoke({ token: c.refreshToken, client_id: other })).statusCode).toBe(200);
-    expect(await consumeAccessToken(db, c.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, oauth, c.accessToken)).not.toBeNull();
 
     expectOAuthError(await revoke({ client_id: c.clientId }), 400, "invalid_request");
     expectOAuthError(await revoke({ token: c.accessToken }), 400, "invalid_request");
-    expect(await consumeAccessToken(db, c.accessToken)).not.toBeNull();
+    expect(await consumeAccessToken(db, oauth, c.accessToken)).not.toBeNull();
   });
 });
 

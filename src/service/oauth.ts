@@ -135,6 +135,13 @@ function invalidGrant(message: string): OAuthError {
   return new OAuthError("invalid_grant", 400, message);
 }
 
+// For a code or refresh token made out to an address this server no longer
+// has. Tokens issued from it would be refused like the ones before them, so
+// the client is sent back to sign-in instead of round in circles.
+function addressChanged(): OAuthError {
+  return invalidGrant("This server's address has changed since you connected. Connect again.");
+}
+
 // ----- redirect URIs -----
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -587,6 +594,7 @@ export async function exchangeAuthorizationCode(
     throw invalidGrant("The authorization code was already used.");
   }
   if (row.expiresAt <= new Date()) throw invalidGrant("The authorization code has expired.");
+  if (row.resource !== config.resource) throw addressChanged();
   if (input.redirectUri !== undefined && input.redirectUri !== row.redirectUri) {
     throw invalidGrant("redirect_uri does not match the authorization request.");
   }
@@ -684,6 +692,7 @@ export async function refreshTokens(
     throw invalidGrant("The refresh token is not valid for this client.");
   }
   if (row.expiresAt <= new Date()) throw invalidGrant("The refresh token has expired. Connect again.");
+  if (row.resource !== config.resource) throw addressChanged();
   if (input.resource !== undefined && normalizeResource(input.resource) !== row.resource) {
     throw new OAuthError("invalid_target", 400, `The connection was made for ${row.resource}.`);
   }
@@ -735,23 +744,26 @@ export interface OAuthAccess {
   workspaceId: string;
   userId: string | null;
   clientId: string;
-  resource: string;
 }
 
 /**
  * Look up an access token by its plaintext. Null when it is unknown, expired,
- * or not an access token. Bumps the connection's last_used_at on success.
- * Unscoped by design, like consumeToken.
+ * not an access token, or was issued for another address than this server
+ * has now (BOTNOTE_PUBLIC_URL changed since). Bumps the connection's
+ * last_used_at on success. Unscoped by design, like consumeToken.
  */
-export async function consumeAccessToken(db: Database["db"], plaintext: string): Promise<OAuthAccess | null> {
+export async function consumeAccessToken(
+  db: Database["db"],
+  config: OAuthConfig,
+  plaintext: string
+): Promise<OAuthAccess | null> {
   if (!plaintext.startsWith(ACCESS_TOKEN_PREFIX)) return null;
   const [row] = await db
     .select({
       tokenId: tokens.id,
       workspaceId: tokens.workspaceId,
       userId: tokens.userId,
-      clientId: oauthGrants.clientId,
-      resource: oauthGrants.resource
+      clientId: oauthGrants.clientId
     })
     .from(oauthTokens)
     .innerJoin(oauthGrants, eq(oauthGrants.id, oauthTokens.grantId))
@@ -760,7 +772,8 @@ export async function consumeAccessToken(db: Database["db"], plaintext: string):
       and(
         eq(oauthTokens.tokenHash, sha256(plaintext)),
         eq(oauthTokens.kind, "access"),
-        gt(oauthTokens.expiresAt, new Date())
+        gt(oauthTokens.expiresAt, new Date()),
+        eq(oauthGrants.resource, config.resource)
       )
     )
     .limit(1);

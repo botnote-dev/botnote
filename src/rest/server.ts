@@ -20,7 +20,7 @@ import { corsOrigins, DEFAULT_PORT, envValue } from "../config.js";
 import type { Database } from "../db/client.js";
 import type { EmbeddingService } from "../service/embedding.js";
 import { ownerMember, resolveMember } from "../service/members.js";
-import type { OAuthConfig } from "../service/oauth.js";
+import { ACCESS_TOKEN_PREFIX, consumeAccessToken, type OAuthConfig } from "../service/oauth.js";
 import { DEFAULT_SCOPE, scopeFor, type Scope } from "../service/scope.js";
 import { consumeSession } from "../service/sessions.js";
 import { hasUsers } from "../service/users.js";
@@ -35,9 +35,10 @@ import {
   type AuthConfig
 } from "./auth.js";
 import { serializeError } from "./log.js";
-import { isMcpPath, MCP_PATH, registerMcpRoute } from "./mcp.js";
+import { isMcpPath, isMcpToolCall, MCP_PATH, registerMcpRoute } from "./mcp.js";
 import {
   isOAuthEndpointPath,
+  mcpChallenge,
   OAUTH_ROUTES,
   oauthFromEnv,
   offeredOAuth,
@@ -83,8 +84,9 @@ declare module "fastify" {
      *  the caller is known, never by a route. It is unset on the public
      *  routes, which take the workspace from the server context instead. */
     scope: Scope;
-    /** API token that authenticated this request, for write attribution.
-     *  null for session-cookie and trusted-loopback requests. */
+    /** The `tokens` row that authenticated this request, for write
+     *  attribution: an API token, or the row of an OAuth connection. null for
+     *  session-cookie and trusted-loopback requests. */
     actorTokenId: string | null;
     /** The signed-in person, from a session cookie. null for bearer tokens,
      *  trusted loopback and password-mode sessions. */
@@ -428,6 +430,10 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
   // A presented bearer token is always resolved, even on a trusted loopback
   // connection or when auth is off: that is what attributes the write to a
   // named token ("Claude Code @ MacBook"). Only the 401 depends on auth.required.
+  //
+  // An API token (bn_) that is not recognised is passed over, and the request
+  // is judged by whatever else it carries. An OAuth access token (bno_) is
+  // not: see the branch below.
   app.addHook("onRequest", async (req, reply) => {
     const route = matchedRoute(req);
     if (route === null || route === STATIC_ROUTE) {
@@ -455,9 +461,39 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     // CLI / MCP path: bearer token. A page on another site cannot read one,
     // so the origin check below does not apply to it.
     const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      const plaintext = authHeader.slice("Bearer ".length).trim();
-      const tok = await consumeToken(opts.db, plaintext);
+    const bearer = authHeader && /^bearer /i.test(authHeader) ? authHeader.slice("Bearer ".length).trim() : null;
+    const oauth = offeredOAuth(ctx);
+
+    if (oauth && bearer?.startsWith(ACCESS_TOKEN_PREFIX)) {
+      // An OAuth access token is issued for /mcp. It works there and on the
+      // REST calls its tools make, nowhere else, so a connection can do what
+      // the tools do and no more (it cannot mint itself an API token).
+      if (route !== MCP_PATH && !isMcpToolCall()) {
+        return reply.code(401).send({
+          error: "unauthenticated",
+          message:
+            "An OAuth access token works on /mcp only. To call the REST API, create an API token in Settings -> API tokens."
+        });
+      }
+      const access = await consumeAccessToken(opts.db, oauth, bearer);
+      const member = access?.userId ? await resolveMember(opts.db, access.workspaceId, access.userId) : null;
+      if (access && member) {
+        req.scope = scopeFor(access.workspaceId, member);
+        req.actorTokenId = access.tokenId;
+        return;
+      }
+      // Nothing else the request carries is tried. This 401 is what makes
+      // the client refresh; a cookie or a trusted connection answering in
+      // the token's place would hide that the connection has ended.
+      const why = "The access token has expired or is no longer valid.";
+      return reply
+        .code(401)
+        .header("www-authenticate", mcpChallenge(oauth, why))
+        .send({ error: "invalid_token", message: why });
+    }
+
+    if (bearer !== null) {
+      const tok = await consumeToken(opts.db, bearer);
       if (tok && !accounts.hasUsers) {
         req.scope = scopeFor(tok.workspaceId);
         req.actorTokenId = tok.id;
@@ -516,6 +552,17 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     }
 
     if (route === MCP_PATH) {
+      if (oauth) {
+        const rejected = bearer === null ? undefined : "The token is not valid.";
+        return reply
+          .code(401)
+          .header("www-authenticate", mcpChallenge(oauth, rejected))
+          .send({
+            error: "unauthenticated",
+            message:
+              "Sign in from your MCP client, or send a botnote API token as 'Authorization: Bearer <token>'. Create one in Settings -> API tokens."
+          });
+      }
       return reply.code(401).send({
         error: "unauthenticated",
         message:
