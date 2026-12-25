@@ -1,7 +1,7 @@
 {
   "name": "botnote",
   "displayName": "botnote",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "description": "Open-source task manager for agents — tasks, worklogs, and shared project memory via MCP, slash commands, and a curator subagent.",
   "author": {
     "name": "Jianhua Wang"
@@ -22,7 +22,7 @@
       "type": "http",
       "url": "${user_config.instance_url}/mcp",
       "headers": {
-        "X-Botnote-Plugin-Version": "0.6.5"
+        "X-Botnote-Plugin-Version": "0.6.6"
       }
     }
   }
