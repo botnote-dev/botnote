@@ -1,11 +1,12 @@
 ---
 title: Other MCP clients
-description: Connect claude.ai, Claude Desktop, ChatGPT, OpenCode, Antigravity, Windsurf, Zed, Gemini CLI or any stdio-only MCP client to your botnote instance, by signing in from the app or with an API token.
+description: Connect OpenCode, Antigravity, Windsurf, Zed, Gemini CLI or any other MCP client to your botnote instance, by signing in from the app or with an API token.
 ---
 
 Any client that speaks MCP over Streamable HTTP can connect directly to your
 botnote daemon at `/mcp`. Clients that only speak stdio can connect through
-`mcp-remote`.
+`mcp-remote`. For claude.ai, Claude Desktop and ChatGPT, see
+[Claude and ChatGPT apps](./claude-chatgpt.mdx).
 
 ## Endpoint details
 
@@ -103,21 +104,13 @@ Gemini CLI uses `httpUrl` instead of `url` in `~/.gemini/settings.json`:
 
 ## claude.ai, Claude Desktop and ChatGPT
 
-These apps connect from their vendor's servers, so your daemon must be
-reachable over public HTTPS (see
-[Your own domain with HTTPS](../self-hosting/domain.mdx)).
-
-1. Add a custom connector with the URL `https://notes.example.com/mcp`. Leave
-   the OAuth client ID and secret fields empty if the app shows them.
-2. Click **Connect**. botnote opens in your browser: sign in, check the
-   **Connect an app** page, and click **Approve**.
-
-The connector then works on every device where you use that app.
+These apps connect from their vendor's servers through a custom connector. The
+steps, with sign-in or with an API token, are on their own page:
+[Claude and ChatGPT apps](./claude-chatgpt.mdx).
 
 If the app reports that the server does not support sign-in, your instance is
 not offering it; see [Sign in from the app](#sign-in-from-the-app) for the
-conditions. Where the app lets you set request headers on a connector, you can
-connect with a token instead: add `Authorization` with value `Bearer bn_...`.
+conditions.
 
 ## Stdio-only clients (`mcp-remote`)
 

@@ -34,6 +34,7 @@ export default defineConfig({
         label: "Use with agents",
         items: [
           "/agents",
+          "/agents/claude-chatgpt",
           "/agents/claude-code",
           "/agents/codex",
           "/agents/cursor",

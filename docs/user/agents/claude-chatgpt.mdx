@@ -1,0 +1,104 @@
+---
+title: Claude and ChatGPT apps
+description: Add botnote as a connector in claude.ai, Claude Desktop or ChatGPT, sign in once, and use it on every device, including Claude Code.
+---
+
+Adding botnote as a connector in the Claude or ChatGPT app is the way with the
+least upkeep. You set it up once in the app, and it works wherever you use
+that account: the web, the desktop and mobile apps, and Claude Code. There is
+no file on your machine to keep up to date.
+
+It needs an instance the app's servers can reach. If yours runs only on your
+machine or inside a private network, use
+[`botnote setup`](./index.mdx#run-botnote-setup-on-your-machine) instead.
+
+## Before you start
+
+- Your instance has a public `https://` address (see
+  [Your own domain with HTTPS](../self-hosting/domain.mdx)). The connection is
+  made from the app vendor's servers, not from your computer.
+- To sign in without a token, the instance must offer sign-in. The conditions
+  are listed under
+  [Sign in from the app](./other-clients.mdx#sign-in-from-the-app).
+
+## Add the connector and sign in
+
+### claude.ai and Claude Desktop
+
+1. Open the connectors page (`claude.ai/customize/connectors`, or
+   **Settings → Connectors**), click **Add**, then **Add custom connector**.
+2. Name it `botnote` and enter the address `https://notes.example.com/mcp`.
+   Leave the OAuth client ID and secret empty.
+3. Click **Connect**. botnote opens in your browser: sign in if asked, check
+   the app's name and the address on the **Connect an app** page, and click
+   **Approve**.
+
+On a Team or Enterprise plan, custom connectors are added by an owner in the
+organization's settings.
+
+The labels in the app change from time to time. Anthropic's own steps are in
+[Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+
+### ChatGPT
+
+Add a custom MCP server with the address `https://notes.example.com/mcp` and
+**OAuth** as its authentication, then approve the connection in botnote as
+above. Where to find this in ChatGPT depends on your plan and app version;
+follow OpenAI's
+[Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+
+> [!NOTE]
+> The claude.ai steps were tested against botnote in December 2026. The
+> ChatGPT steps follow OpenAI's documentation.
+
+## Connect with an API token instead
+
+Use this when your instance has a public address but does not offer sign-in.
+
+1. Create a token under **Settings → API tokens** in botnote and copy it.
+2. In claude.ai, add the custom connector as above. Before you connect, open
+   the advanced settings and add a request header named `Authorization` with
+   the value `Bearer bn_...`. Type the word `Bearer` and a space yourself: the
+   app sends the value exactly as entered.
+
+The app does not let you change a connector's authentication afterwards. To
+replace the token, remove the connector and add it again.
+
+ChatGPT's custom MCP servers sign in with OAuth, and we know of no way to give
+one a fixed token. With ChatGPT, use an instance that offers sign-in.
+
+## In Claude Code
+
+When you are signed in to Claude Code with your claude.ai account, the
+connector is there too, with nothing to install on the machine. Claude Code
+does not load claude.ai connectors when it runs on an API key, Amazon Bedrock
+or another provider; connect it with
+[`botnote setup`](./index.mdx#run-botnote-setup-on-your-machine) in that case.
+
+- The tools are named `mcp__claude_ai_<connector name>__*`. A permission rule
+  has to use that name.
+- Claude Code connects once per address. If the machine also has a botnote
+  server for the same address, registered by `botnote setup` or held by the
+  plugin, Claude Code uses that one and lists the connector as hidden under
+  `/mcp`.
+
+## What a connector does not include
+
+A connector brings the [MCP tools](../reference/mcp.mdx) and botnote's
+instructions to the agent. That is enough for it to read the opening brief,
+track tasks and keep a worklog. It does not bring:
+
+- **Workflow skills** (`/today`, `/start-work`, `/done`, …). In a client that
+  reads `SKILL.md` files, add them with `npx skills add botnote-dev/botnote`.
+  See [Skills](./skills.mdx).
+- **Session hooks** and the curator subagent. These come with the
+  [Claude Code plugin](./claude-code.mdx). The hooks recognise a connector's
+  tools only when its name contains `botnote`, and they need `botnote login`
+  on the machine, because the app's sign-in is not theirs to use.
+
+## Disconnect
+
+Every connected app is listed in botnote under **Settings → API tokens**.
+**Disconnect** signs it out at once. After removing a connector in the app,
+look at that list: if the app is still there, disconnect it. An app that goes
+unused for 90 days is disconnected automatically.

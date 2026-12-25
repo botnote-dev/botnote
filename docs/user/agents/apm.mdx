@@ -10,6 +10,17 @@ Antigravity, and the MCP server into Claude Code as well. Use it when you
 already keep your agent setup in `~/.apm/apm.yml`, or when you want
 Antigravity covered.
 
+Of the [ways to connect an agent](./index.mdx#choose-a-way), APM asks the most
+of you. Compared with `botnote setup`:
+
+- The token is read from the `BOTNOTE_TOKEN` environment variable. An agent
+  started from the Dock or a desktop launcher does not see a variable that is
+  only exported in your shell profile.
+- Antigravity gets the token written into its configuration file.
+- Claude Code gets the MCP server only; its plugin is installed separately.
+
+If you have no manifest to keep, use `botnote setup` or a connector instead.
+
 The steps below were tested with APM 1.0.0.
 
 ## Add botnote to your manifest
