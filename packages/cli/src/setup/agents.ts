@@ -190,7 +190,17 @@ const CLAUDE_MCP_ARGS = ["mcp", "add-json", "botnote", "-", "--scope", "user"];
 const CLAUDE_MCP_REMOVE_ARGS = ["mcp", "remove", "botnote", "--scope", "user"];
 
 function claudeMcp(ctx: AgentContext, target: Target): McpState {
-  return jsonMcp(target, readJsonLenient(claudeJsonPath(ctx)));
+  const file = readJsonLenient(claudeJsonPath(ctx));
+  const entry = jsonMcpEntry(file);
+  // A helper command hands Claude Code the headers at connect time, so the entry holds no token to compare.
+  if (target.token && entry?.url === target.mcpUrl && typeof entry.headersHelper === "string" && entry.headersHelper.trim()) {
+    return {
+      ok: true,
+      exists: true,
+      detail: `MCP server ${target.mcpUrl} gets its headers from a helper command; left as is`
+    };
+  }
+  return jsonMcp(target, file);
 }
 
 /** The address the plugin's own MCP server was given in Claude Code, if any. */
