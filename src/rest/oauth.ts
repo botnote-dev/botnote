@@ -1,17 +1,24 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { envValue } from "../config.js";
 import {
+  AuthorizationRequestError,
   OAUTH_SCOPE,
   OFFLINE_ACCESS_SCOPE,
   OAuthError,
+  authorizationResponseUrl,
   exchangeAuthorizationCode,
+  issueAuthorizationCode,
   refreshTokens,
   registerClient,
   revokeConnectionByToken,
+  validateAuthorizationRequest,
+  type AuthorizationRequest,
   type IssuedTokens,
   type OAuthConfig
 } from "../service/oauth.js";
+import { getAccount } from "../service/users.js";
 import { addressGroup, clientIp, isLoopbackHost } from "./auth.js";
 import { MCP_PATH } from "./mcp.js";
 import type { ServerContext } from "./server.js";
@@ -38,7 +45,15 @@ export const OAUTH_ROUTES = {
   revoke: "/oauth/revoke"
 } as const;
 
+/** The authorization endpoint: a page of the web UI. What it shows and does
+ *  comes from OAUTH_CONSENT_ROUTES. */
 export const OAUTH_AUTHORIZE_PATH = "/oauth/authorize";
+
+export const OAUTH_CONSENT_ROUTES = {
+  describe: "/v1/oauth/authorize",
+  approve: "/v1/oauth/authorize/approve",
+  deny: "/v1/oauth/authorize/deny"
+} as const;
 
 const OAUTH_PATHS: ReadonlySet<string> = new Set(Object.values(OAUTH_ROUTES));
 
@@ -368,4 +383,172 @@ export async function registerOAuthRoutes(
       }
     );
   });
+}
+
+// ----- consent -----
+
+// The parameters of an authorization request, under the names the client
+// used. The page reads them from its own address and sends them back
+// unchanged, so nothing about a request is kept between the two calls.
+const AuthorizationParams = z.object({
+  response_type: z.string().optional(),
+  client_id: z.string().optional(),
+  redirect_uri: z.string().optional(),
+  code_challenge: z.string().optional(),
+  code_challenge_method: z.string().optional(),
+  scope: z.string().optional(),
+  state: z.string().optional(),
+  resource: z.string().optional()
+});
+
+// Approve also names the account the page showed. See `approve` below.
+const ApprovalParams = AuthorizationParams.extend({ account: z.string() });
+
+const CONSENT_LIMIT = { max: 30, timeWindow: "1 minute" };
+
+/**
+ * What the consent page is served by. A person signed in to the web UI sees
+ * who is asking and approves or denies; the answer is the address to send
+ * the browser to. Only a browser session can answer: never an API token, a
+ * trusted connection or another connection.
+ */
+export async function registerOAuthConsentRoutes(
+  app: FastifyInstance,
+  ctx: Pick<ServerContext, "db" | "accounts" | "oauth">
+): Promise<void> {
+  const typed = app.withTypeProvider<ZodTypeProvider>();
+
+  // Before the body is read and checked, so that neither a server that does
+  // not offer OAuth nor a caller that may not answer learns anything from
+  // how a request is refused.
+  const browserSessionOnly = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!offeredOAuth(ctx)) return reply.code(404).send({ error: "not_found", path: req.url });
+    if (!req.userId || !req.sessionId) {
+      return reply
+        .code(403)
+        .send({ error: "session_required", message: "Sign in to the web UI to review this connection." });
+    }
+  };
+
+  /**
+   * Runs `answer` for a request that checks out. One that does not is told
+   * to the person; when the client and its redirect URI did check out,
+   * `redirectTo` is where the client can be told too. The page offers that
+   * as a link and does not follow it by itself: anyone can register a client,
+   * so a redirect nobody clicked would make this server an open redirector.
+   */
+  async function reviewed(
+    reply: FastifyReply,
+    params: z.infer<typeof AuthorizationParams>,
+    answer: (config: OAuthConfig, request: AuthorizationRequest) => Promise<unknown>
+  ) {
+    const config = offeredOAuth(ctx);
+    if (!config) throw new Error("a consent route ran while OAuth is not offered");
+    reply.header("cache-control", "no-store");
+    let request: AuthorizationRequest;
+    try {
+      request = await validateAuthorizationRequest(ctx.db, config, {
+        responseType: params.response_type,
+        clientId: params.client_id,
+        redirectUri: params.redirect_uri,
+        codeChallenge: params.code_challenge,
+        codeChallengeMethod: params.code_challenge_method,
+        scope: params.scope,
+        state: params.state,
+        resource: params.resource
+      });
+    } catch (err) {
+      if (!(err instanceof AuthorizationRequestError)) throw err;
+      return reply.code(400).send({
+        error: err.code,
+        message: err.message,
+        redirectTo: err.redirectUri
+          ? authorizationResponseUrl(
+              config,
+              err.redirectUri,
+              { error: err.code, errorDescription: err.message },
+              err.state
+            )
+          : null
+      });
+    }
+    return answer(config, request);
+  }
+
+  typed.get(
+    OAUTH_CONSENT_ROUTES.describe,
+    {
+      onRequest: browserSessionOnly,
+      config: { rateLimit: CONSENT_LIMIT },
+      schema: {
+        tags: ["auth"],
+        summary: "Who is asking to connect, for the consent page. Browser session only.",
+        querystring: AuthorizationParams
+      }
+    },
+    async (req, reply) =>
+      reviewed(reply, req.query, async (_config, request) => {
+        const account = await getAccount(req.scope, ctx.db, req.userId!);
+        return {
+          client: {
+            name: request.client.clientName,
+            // A registered client names itself. Only one known by a metadata
+            // document at its own address has a checked identity.
+            verified: request.client.source === "cimd"
+          },
+          redirectUri: request.redirectUri,
+          scope: request.scope,
+          resource: request.resource,
+          account: { id: req.userId!, name: account?.name ?? "", email: account?.email ?? "" }
+        };
+      })
+  );
+
+  typed.post(
+    OAUTH_CONSENT_ROUTES.approve,
+    {
+      onRequest: browserSessionOnly,
+      config: { rateLimit: CONSENT_LIMIT },
+      schema: {
+        tags: ["auth"],
+        summary: "Approve a connection. Answers where to send the browser. Browser session only.",
+        body: ApprovalParams
+      }
+    },
+    async (req, reply) =>
+      reviewed(reply, req.body, async (config, request) => {
+        // The page said who the connection would act as. Someone else may
+        // have signed in to this browser since, in another tab.
+        if (req.body.account !== req.userId) {
+          return reply.code(409).send({
+            error: "account_changed",
+            message: "This browser is signed in to a different account than the page showed."
+          });
+        }
+        const { code } = await issueAuthorizationCode(req.scope, ctx.db, request);
+        return { redirectTo: authorizationResponseUrl(config, request.redirectUri, { code }, request.state) };
+      })
+  );
+
+  typed.post(
+    OAUTH_CONSENT_ROUTES.deny,
+    {
+      onRequest: browserSessionOnly,
+      config: { rateLimit: CONSENT_LIMIT },
+      schema: {
+        tags: ["auth"],
+        summary: "Deny a connection. Answers where to send the browser. Browser session only.",
+        body: AuthorizationParams
+      }
+    },
+    async (req, reply) =>
+      reviewed(reply, req.body, async (config, request) => ({
+        redirectTo: authorizationResponseUrl(
+          config,
+          request.redirectUri,
+          { error: "access_denied", errorDescription: "The person did not approve the connection." },
+          request.state
+        )
+      }))
+  );
 }

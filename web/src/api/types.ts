@@ -388,6 +388,8 @@ export interface UpdateProjectInput {
 export interface Token {
   id: string;
   name: string;
+  /** 'oauth' is an app connected by signing in: it has no secret to show. */
+  kind: "api" | "oauth";
   prefix: string;
   /** Always null in a list: a token is shown once, when it is created. */
   plaintext: string | null;

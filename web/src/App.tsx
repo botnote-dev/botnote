@@ -11,6 +11,7 @@ import { EntityDetailPage } from "./pages/EntityDetailPage";
 import { InboxPage } from "./pages/InboxPage";
 import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
+import { OAuthAuthorizePage } from "./pages/OAuthAuthorizePage";
 import { OkrPage } from "./pages/OkrPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProjectPage } from "./pages/ProjectPage";
@@ -33,6 +34,7 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/invite/:token" element={<InvitePage />} />
             <Route path="/device" element={<DevicePage />} />
+            <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />
             <Route element={<AppShell />}>
               <Route path="/" element={<FirstRunGate><TasksPage /></FirstRunGate>} />
               <Route path="/setup" element={<FirstRunGuide firstRun={false} />} />

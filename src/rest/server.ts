@@ -42,6 +42,7 @@ import {
   OAUTH_ROUTES,
   oauthFromEnv,
   offeredOAuth,
+  registerOAuthConsentRoutes,
   registerOAuthRoutes
 } from "./oauth.js";
 import { decodedPath, matchedRoute } from "./route_match.js";
@@ -401,6 +402,20 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
     return reply.code(500).send({ error: "server_error" });
   });
 
+  // ----- framing -----
+  // No page of the web UI may be shown inside another site's page, where a
+  // click on Approve (a connection, a device) could be steered by what is
+  // drawn around or over it. Every HTML response, not just those pages: the
+  // UI is one document that reaches them without loading another.
+  app.addHook("onSend", async (_req, reply, payload) => {
+    const type = reply.getHeader("content-type");
+    if (typeof type === "string" && type.toLowerCase().startsWith("text/html")) {
+      reply.header("content-security-policy", "frame-ancestors 'none'");
+      reply.header("x-frame-options", "DENY");
+    }
+    return payload;
+  });
+
   // ----- scope -----
   // Fail closed: a request has no scope until the auth hook below has
   // identified the caller. null (not an object literal) so every request
@@ -577,6 +592,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
   registerSetupRoutes(app, { db: opts.db });
   await registerRoutes(app, ctx);
   await registerOAuthRoutes(app, ctx);
+  await registerOAuthConsentRoutes(app, ctx);
   registerMcpRoute(app);
 
   const webDist = resolveWebDist(opts.webDist);

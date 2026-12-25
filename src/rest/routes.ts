@@ -267,6 +267,9 @@ function publicToken(t: Token) {
   return {
     id: t.id,
     name: t.name,
+    // 'oauth' is an app the person connected by signing in. It has no secret
+    // of its own to show, and revoking it disconnects the app.
+    kind: t.kind,
     prefix: t.prefix,
     // Only the create response carries the token. The field stays in the list
     // for clients that still read it.
@@ -2039,7 +2042,7 @@ export async function registerRoutes(
     {
       schema: {
         tags: ["tokens"],
-        summary: "List your API tokens. An owner or admin also sees other members' tokens."
+        summary: "List your API tokens and the apps you connected by signing in. An owner or admin also sees other members'."
       }
     },
     async (req) => (await listTokens(req.scope, ctx.db)).map(publicToken)
@@ -2069,7 +2072,7 @@ export async function registerRoutes(
     "/v1/tokens/:id",
     {
       config: { rateLimit: { max: 30, timeWindow: "1 hour" } },
-      schema: { tags: ["tokens"], summary: "Revoke an API token", params: IdParams }
+      schema: { tags: ["tokens"], summary: "Revoke an API token, or disconnect a connected app", params: IdParams }
     },
     async (req, reply) => {
       const { id } = IdParams.parse(req.params);

@@ -215,7 +215,7 @@ describe("an OAuth access token on /mcp", () => {
     const connection = await connect();
     const who = { bearer: connection.accessToken };
 
-    expect(toolText(await tool("context", {}, who))).toContain("acting as: Owner (owner) · token: Chat");
+    expect(toolText(await tool("context", {}, who))).toContain("acting as: Owner (owner) · connection: Chat");
     expect(toolText(await tool("list_projects", {}, { ...who, from: LOOPBACK }))).toBeTypeOf("string");
     const proxied = await tool("list_projects", {}, {
       ...who,
@@ -258,7 +258,7 @@ describe("an OAuth access token on /mcp", () => {
     expect(listed).toContain("OPEN");
     expect(listed).not.toContain("PRIV");
     expect(toolText(await tool("context", {}, { bearer: ben.accessToken }))).toContain(
-      "acting as: ben (member) · token: Ben's chat"
+      "acting as: ben (member) · connection: Ben's chat"
     );
   });
 
@@ -325,10 +325,10 @@ describe("an OAuth access token on /mcp", () => {
     await boot();
     const connection = await connect();
     const lowercase = { authorization: `bearer ${connection.accessToken}` };
-    expect(toolText(await tool("context", {}, { headers: lowercase }))).toContain("· token: Chat");
+    expect(toolText(await tool("context", {}, { headers: lowercase }))).toContain("· connection: Chat");
     // From this machine too it acts as the connection, not as the owner the
     // trusted connection would make it.
-    expect(toolText(await tool("context", {}, { from: LOOPBACK, headers: lowercase }))).toContain("· token: Chat");
+    expect(toolText(await tool("context", {}, { from: LOOPBACK, headers: lowercase }))).toContain("· connection: Chat");
 
     const crossSite = await tool("list_projects", {}, {
       bearer: connection.accessToken,

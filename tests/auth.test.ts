@@ -269,7 +269,7 @@ describe("auth gate on /v1 (enforcing, loopback trusted)", () => {
     expect(who.json().user).toBeNull();
     expect(who.json().identity).toEqual({
       user: null,
-      token: { name: "auth-test", prefix: bearer.slice(0, 11) }
+      token: { name: "auth-test", prefix: bearer.slice(0, 11), kind: "api" }
     });
 
     const unknown = await server.inject({

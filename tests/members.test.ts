@@ -65,7 +65,13 @@ async function ok<T = any>(res: Promise<Awaited<ReturnType<typeof call>>>): Prom
 beforeAll(async () => {
   delete process.env.BOTNOTE_PASSWORD;
   await reset();
-  server = await buildServer({ db, embedding, logLevel: "silent", auth });
+  server = await buildServer({
+    db,
+    embedding,
+    logLevel: "silent",
+    auth,
+    oauth: { issuer: "https://notes.example.com", resource: "https://notes.example.com/mcp" }
+  });
   await server.ready();
 
   expect((await call("POST", "/v1/projects", {}, { key: "OLD", name: "x" })).statusCode).toBe(401);
@@ -306,7 +312,20 @@ describe("what a member can see", () => {
       WHERE e.kind = 'task' AND u.id <> e.author_user_id
       ON CONFLICT DO NOTHING
     `);
-    for (const [method, url, body] of [...READS, ["GET", `/v1/auth/device/${pending.userCode}`] as const]) {
+    const redirectUri = "https://chat.example.com/cb";
+    const client = await ok(call("POST", "/oauth/register", {}, { client_name: "Chat", redirect_uris: [redirectUri] }));
+    const consent = `/v1/oauth/authorize?${new URLSearchParams({
+      response_type: "code",
+      client_id: client.client_id,
+      redirect_uri: redirectUri,
+      code_challenge: "c".repeat(43),
+      code_challenge_method: "S256"
+    }).toString()}`;
+    for (const [method, url, body] of [
+      ...READS,
+      ["GET", `/v1/auth/device/${pending.userCode}`] as const,
+      ["GET", consent] as const
+    ]) {
       const label = `${method} ${url} ${JSON.stringify(body ?? "")}`;
       const asBen = await call(method as "GET", url, ben, body);
       expect(asBen.statusCode, `${label}: ${asBen.body}`).toBe(200);
@@ -623,7 +642,7 @@ describe("tokens", () => {
     expect(who.user).toMatchObject({ id: benId, name: "Ben", role: "member" });
     expect(who.identity).toEqual({
       user: { id: benId, name: "Ben", role: "member" },
-      token: { name: "Ben laptop", prefix: ids.benToken!.slice(0, 11) }
+      token: { name: "Ben laptop", prefix: ids.benToken!.slice(0, 11), kind: "api" }
     });
     expect(JSON.stringify(who)).not.toContain(ids.benToken);
 
@@ -636,7 +655,7 @@ describe("tokens", () => {
     expect(context.identityLine).toBe("Ben (member) · token: Ben laptop");
     expect(context.identity).toEqual({
       user: { id: benId, name: "Ben", role: "member" },
-      token: { name: "Ben laptop", prefix: ids.benToken!.slice(0, 11) }
+      token: { name: "Ben laptop", prefix: ids.benToken!.slice(0, 11), kind: "api" }
     });
     expect((await ok(call("GET", "/v1/context", ben))).identityLine).toBe("Ben (member)");
 

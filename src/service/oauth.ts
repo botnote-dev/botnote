@@ -164,8 +164,32 @@ const FORBIDDEN_REDIRECT_SCHEMES = new Set([
   "mailto",
   "tel",
   "sms",
-  "intent"
+  "intent",
+  // Handed to another browser, which opens the address that follows the
+  // scheme: a website again, under a name that shows as an app's.
+  "googlechrome",
+  "googlechromes",
+  "googlechrome-x-callback",
+  "firefox",
+  "firefox-focus",
+  "microsoft-edge",
+  "brave",
+  "opera",
+  "vivaldi",
+  "duckduckgo",
+  "x-web-search",
+  // Windows handlers that run a tool with what the address carries.
+  "ms-msdt",
+  "ms-officecmd",
+  "ms-search",
+  "search-ms"
 ]);
+
+// x-safari-https, microsoft-edge-http, opera-https and the like: a browser
+// under another name, as above.
+function wrapsWebAddress(scheme: string): boolean {
+  return scheme.includes("http");
+}
 
 /** Why a redirect URI may not be registered, or null when it may. */
 export function redirectUriProblem(uri: string): string | null {
@@ -191,7 +215,9 @@ export function redirectUriProblem(uri: string): string | null {
       ? null
       : "must use https unless it points at the user's own machine (localhost, 127.0.0.1 or [::1])";
   }
-  if (FORBIDDEN_REDIRECT_SCHEMES.has(scheme)) return `must not use the ${scheme}: scheme`;
+  if (FORBIDDEN_REDIRECT_SCHEMES.has(scheme) || wrapsWebAddress(scheme)) {
+    return `must not use the ${scheme}: scheme`;
+  }
   return null;
 }
 
@@ -258,9 +284,14 @@ export interface ClientRegistration {
   requesterIp?: string | null;
 }
 
+// Characters that take up room or none and draw nothing: white space, the
+// fillers Unicode says to ignore, and the blank braille cell.
+const DRAWS_NOTHING = /[\p{White_Space}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
 function clientNameFrom(raw: string | null | undefined): string {
   const name = (raw ?? "").trim();
-  if (!name) return DEFAULT_CLIENT_NAME;
+  // A name nobody can see would leave the consent page asking about nothing.
+  if (!name.replace(DRAWS_NOTHING, "")) return DEFAULT_CLIENT_NAME;
   if (name.length > MAX_CLIENT_NAME_LENGTH) {
     throw new OAuthError(
       "invalid_client_metadata",
