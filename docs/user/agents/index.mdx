@@ -13,7 +13,7 @@ you use.
 | Way | Use it for | Works when | What you get |
 |---|---|---|---|
 | [Run `botnote setup` on your machine](#run-botnote-setup-on-your-machine), or ask your agent to | Claude Code, Codex and Cursor on that machine | Any instance, including one on this machine | Tools, workflow skills and session hooks in every agent it finds, after one approval in the browser |
-| [Add botnote in the Claude or ChatGPT app](#add-botnote-in-the-claude-or-chatgpt-app) | The Claude and ChatGPT apps, and every device where you use that account | The instance has a public `https://` address | The tools on every device, Claude Code included, and in Claude the workflow skills. No session hooks. |
+| [Add botnote in the Claude or ChatGPT app](#add-botnote-in-the-claude-or-chatgpt-app) | The Claude and ChatGPT apps, and every device where you use that account | The instance has a public `https://` address | The tools on every device, Claude Code included. No workflow skills and no session hooks: those come with the plugin that `botnote setup` installs. |
 | [APM, or your own configuration](#apm-or-your-own-configuration) | A setup you manage yourself | Any instance | Full control. You keep the tokens and files up to date yourself. |
 
 Start with `botnote setup`. It is one command that an agent can run for you,
@@ -22,7 +22,7 @@ token the session hooks need, which signing in from an app does not. You run
 it once on each machine.
 
 Add botnote in the app as well when you use Claude or ChatGPT outside a coding
-agent, or want botnote on several devices without setting each one up. That
+agent, or want its tools on several devices without setting each one up. That
 way is closed in these cases:
 
 - **Your instance runs on this machine, on a LAN or in a private network.**
@@ -31,8 +31,8 @@ way is closed in these cases:
   OpenCode and others. For a client `botnote setup` does not know, see
   [Other MCP clients](./other-clients.mdx).
 - **Claude Code runs on an API key, Amazon Bedrock or another provider.** It
-  loads what you added on claude.ai only when you are signed in with a
-  claude.ai account.
+  loads claude.ai connectors only when you are signed in with a claude.ai
+  account.
 
 The two ways can be combined: the app for chat and for devices you set
 nothing up on, and `botnote setup` on the machine where you code. Claude Code
@@ -148,8 +148,8 @@ this machine.
 In claude.ai, Claude Desktop or ChatGPT, add a custom connector with the
 address `https://notes.example.com/mcp` and approve the connection in your
 browser. Where the instance does not offer sign-in, claude.ai can send an API
-token in a request header instead. In Claude, add the botnote plugin as well
-to get the workflow skills.
+token in a request header instead. A connector brings the tools only: the
+plugin, with its skills and hooks, is installed on the machine.
 
 [Claude and ChatGPT apps](./claude-chatgpt.mdx) has the steps, and what
 changes in Claude Code.

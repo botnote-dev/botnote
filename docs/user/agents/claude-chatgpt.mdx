@@ -1,17 +1,17 @@
 ---
 title: Claude and ChatGPT apps
-description: Add botnote to claude.ai, Claude Desktop or ChatGPT as a connector, add the plugin for the workflow skills in Claude, and use both on every device, including Claude Code.
+description: Add botnote as a connector in claude.ai, Claude Desktop or ChatGPT, sign in once, and use its tools on every device, including Claude Code.
 ---
 
-Adding botnote in the Claude or ChatGPT app puts it on every device where you
-use that account: the web, the desktop and mobile apps, and Claude Code. You
-add a connector for the tools and, in Claude, the plugin for the workflow
-skills. Both are set up once in the app, with no file on your machine to keep
-up to date.
+Adding botnote as a connector in the Claude or ChatGPT app puts its tools on
+every device where you use that account: the web, the desktop and mobile
+apps, and Claude Code. You set it up once in the app, and there is no file on
+your machine to keep up to date.
 
-For the coding agents on a machine, start with
-[`botnote setup`](./index.mdx#run-botnote-setup-on-your-machine): it covers
-Codex and Cursor too, and it saves the token the session hooks need. The app
+A connector brings the tools only. The workflow skills and the session hooks
+come with the botnote plugin, which is installed on the machine where you
+code: start there with
+[`botnote setup`](./index.mdx#run-botnote-setup-on-your-machine). The app
 also needs an instance its vendor's servers can reach, so one that runs only
 on your machine or inside a private network is connected with `botnote setup`
 alone.
@@ -71,39 +71,12 @@ replace the token, remove the connector and add it again.
 ChatGPT's custom MCP servers sign in with OAuth, and we know of no way to give
 one a fixed token. With ChatGPT, use an instance that offers sign-in.
 
-## Add the skills in Claude
-
-The connector brings the tools. The workflow skills (`/today`, `/start-work`,
-`/done`, …) come with the botnote plugin, which you add to your Claude account
-from its marketplace:
-
-1. Open the plugins page (`claude.ai/customize/plugins`), click **Add**, then
-   **Add marketplace**, and enter `botnote-dev/botnote`.
-2. Install **botnote** from that marketplace.
-3. Turn on **Sync automatically** for the marketplace. Without it the plugin
-   stays at the version you installed until you click **Check for updates**.
-
-Anthropic's own steps are in
-[Plugins overview](https://claude.com/docs/plugins/overview).
-
-What the plugin adds depends on where you use Claude:
-
-- **Chat** on the web, in the desktop app and on mobile: the skills.
-- **Cowork and Claude Code**: the skills, the `botnote-curator` subagent and
-  the [session hooks](./claude-code.mdx#session-hooks). The hooks work only on
-  a machine where `botnote setup` or `botnote login` has saved a token.
-
-The plugin's page lists no connector for botnote. Claude takes a connector
-from a plugin only when the plugin names a fixed address, and every botnote
-instance has its own. That is why the connector is added on its own, above.
-
 ## In Claude Code
 
 When you are signed in to Claude Code with your claude.ai account, the
-connector is there too, and so is the plugin: Claude Code downloads it when a
-session starts and lists it as `botnote@synced`. Nothing is installed by hand
-on the machine. Claude Code loads neither when it runs on an API key, Amazon
-Bedrock or another provider; connect it with
+connector is there too, with nothing to install on the machine. Claude Code
+does not load claude.ai connectors when it runs on an API key, Amazon Bedrock
+or another provider; connect it with
 [`botnote setup`](./index.mdx#run-botnote-setup-on-your-machine) in that case.
 
 - The tools are named `mcp__claude_ai_<connector name>__*`. A permission rule
@@ -112,24 +85,26 @@ Bedrock or another provider; connect it with
   server for the same address, registered by `botnote setup` or held by the
   plugin, Claude Code uses that one and lists the connector as hidden under
   `/mcp`.
-- Claude Code loads one copy of the plugin. If the machine already has it,
-  from `botnote setup` or `/plugin install`, that copy is used and
-  `claude plugin list` reports the one from claude.ai as not loaded. Nothing
-  is lost: both are the same plugin.
 
-## What this way does not include
+## What a connector does not include
 
 A connector brings the [MCP tools](../reference/mcp.mdx) and botnote's
 instructions to the agent. That is enough for it to read the opening brief,
-track tasks and keep a worklog. Two things stay behind:
+track tasks and keep a worklog. It does not bring:
 
-- **Session hooks.** They run in Claude Code and need a token saved on the
-  machine, because the app's sign-in is not theirs to use. Run
-  `botnote setup` or `botnote login` there. The hooks recognise a connector's
-  tools only when its name contains `botnote`.
-- **Workflow skills outside Claude.** In another client that reads `SKILL.md`
-  files, add them with `npx skills add botnote-dev/botnote`. See
-  [Skills](./skills.mdx).
+- **Workflow skills, the curator subagent and the session hooks.** They come
+  with the plugin, which is installed on the machine: run
+  [`botnote setup`](./index.mdx#run-botnote-setup-on-your-machine) there.
+  Adding the botnote plugin on claude.ai is not supported for a self-hosted
+  instance. There a plugin can bring a connection only when its address is
+  fixed in the plugin, and every botnote instance has its own.
+- **A credential for the hooks.** The app's sign-in is not theirs to use, so
+  they need the token that `botnote setup` or `botnote login` saves on the
+  machine. They recognise a connector's tools only when its name contains
+  `botnote`.
+
+In a client without plugins that reads `SKILL.md` files, add the skills with
+`npx skills add botnote-dev/botnote`. See [Skills](./skills.mdx).
 
 ## Disconnect
 

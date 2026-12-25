@@ -88,8 +88,7 @@ export function ConnectSection() {
           ]
         ],
     apps: [
-      ["Add a custom connector with this address, then approve the connection in your browser.", endpoint],
-      ["For the workflow skills in Claude, add this plugin marketplace and install botnote.", "botnote-dev/botnote"]
+      ["Add a custom connector with this address, then approve the connection in your browser.", endpoint]
     ],
     mcp: [
       ["Streamable HTTP endpoint", endpoint],
@@ -155,6 +154,12 @@ export function ConnectSection() {
               <p className="text-sm text-kumo-subtle">
                 The apps connect from their vendor's servers, which cannot reach this address. Give the instance a
                 public https:// address first, or connect your coding agent with the prompt above.
+              </p>
+            )}
+            {client === "apps" && (
+              <p className="text-sm text-kumo-subtle">
+                A connector brings the tools only. The skills and session hooks come with the plugin, which the prompt
+                above installs on your machine.
               </p>
             )}
             {steps[client]?.map(([label, text]) => (
