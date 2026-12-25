@@ -54,9 +54,10 @@ For a daemon on the same machine, leave `--url` out. `botnote setup` adds the
 user-scope MCP server named `botnote` that points at `<url>/mcp`, with an API
 token when the instance needs one. It does not fill in the plugin's own
 address, so Claude Code keeps a single connection: the registered one. If the
-plugin already has an address and it is not written like the one setup
-registers, `botnote setup` and `botnote setup --check` say so, because Claude
-Code would then connect twice. Start a new Claude Code session afterwards.
+plugin already has an address that Claude Code would not take for the same one
+(another host name, port or path), `botnote setup` and `botnote setup --check`
+say so, because Claude Code would then connect twice. Start a new Claude Code
+session afterwards.
 
 > [!NOTE]
 > For an instance that needs a token, run `botnote setup` from a plain
@@ -83,8 +84,9 @@ The token (`bn_...`) comes from **Settings → API tokens** and is stored in
 
 When the plugin's address and a registered server name the same address,
 Claude Code keeps the registered server and drops the plugin's. Write the
-address the same way in both places: `localhost` and `127.0.0.1` count as two
-instances, and Claude Code would then connect twice and list every tool twice.
+address the same way in both places. Letter case and a default port make no
+difference, but `localhost` and `127.0.0.1` count as two instances, and Claude
+Code would then connect twice and list every tool twice.
 
 The session hooks do not read a registered MCP entry. For an instance that is
 not on this machine, also run `botnote login` or set `BOTNOTE_URL` and

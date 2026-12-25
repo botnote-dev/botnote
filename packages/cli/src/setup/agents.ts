@@ -203,12 +203,22 @@ function claudePluginAddress(ctx: AgentContext): string | null {
   return typeof address === "string" && address.trim() ? address.trim() : null;
 }
 
+/** A URL as Claude Code compares two servers: letter case of scheme and host,
+ *  a default port and a trailing slash do not tell them apart. */
+function endpoint(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.username}:${u.password}@${u.host}${u.pathname.replace(/\/$/, "")}${u.search}`;
+  } catch {
+    return null;
+  }
+}
+
 function claudeNotes(ctx: AgentContext, target: Target): string[] {
   const notes = standaloneSkills(ctx, [path.join(claudeDir(ctx), "skills")]);
   const address = claudePluginAddress(ctx);
-  // Claude Code drops the plugin's server only when its address is spelled
-  // exactly like the registered one.
-  if (address && `${address}/mcp` !== target.mcpUrl) {
+  // Claude Code drops the plugin's server only when it names the same endpoint as the registered one.
+  if (address && endpoint(`${address}/mcp`) !== endpoint(target.mcpUrl)) {
     notes.push(
       `the plugin's own connection is set to ${address}, and the registered MCP server is ${target.url}. Claude Code keeps both and lists every botnote tool twice. Give the plugin the same address: run /plugin configure ${CLAUDE_PLUGIN} in Claude Code and enter ${target.url}`
     );

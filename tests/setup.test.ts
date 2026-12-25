@@ -408,7 +408,15 @@ describe("botnote setup next to an existing install", () => {
     const same = await setup(["--yes", "--agent", "claude-code"]);
     expect(same.code, same.text).toBe(0);
     expect(same.text).not.toContain("the plugin's own connection");
-    expect((await setup(["--check", "--agent", "claude-code"])).text).not.toContain("the plugin's own connection");
+
+    // Claude Code tells two servers apart by host, port and path, not by letter case.
+    const report = async () => (await setup(["--check", "--agent", "claude-code"])).text;
+    giveAddress("HTTP://127.0.0.1:4280");
+    expect(await report()).not.toContain("the plugin's own connection");
+    for (const other of [`${LOCAL}/`, "http://127.0.0.1:4281", "127.0.0.1:4280"]) {
+      giveAddress(other);
+      expect(await report(), other).toContain(`the plugin's own connection is set to ${other},`);
+    }
   });
 
   it("writes the Codex entry itself for an instance that needs no token, keeping the rest of the file", async () => {
