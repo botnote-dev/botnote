@@ -96,9 +96,8 @@ you start a fresh session.
 Two setups do not send `X-Botnote-Plugin-Version`, so the opening brief stays
 silent even if they fall behind. Update them whenever you upgrade the daemon:
 
-- **Codex:** the Codex plugin holds workflow skills only and has no MCP
-  configuration of its own. The MCP server entry in `~/.codex/config.toml`
-  sends no plugin version header.
+- **Codex:** neither the plugin's own MCP server nor an entry in
+  `~/.codex/config.toml` sends a plugin version header.
 - **Standalone skills:** `npx skills add botnote-dev/botnote` (or manual
   copies) installs plain `SKILL.md` files with no MCP configuration or version
   header.

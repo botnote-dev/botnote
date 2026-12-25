@@ -191,6 +191,26 @@ describe("PostToolUse hook: which task the session works on", () => {
     });
     expect(existsSync(statePath()) ? readState().taskRef : null).toBeNull();
   });
+
+  // Claude Code names the tool after how the server was added.
+  it.each([
+    ["the plugin's own server", "mcp__plugin_botnote_botnote__"],
+    ["a claude.ai connector called botnote", "mcp__claude_ai_botnote__"],
+    ["a connector whose name contains it", "mcp__claude_ai_My_Botnote_notes__"]
+  ])("follows a task through %s", async (_how, prefix) => {
+    await run(["post-tool-use"], { tool_name: `${prefix}update_entity`, tool_input: { id: "BOT-16", status: "in_progress" } });
+    expect(readState().taskRef).toBe("BOT-16");
+  });
+
+  it.each([
+    ["a connector of another name", "mcp__claude_ai_Linear__update_entity"],
+    ["another plugin's server called botnote", "mcp__plugin_other_botnote__update_entity"],
+    ["a name that only ends like one", "xmcp__botnote__update_entity"],
+    ["a tool whose own name mentions botnote", "mcp__other__botnote__update_entity"]
+  ])("ignores %s", async (_what, tool) => {
+    await run(["post-tool-use"], { tool_name: tool, tool_input: { id: "BOT-17", status: "in_progress" } });
+    expect(existsSync(statePath())).toBe(false);
+  });
 });
 
 describe("UserPromptSubmit hook: worklog reminder", () => {
@@ -407,6 +427,44 @@ describe("daemon address and token", () => {
     await stopWorker({ last_assistant_message: "done" }, { BOTNOTE_URL: daemonUrl, BOTNOTE_TOKEN: "bn_env" });
     expect(received).toHaveLength(1);
     expect(received[0]!.headers.authorization).toBe("Bearer bn_env");
+  });
+
+  // Claude Code exports the plugin's options to its hooks.
+  const PLUGIN_URL = "CLAUDE_PLUGIN_OPTION_INSTANCE_URL";
+
+  it("goes where the plugin's own address option points, with the saved token when that is the saved instance", async () => {
+    await stopWorker({ last_assistant_message: "done" }, { [PLUGIN_URL]: `${daemonUrl}/` });
+    expect(received).toHaveLength(1);
+    expect(received[0]!.url).toMatch(/^\/v1\/tasks\/BOT-40\//);
+    expect(received[0]!.headers.authorization).toBe("Bearer bn_config");
+  });
+
+  it("keeps the saved token from an instance it was not issued by", async () => {
+    writeFileSync(
+      path.join(scratch, "botnote", "config.json"),
+      JSON.stringify({ baseUrl: "http://127.0.0.1:1", token: "bn_config" })
+    );
+    await stopWorker({ last_assistant_message: "done" }, { [PLUGIN_URL]: daemonUrl });
+    expect(received).toHaveLength(1);
+    expect(received[0]!.headers.authorization).toBeUndefined();
+  });
+
+  it("keeps a token saved with no address, which is this machine's, from an instance elsewhere", async () => {
+    writeFileSync(path.join(scratch, "botnote", "config.json"), JSON.stringify({ token: "bn_config" }));
+    await stopWorker({ last_assistant_message: "done" }, { [PLUGIN_URL]: daemonUrl });
+    expect(received).toHaveLength(1);
+    expect(received[0]!.headers.authorization).toBeUndefined();
+  });
+
+  it("puts BOTNOTE_URL before the plugin's option, and an unfilled option counts as none", async () => {
+    await stopWorker({ last_assistant_message: "done" }, { BOTNOTE_URL: daemonUrl, [PLUGIN_URL]: "http://127.0.0.1:1" });
+    expect(received).toHaveLength(1);
+    expect(received[0]!.headers.authorization).toBe("Bearer bn_config");
+
+    received = [];
+    await stopWorker({ last_assistant_message: "done" }, { [PLUGIN_URL]: "${user_config.instance_url}" });
+    expect(received).toHaveLength(1);
+    expect(received[0]!.headers.authorization).toBe("Bearer bn_config");
   });
 });
 

@@ -26,9 +26,14 @@ import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// The plugin declares no MCP server of its own. `botnote setup`, APM or
-// `claude mcp add` registers one named `botnote`.
+// Claude Code names a tool after the way its server was added: `botnote` for
+// one registered by `botnote setup` or `claude mcp add`, `plugin_botnote_botnote`
+// for the plugin's own, and `claude_ai_<name>` for a claude.ai connector, whose
+// name the person chose. A connector counts only when that name says botnote:
+// nothing else tells it apart from another service's tools.
+const TOOL_RE = /^mcp__(?:botnote|plugin_botnote_botnote|claude_ai_\w*botnote\w*)__(\w+)$/i;
 const TOOL_PREFIX = "mcp__botnote__";
+const LOCAL_URL = "http://127.0.0.1:4280";
 const TASK_KEY_RE = /\b([A-Z][A-Z0-9_]*-\d+)\b/;
 const NUDGE_PROMPTS = Number(process.env.BOTNOTE_NUDGE_PROMPTS) || 8;
 const NUDGE_MINUTES = Number(process.env.BOTNOTE_NUDGE_MINUTES) || 30;
@@ -190,19 +195,30 @@ function setting(value) {
   return v && !v.startsWith("${") ? v : undefined;
 }
 
+function sameOrigin(a, b) {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
 function daemon() {
   let cfg = {};
   try {
     const path = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "botnote", "config.json");
     if (existsSync(path)) cfg = JSON.parse(readFileSync(path, "utf8"));
   } catch {}
-  const url =
-    setting(process.env.BOTNOTE_URL) ||
-    setting(cfg.baseUrl) ||
-    "http://127.0.0.1:4280";
-  const token =
-    setting(process.env.BOTNOTE_TOKEN) ||
-    setting(cfg.token);
+  const fromEnv = setting(process.env.BOTNOTE_URL);
+  // Claude Code hands a hook the plugin's options: this is the instance the
+  // plugin's own MCP server talks to, so the hooks follow it.
+  const fromPlugin = setting(process.env.CLAUDE_PLUGIN_OPTION_INSTANCE_URL);
+  const saved = setting(cfg.baseUrl) || LOCAL_URL;
+  const url = fromEnv || fromPlugin || saved;
+  // The saved token was issued by the saved instance. It never goes to
+  // another one because the plugin option names it.
+  const savedToken = fromEnv || !fromPlugin || sameOrigin(fromPlugin, saved) ? setting(cfg.token) : undefined;
+  const token = setting(process.env.BOTNOTE_TOKEN) || savedToken;
   return { url: url.replace(/\/+$/, ""), token };
 }
 
@@ -246,9 +262,8 @@ function refFromResponse(response) {
 }
 
 function onPostToolUse(event) {
-  const tool = String(event.tool_name || "");
-  if (!tool.startsWith(TOOL_PREFIX)) return;
-  const name = tool.slice(TOOL_PREFIX.length);
+  const name = TOOL_RE.exec(String(event.tool_name || ""))?.[1];
+  if (!name) return;
   const input = event.tool_input || {};
   const state = loadState(event.session_id);
   const now = Date.now();

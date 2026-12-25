@@ -15,7 +15,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__botnote__.*",
+        "matcher": "^mcp__(botnote|plugin_botnote_botnote|claude_ai_\\w*[Bb]otnote\\w*)__.*",
         "hooks": [
           {
             "type": "command",

@@ -3,9 +3,11 @@ name: show-todo
 description: Show the current botnote task and context summary. Use when the user says "show-todo", "$show-todo", or asks what's on their plate.
 ---
 
+botnote's MCP tools are named below without the prefix your client puts before them. In Claude Code that prefix is `mcp__botnote__`, `mcp__plugin_botnote_botnote__` or a connector's name, depending on how botnote was connected.
+
 When the user asks for today's todo/context:
 
-1. Call `mcp__botnote__opening_brief` with no `projectId`.
+1. Call `opening_brief` with no `projectId`.
 
 2. Render the returned markdown verbatim. It includes workspace pinned memories, open tasks, and recent activity.
 
