@@ -13,7 +13,7 @@ const LONGEST_HOST_SHOWN = 48;
 
 // Whose a host name is stands at its end. A long one is cut from the front,
 // so that what it opens with cannot push the end out of sight.
-function shownHost(host: string): string {
+export function shownHost(host: string): string {
   return host.length > LONGEST_HOST_SHOWN ? `…${host.slice(1 - LONGEST_HOST_SHOWN)}` : host;
 }
 

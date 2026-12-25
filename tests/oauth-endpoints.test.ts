@@ -597,15 +597,15 @@ describe("oauthFromEnv", () => {
     expect(oauthFromEnv({ BOTNOTE_OAUTH: "0", BOTNOTE_PUBLIC_URL: "https://notes.example.com" }).config).toBeNull();
     expect(oauthFromEnv({ BOTNOTE_OAUTH: "", BOTNOTE_PUBLIC_URL: "https://notes.example.com" }).config).toBeNull();
 
-    expect(on("https://Notes.Example.com/").config).toEqual({
+    expect(on("https://Notes.Example.com/").config).toMatchObject({
       issuer: "https://notes.example.com",
       resource: "https://notes.example.com/mcp"
     });
-    expect(on("https://notes.example.com:8443").config).toEqual({
+    expect(on("https://notes.example.com:8443").config).toMatchObject({
       issuer: "https://notes.example.com:8443",
       resource: "https://notes.example.com:8443/mcp"
     });
-    expect(on("http://localhost:7999").config).toEqual({
+    expect(on("http://localhost:7999").config).toMatchObject({
       issuer: "http://localhost:7999",
       resource: "http://localhost:7999/mcp"
     });

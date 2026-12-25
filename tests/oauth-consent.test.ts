@@ -124,12 +124,12 @@ function requestFor(clientId: string, overrides: Record<string, string | undefin
   return { params: sent, verifier };
 }
 
-/** What the page sends on Approve: the request and the account it showed,
- *  which is the one the cookie belongs to. */
-async function asShown(cookie: string, params: Record<string, string>): Promise<Record<string, string>> {
+/** What the page sends on Approve: the request, the account it showed (the
+ *  one the cookie belongs to) and the app's name as it showed it. */
+async function asShown(cookie: string, params: Record<string, string>, app = "Chat"): Promise<Record<string, string>> {
   const who = await call("GET", "/v1/auth/whoami", { cookie });
   expect(who.statusCode, who.body).toBe(200);
-  return { ...params, account: who.json().user.id as string };
+  return { ...params, account: who.json().user.id as string, app };
 }
 
 function approve(who: Caller, body: unknown) {
@@ -205,23 +205,13 @@ describe("describing a connection request", () => {
     expect(res.headers["cache-control"]).toBe("no-store");
     const [owner] = await db.select().from(users);
     expect(res.json()).toEqual({
-      client: { name: "Chat", verified: false },
+      client: { name: "Chat", publisher: null },
       redirectUri: CALLBACK,
       scope: "botnote",
       resource: oauth.resource,
       account: { id: owner!.id, name: "Owner", email: OWNER.email }
     });
     expect(await codeCount()).toBe(0);
-  });
-
-  it("says a name was checked only for a client known by its own metadata document", async () => {
-    await boot();
-    const cookie = await ownerCookie();
-    const clientId = await registerClient();
-    const { params } = requestFor(clientId);
-    expect((await call("GET", describeUrl(params), { cookie })).json().client.verified).toBe(false);
-    await db.update(oauthClients).set({ source: "cimd" }).where(eq(oauthClients.clientId, clientId));
-    expect((await call("GET", describeUrl(params), { cookie })).json().client.verified).toBe(true);
   });
 
   it("answers a browser session only", async () => {
@@ -307,7 +297,7 @@ describe("describing a connection request", () => {
     for (const res of [
       await call("GET", describeUrl({ client_id: "bncl_x" }), { cookie }),
       await call("GET", `${describeUrl({ client_id: "bncl_x" })}&client_id=bncl_y`, { cookie }),
-      await approve({ cookie }, { client_id: "bncl_x", account: "x" }),
+      await approve({ cookie }, { client_id: "bncl_x", account: "x", app: "x" }),
       await approve({ cookie }, { state: ["a", "b"] }),
       await approve(form, "client_id=bncl_x"),
       await call("POST", OAUTH_CONSENT_ROUTES.deny, { cookie }, { client_id: "bncl_x" }),
@@ -322,7 +312,7 @@ describe("describing a connection request", () => {
     await boot({ account: false });
     for (const res of [
       await call("GET", describeUrl({ client_id: "bncl_x" }), { from: LOOPBACK }),
-      await approve({ from: LOOPBACK }, { client_id: "bncl_x", account: "x" }),
+      await approve({ from: LOOPBACK }, { client_id: "bncl_x", account: "x", app: "x" }),
       await call("POST", OAUTH_CONSENT_ROUTES.deny, { from: LOOPBACK }, { client_id: "bncl_x" })
     ]) {
       expect(res.statusCode, res.body).toBe(404);
@@ -377,7 +367,8 @@ describe("approving", () => {
     const described = await call("GET", describeUrl(params), { cookie });
     expect(described.json().account).toEqual({ id: ben!.id, name: "ben", email: "ben@example.com" });
 
-    const code = redirectOf(await approve({ cookie }, { ...params, account: ben!.id }), 200).get("code")!;
+    const shown = { ...params, account: ben!.id, app: "Ben's chat" };
+    const code = redirectOf(await approve({ cookie }, shown), 200).get("code")!;
     const exchanged = await exchange(clientId, code, verifier);
     const context = await contextOf(exchanged.json().access_token as string);
     expect(context.body).toContain("acting as: ben (member) · connection: Ben's chat");
@@ -404,6 +395,27 @@ describe("approving", () => {
     expect(await codeCount()).toBe(0);
 
     expect(redirectOf(await approve({ cookie: ann }, shownToAnn), 200).get("code")).toMatch(/^bnc_/);
+  });
+
+  it("approves only the app the page named", async () => {
+    await boot();
+    const cookie = await ownerCookie();
+    const clientId = await registerClient();
+    const { params } = requestFor(clientId);
+    const shown = await asShown(cookie, params);
+
+    await db.update(oauthClients).set({ clientName: "Bank login helper" }).where(eq(oauthClients.clientId, clientId));
+    const renamed = await approve({ cookie }, shown);
+    expect(renamed.statusCode, renamed.body).toBe(409);
+    expect(renamed.json().error).toBe("request_changed");
+    expect(renamed.json().redirectTo).toBeUndefined();
+
+    const { app: _app, ...unnamed } = shown;
+    expect((await approve({ cookie }, unnamed)).statusCode).toBe(400);
+    expect(await codeCount()).toBe(0);
+
+    const again = await asShown(cookie, params, "Bank login helper");
+    expect(redirectOf(await approve({ cookie }, again), 200).get("code")).toMatch(/^bnc_/);
   });
 
   it("leaves state out of the answer when the app sent none", async () => {

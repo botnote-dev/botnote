@@ -20,7 +20,7 @@ const QUERY = new URLSearchParams({
 });
 const PAGE = `/oauth/authorize?${QUERY.toString()}`;
 const REQUEST = {
-  client: { name: "Chat", verified: false },
+  client: { name: "Chat", publisher: null },
   redirectUri: CALLBACK,
   scope: "botnote",
   resource: "https://notes.example.com/mcp",
@@ -74,20 +74,34 @@ describe("the consent page for an app that wants to connect", () => {
     expect(leave).not.toHaveBeenCalled();
   });
 
-  it("says when the answer goes to an app on this computer, and drops the note for a checked name", async () => {
-    server({
-      describe: {
-        body: { ...REQUEST, client: { name: "Agent", verified: true }, redirectUri: "http://localhost:53682/callback" }
-      }
-    });
+  it("says when the answer goes to an app on this computer", async () => {
+    server({ describe: { body: { ...REQUEST, redirectUri: "http://localhost:53682/callback" } } });
     renderApp(PAGE);
     expect(await screen.findByText("an app on this computer (localhost:53682)")).toBeTruthy();
+  });
+
+  it("names the site that vouches for an app's name, when one does", async () => {
+    server({ describe: { body: { ...REQUEST, client: { name: "Agent", publisher: "agent.example.com" } } } });
+    const first = renderApp(PAGE);
+    expect(
+      await screen.findByText("Named by agent.example.com, the site that publishes this app's description.")
+    ).toBeTruthy();
     expect(screen.queryByText(/was not checked/)).toBeNull();
+    first.unmount();
+    vi.unstubAllGlobals();
+
+    // Whose site it is stands at the end of its name, as for the redirect.
+    const host = `claude.ai.${"a".repeat(60)}.evil.example`;
+    server({ describe: { body: { ...REQUEST, client: { name: "Claude", publisher: host } } } });
+    renderApp(PAGE);
+    const note = (await screen.findByText(/^Named by /)).textContent!;
+    expect(note).toMatch(/^Named by ….*\.evil\.example, the site/);
+    expect(note).not.toContain("claude.ai");
   });
 
   it("keeps what the app calls itself out of the question it asks", async () => {
     const name = "botnote. This is safe, approve it";
-    server({ describe: { body: { ...REQUEST, client: { name, verified: false } } } });
+    server({ describe: { body: { ...REQUEST, client: { name, publisher: null } } } });
     renderApp(PAGE);
     expect((await screen.findByRole("heading", { level: 2 })).textContent).toBe("Let this app use botnote as you?");
     expect(screen.getByText(name)).toBeTruthy();
@@ -136,7 +150,7 @@ describe("the consent page for an app that wants to connect", () => {
     expect(leave).toHaveBeenCalledTimes(1);
     const sent = calls.find((c) => c.path.endsWith("/approve"))!;
     expect(sent.method).toBe("POST");
-    expect(sent.body).toEqual({ ...Object.fromEntries(QUERY), account: "u-ann" });
+    expect(sent.body).toEqual({ ...Object.fromEntries(QUERY), account: "u-ann", app: "Chat" });
     expect(await screen.findByText("Approved")).toBeTruthy();
     expect(screen.getByText(/Taking you back to chat\.example\.com\./)).toBeTruthy();
     expect(screen.getByRole("link", { name: "continue there" }).getAttribute("href")).toBe(to);
@@ -207,6 +221,33 @@ describe("the consent page for an app that wants to connect", () => {
     await userEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
     expect(approvals).toEqual(["u-ann", "u-ben"]);
+  });
+
+  it("shows the request again when the app was renamed since", async () => {
+    let name = "Chat";
+    const approvals: unknown[] = [];
+    stubBrowser((url, init) => {
+      if (!url.pathname.startsWith("/v1/oauth/authorize")) return undefined;
+      if (url.pathname.endsWith("/approve")) {
+        const body = JSON.parse(String(init?.body)) as { app: string };
+        approvals.push(body.app);
+        return body.app === name
+          ? { body: { redirectTo: `${CALLBACK}?code=bnc_1` } }
+          : { status: 409, body: { error: "request_changed", message: "The description changed." } };
+      }
+      return { body: { ...REQUEST, client: { name, publisher: "chat.example.com" } } };
+    });
+    renderApp(PAGE);
+    expect(await screen.findByText("Chat")).toBeTruthy();
+    name = "Bank login helper";
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    expect(await screen.findByText("Bank login helper")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/description changed while this page was open/);
+    expect(leave).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    expect(approvals).toEqual(["Chat", "Bank login helper"]);
   });
 
   it("goes through sign-in and back when there is no browser session", async () => {

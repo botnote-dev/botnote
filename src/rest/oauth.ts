@@ -20,6 +20,7 @@ import {
 } from "../service/oauth.js";
 import { getAccount } from "../service/users.js";
 import { addressGroup, clientIp, isLoopbackHost } from "./auth.js";
+import { fetchClientMetadata } from "./cimd_fetch.js";
 import { MCP_PATH } from "./mcp.js";
 import type { ServerContext } from "./server.js";
 
@@ -73,6 +74,10 @@ export function isOAuthEndpointPath(path: string): boolean {
  *                       so it must be https (http only for this machine) and
  *                       name the root of the site: every endpoint address is
  *                       derived from it, never from the request.
+ *   BOTNOTE_OAUTH_CIMD  "off" for a server that cannot reach the internet: a
+ *                       client that identifies itself by the URL of a
+ *                       metadata document is then neither announced nor
+ *                       accepted, and clients register themselves instead.
  */
 export function oauthFromEnv(env: NodeJS.ProcessEnv = process.env): {
   config: OAuthConfig | null;
@@ -95,9 +100,17 @@ export function oauthFromEnv(env: NodeJS.ProcessEnv = process.env): {
   if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) {
     return off("BOTNOTE_PUBLIC_URL must be the root of the site, with no path");
   }
+  const cimd = envValue(env.BOTNOTE_OAUTH_CIMD)?.toLowerCase();
+  const lookUpClients = cimd !== "off" && cimd !== "0" && cimd !== "false";
   return {
-    config: { issuer: url.origin, resource: `${url.origin}${MCP_PATH}` },
-    note: `oauth: MCP clients can sign in at ${url.origin} once an account exists`
+    config: {
+      issuer: url.origin,
+      resource: `${url.origin}${MCP_PATH}`,
+      clientMetadata: lookUpClients ? fetchClientMetadata : null
+    },
+    note: `oauth: MCP clients can sign in at ${url.origin} once an account exists${
+      lookUpClients ? "" : " (client metadata documents are off)"
+    }`
   };
 }
 
@@ -127,7 +140,10 @@ export function authorizationServerMetadata(config: OAuthConfig) {
     token_endpoint_auth_methods_supported: ["none"],
     revocation_endpoint_auth_methods_supported: ["none"],
     scopes_supported: [OAUTH_SCOPE, OFFLINE_ACCESS_SCOPE],
-    authorization_response_iss_parameter_supported: true
+    authorization_response_iss_parameter_supported: true,
+    // Announced only when this server will fetch one: a client that reads
+    // true skips registration and sends its URL as client_id.
+    ...(config.clientMetadata ? { client_id_metadata_document_supported: true } : {})
   };
 }
 
@@ -401,8 +417,9 @@ const AuthorizationParams = z.object({
   resource: z.string().optional()
 });
 
-// Approve also names the account the page showed. See `approve` below.
-const ApprovalParams = AuthorizationParams.extend({ account: z.string() });
+// Approve also says what the page showed: who the connection would act as,
+// and the app's name. See `approve` below.
+const ApprovalParams = AuthorizationParams.extend({ account: z.string(), app: z.string() });
 
 const CONSENT_LIMIT = { max: 30, timeWindow: "1 minute" };
 
@@ -492,9 +509,10 @@ export async function registerOAuthConsentRoutes(
         return {
           client: {
             name: request.client.clientName,
-            // A registered client names itself. Only one known by a metadata
-            // document at its own address has a checked identity.
-            verified: request.client.source === "cimd"
+            // A registered client names itself and nothing vouches for it.
+            // One known by a metadata document was named by whoever controls
+            // that address, which is something a person can judge.
+            publisher: request.client.source === "cimd" ? new URL(request.client.clientId).host : null
           },
           redirectUri: request.redirectUri,
           scope: request.scope,
@@ -523,6 +541,14 @@ export async function registerOAuthConsentRoutes(
           return reply.code(409).send({
             error: "account_changed",
             message: "This browser is signed in to a different account than the page showed."
+          });
+        }
+        // A metadata document is read again once its time is up, and its
+        // author may have renamed the app between the page and the press.
+        if (req.body.app !== request.client.clientName) {
+          return reply.code(409).send({
+            error: "request_changed",
+            message: "The app's description changed after the page showed it."
           });
         }
         const { code } = await issueAuthorizationCode(req.scope, ctx.db, request);

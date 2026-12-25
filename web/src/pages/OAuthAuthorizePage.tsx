@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AuthHeader } from "../components/BrandLink";
 import { leave } from "../lib/leave";
-import { canFollow, redirectTarget } from "../lib/oauthRedirect";
+import { canFollow, redirectTarget, shownHost } from "../lib/oauthRedirect";
 import { usePageTitle } from "../lib/pageTitle";
 import { useSteadyAttention } from "../lib/steadyAttention";
 
 interface ConsentRequest {
-  client: { name: string; verified: boolean };
+  /** `publisher` is the site whose document named the app, when one did. */
+  client: { name: string; publisher: string | null };
   redirectUri: string;
   scope: string;
   resource: string;
@@ -45,16 +46,20 @@ interface Answer {
   } & Partial<ConsentRequest>;
 }
 
-/** `account` is who the page showed the connection would act as. The server
- *  approves only while that is still who is signed in. */
-async function ask(search: string, action?: "approve" | "deny", account?: string): Promise<Answer> {
+/** `shown` is what the page told the person: who the connection would act as
+ *  and the app's name. The server approves only while both still hold. */
+async function ask(
+  search: string,
+  action?: "approve" | "deny",
+  shown?: { account: string; app: string }
+): Promise<Answer> {
   const params = new URLSearchParams(search);
   const sent: Record<string, string> = {};
   for (const name of PARAMETERS) {
     const value = params.get(name);
     if (value !== null) sent[name] = value;
   }
-  if (account !== undefined) sent.account = account;
+  if (shown) Object.assign(sent, shown);
   const res = await fetch(action ? `/v1/oauth/authorize/${action}` : `/v1/oauth/authorize${search}`, {
     method: action ? "POST" : "GET",
     credentials: "include",
@@ -112,7 +117,9 @@ export function OAuthAuthorizePage() {
   // `busy` is what the buttons show. A second press can arrive before the
   // page has drawn it, so the answer that counts is kept here.
   const deciding = useRef(false);
-  const [accountChanged, setAccountChanged] = useState(0);
+  // Set when the server refused an approval because what this page showed no
+  // longer holds. A new value makes the page ask again and say what changed.
+  const [outdated, setOutdated] = useState<{ what: "account" | "app" } | null>(null);
   const steady = useSteadyAttention();
 
   /** Turns an answer that is not a plain success into what to show, or
@@ -128,9 +135,8 @@ export function OAuthAuthorizePage() {
       setView({ kind: "unavailable" });
       return true;
     }
-    if (body.error === "account_changed") {
-      // Shows the request again, as the account that is signed in now.
-      setAccountChanged((n) => n + 1);
+    if (body.error === "account_changed" || body.error === "request_changed") {
+      setOutdated({ what: body.error === "account_changed" ? "account" : "app" });
       return true;
     }
     if (status === 429) {
@@ -169,14 +175,18 @@ export function OAuthAuthorizePage() {
     };
     // `settled` only closes over values that change with the address.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, accountChanged]);
+  }, [search, outdated]);
 
   async function decide(action: "approve" | "deny", request: ConsentRequest) {
     if (deciding.current || !steady) return;
     deciding.current = true;
     setBusy(action);
     try {
-      const answer = await ask(search, action, action === "approve" ? request.account.id : undefined);
+      const answer = await ask(
+        search,
+        action,
+        action === "approve" ? { account: request.account.id, app: request.client.name } : undefined
+      );
       if (settled(answer)) return;
       const to = answer.body.redirectTo;
       if (!to || !canFollow(to)) {
@@ -219,17 +229,22 @@ export function OAuthAuthorizePage() {
                 Approve only if you started this yourself, from the app named below.
               </p>
             </div>
-            {accountChanged > 0 && (
+            {outdated && (
               <p role="alert" className="text-xs leading-relaxed text-kumo-danger">
-                This browser is signed in to a different account than this page showed. Check who it is
-                before you approve.
+                {outdated.what === "account"
+                  ? "This browser is signed in to a different account than this page showed. Check who it is before you approve."
+                  : "The app's description changed while this page was open. Check its name before you approve."}
               </p>
             )}
             <dl className="divide-y divide-kumo-line rounded-md border border-kumo-line">
               <Fact
                 label="App"
                 value={view.request.client.name}
-                note={view.request.client.verified ? undefined : "The app gave this name itself. It was not checked."}
+                note={
+                  view.request.client.publisher
+                    ? `Named by ${shownHost(view.request.client.publisher)}, the site that publishes this app's description.`
+                    : "The app gave this name itself. It was not checked."
+                }
               />
               <Fact
                 label="Sends you back to"
