@@ -170,6 +170,26 @@ describe("redirect URIs", () => {
     }
   });
 
+  it("refuses a scheme that only hands a web address to a browser, or runs a system tool", () => {
+    for (const uri of [
+      "x-safari-https://evil.example/cb",
+      "x-safari-http://evil.example/cb",
+      "googlechromes://evil.example/cb",
+      "googlechrome://evil.example/cb",
+      "microsoft-edge:https://evil.example/cb",
+      "microsoft-edge-https://evil.example/cb",
+      "firefox://open-url?url=https://evil.example/cb",
+      "opera-https://evil.example/cb",
+      "brave://open-url?url=https://evil.example/cb",
+      "X-Safari-Https://evil.example/cb",
+      "ms-msdt:/id%20PCWDiagnostic",
+      "search-ms:query=x&crumb=location:%5C%5Cevil.example%5Cshare",
+      "ms-officecmd:%7B%7D"
+    ]) {
+      expect(redirectUriProblem(uri), uri).toMatch(/^must not use the .+: scheme$/);
+    }
+  });
+
   it("matches exactly, ignoring only the port of a loopback address", () => {
     const registered = [WEB_CALLBACK, "http://localhost/callback", "http://127.0.0.1:3000/cb?x=1"];
     expect(redirectUriAllowed(registered, WEB_CALLBACK)).toBe(true);
@@ -245,6 +265,15 @@ describe("client registration", () => {
     expect(client.clientUri).toBeNull();
     const http = await registerClient(db, { redirectUris: [WEB_CALLBACK], clientUri: "http://chat.example.com" });
     expect(http.clientUri).toBeNull();
+  });
+
+  it("takes a name nobody could see as no name", async () => {
+    for (const clientName of ["\u3164", "\u2800\u2800", "\u115f", " \uffa0 \u3164 ", "\u00a0", "\u200b"]) {
+      const client = await registerClient(db, { clientName, redirectUris: [WEB_CALLBACK] });
+      expect(client.clientName, JSON.stringify(clientName)).toBe(DEFAULT_CLIENT_NAME);
+    }
+    const mixed = await registerClient(db, { clientName: "A\u3164B", redirectUris: [WEB_CALLBACK] });
+    expect(mixed.clientName).toBe("A\u3164B");
   });
 
   it("refuses names that would mislead on the consent page", async () => {

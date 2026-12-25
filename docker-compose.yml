@@ -28,6 +28,8 @@ services:
       BOTNOTE_PUBLIC_URL: ${BOTNOTE_PUBLIC_URL:-}
       BOTNOTE_PASSWORD: ${BOTNOTE_PASSWORD:-}
       BOTNOTE_REQUIRE_AUTH: ${BOTNOTE_REQUIRE_AUTH:-}
+      BOTNOTE_OAUTH: ${BOTNOTE_OAUTH:-}
+      BOTNOTE_OAUTH_CIMD: ${BOTNOTE_OAUTH_CIMD:-}
       # Whose X-Forwarded-* headers to believe. Inside a container the reverse
       # proxy and the published port both arrive from a Docker address, never
       # from loopback, so this fallback believes nobody: a client that reaches

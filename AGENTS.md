@@ -93,6 +93,17 @@ duplicated on purpose and pinned equal by a test.
 - An OAuth access token (`bno_`) is accepted on `/mcp` and on those replayed
   calls (`isMcpToolCall`), nowhere else. NEVER accept one on `/v1` directly: a
   connection may do what the tools do and no more.
+- A connection is approved on the consent page only (`/oauth/authorize`,
+  served by `/v1/oauth/authorize*`). Those routes answer a browser session:
+  NEVER an API token, another connection or a trusted loopback caller. The
+  page MUST NOT open an address the server names unless the person pressed
+  Approve or Deny: anyone can register a client.
+- A client may name itself by the URL of a metadata document, which the daemon
+  then fetches on a stranger's word. That request MUST go through
+  `src/rest/cimd_fetch.ts`: public addresses only, the connection pinned to the
+  addresses that were checked, no redirects, small and brief. NEVER fetch an
+  address a client supplied any other way, and NEVER put text taken from such
+  a document into a message shown to a person, beyond the app's name.
 
 ## Testing
 

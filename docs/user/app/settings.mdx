@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: Configure your account, workspace timezone and content language, agent connections, API tokens, and semantic search.
+description: Configure your account, workspace timezone and content language, agent connections, API tokens and connected apps, and semantic search.
 ---
 
 Open **Settings** from the bottom of the sidebar (`/settings`). Settings has five sections: **Account**, **Workspace**, **Connect**, **API tokens**, and **Search**.
@@ -79,6 +79,12 @@ Each row shows the token's name, prefix (`bn_...`), creation time, last used tim
 - **Members** see and manage only their own tokens.
 - **Owners and admins** see every member's tokens in the list and can revoke any of them, though they can never read a token's secret.
 - Approving a `botnote setup` request at `/device` also creates a token here under the name you entered.
+
+### Connected apps
+
+An app that signed in instead of being given a token (claude.ai or ChatGPT, for example; see [Sign in from the app](../agents/other-clients.mdx#sign-in-from-the-app)) appears in the same list, marked **connected app**, under the name it gave when you approved it. It has no secret to copy. Click the trash icon to **Disconnect** it: the app is signed out at once and has to connect again. A connected app that goes unused for 90 days is disconnected automatically.
+
+Like a token, a connected app acts as the person who approved it, but only through botnote's MCP tools: it cannot create tokens, invite members or change settings.
 
 ## Search
 

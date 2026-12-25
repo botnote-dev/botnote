@@ -1,6 +1,6 @@
 ---
 title: Other MCP clients
-description: Connect OpenCode, Antigravity, Windsurf, Zed, Gemini CLI, Claude Desktop, claude.ai or any stdio-only MCP client to your botnote instance.
+description: Connect claude.ai, Claude Desktop, ChatGPT, OpenCode, Antigravity, Windsurf, Zed, Gemini CLI or any stdio-only MCP client to your botnote instance, by signing in from the app or with an API token.
 ---
 
 Any client that speaks MCP over Streamable HTTP can connect directly to your
@@ -14,11 +14,43 @@ botnote daemon at `/mcp`. Clients that only speak stdio can connect through
 - **Transport:** Stateless Streamable HTTP (`POST` only; returns JSON, not SSE;
   `GET` and `DELETE` return `405 Method Not Allowed`). There is no built-in
   stdio server.
-- **Authentication:** `Authorization: Bearer bn_...` header using an API token
-  from **Settings → API tokens**. There is no OAuth flow. Omit the header on a
-  local daemon that trusts loopback.
+- **Authentication:** sign in from the app (below) where your instance offers
+  it, or send an `Authorization: Bearer bn_...` header using an API token from
+  **Settings → API tokens**. A local daemon that trusts loopback needs neither.
 - **What `/mcp` provides:** all [MCP tools](../reference/mcp.mdx), server-level
   behavior instructions, and the `botnote://workspace` resource.
+
+## Sign in from the app
+
+On an instance with a public `https://` address, a client that supports MCP
+authorization (OAuth) needs only the URL:
+
+1. Give the client `https://notes.example.com/mcp`, with no token and no
+   headers.
+2. The client opens botnote in your browser. Sign in if asked.
+3. The **Connect an app** page names the app and the address your approval is
+   sent back to. Check both, then click **Approve**.
+
+The app is now connected as you: it can read and change what you can, through
+botnote's tools. It stays signed in by itself, and has to connect again only
+after 90 days without use. Every connected app is listed under **Settings →
+API tokens**, where **Disconnect** signs it out at once.
+
+> [!IMPORTANT]
+> Approve only a request you started yourself. The app's name is whatever the
+> app says it is; the address the approval goes back to is the part botnote
+> checks. Click **Deny** if either looks wrong.
+
+Signing in from the app is offered when all of these hold:
+
+- `BOTNOTE_PUBLIC_URL` is an `https://` address with no path (see
+  [Your own domain with HTTPS](../self-hosting/domain.mdx));
+- at least one account exists;
+- `BOTNOTE_OAUTH` is not set to `0`.
+
+Anywhere else (a local daemon, a LAN address over plain `http://`, a client
+without OAuth support), connect with an API token as shown in the sections
+below. Both ways work side by side on the same instance.
 
 ## Generic installer (`add-mcp`)
 
@@ -69,14 +101,23 @@ Gemini CLI uses `httpUrl` instead of `url` in `~/.gemini/settings.json`:
 }
 ```
 
-## claude.ai and Claude Desktop
+## claude.ai, Claude Desktop and ChatGPT
 
-1. Add a custom connector with the URL `https://notes.example.com/mcp`.
-2. Under **Request headers**, add `Authorization` with value `Bearer bn_...`.
+These apps connect from their vendor's servers, so your daemon must be
+reachable over public HTTPS (see
+[Your own domain with HTTPS](../self-hosting/domain.mdx)).
 
-Your daemon must be reachable over public HTTPS (see
-[Your own domain with HTTPS](../self-hosting/domain.mdx)). There is no OAuth
-flow.
+1. Add a custom connector with the URL `https://notes.example.com/mcp`. Leave
+   the OAuth client ID and secret fields empty if the app shows them.
+2. Click **Connect**. botnote opens in your browser: sign in, check the
+   **Connect an app** page, and click **Approve**.
+
+The connector then works on every device where you use that app.
+
+If the app reports that the server does not support sign-in, your instance is
+not offering it; see [Sign in from the app](#sign-in-from-the-app) for the
+conditions. Where the app lets you set request headers on a connector, you can
+connect with a token instead: add `Authorization` with value `Bearer bn_...`.
 
 ## Stdio-only clients (`mcp-remote`)
 

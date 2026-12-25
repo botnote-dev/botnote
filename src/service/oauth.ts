@@ -9,6 +9,13 @@ import {
   tokens,
   type OAuthClient
 } from "../db/schema.js";
+import {
+  ClientMetadataError,
+  hostForDisplay,
+  clientIdUrl,
+  looksLikeClientIdUrl,
+  type ClientMetadataFetcher
+} from "./cimd.js";
 import { holdMember, resolveMember } from "./members.js";
 import type { Scope } from "./scope.js";
 import { createConnectionToken, deleteConnectionToken, resetTokenLabelCache } from "./tokens.js";
@@ -55,6 +62,9 @@ export const MAX_CLIENT_NAME_LENGTH = 100;
 export const DEFAULT_CLIENT_NAME = "MCP client";
 /** Registration is open to anyone, so the table has a ceiling. See evictIdleClients. */
 export const MAX_REGISTERED_CLIENTS = 2000;
+/** Metadata documents kept at once. They are copies that can be fetched
+ *  again, so past this the ones closest to expiring are dropped. */
+export const MAX_KEPT_METADATA_DOCUMENTS = 500;
 
 // A registered client that nobody ever approved is dropped after this long.
 const NEVER_USED_CLIENT_RETENTION_SECONDS = 30 * 24 * 60 * 60;
@@ -74,6 +84,11 @@ export interface OAuthConfig {
   resource: string;
   /** Shorter in tests of refresh; ACCESS_TOKEN_TTL_SECONDS otherwise. */
   accessTokenTtlSeconds?: number;
+  /**
+   * Reads the metadata document of a client whose client_id is a URL. Left
+   * out or null, such clients are not accepted and only registered ones are.
+   */
+  clientMetadata?: ClientMetadataFetcher | null;
 }
 
 export type OAuthErrorCode =
@@ -164,8 +179,32 @@ const FORBIDDEN_REDIRECT_SCHEMES = new Set([
   "mailto",
   "tel",
   "sms",
-  "intent"
+  "intent",
+  // Handed to another browser, which opens the address that follows the
+  // scheme: a website again, under a name that shows as an app's.
+  "googlechrome",
+  "googlechromes",
+  "googlechrome-x-callback",
+  "firefox",
+  "firefox-focus",
+  "microsoft-edge",
+  "brave",
+  "opera",
+  "vivaldi",
+  "duckduckgo",
+  "x-web-search",
+  // Windows handlers that run a tool with what the address carries.
+  "ms-msdt",
+  "ms-officecmd",
+  "ms-search",
+  "search-ms"
 ]);
+
+// x-safari-https, microsoft-edge-http, opera-https and the like: a browser
+// under another name, as above.
+function wrapsWebAddress(scheme: string): boolean {
+  return scheme.includes("http");
+}
 
 /** Why a redirect URI may not be registered, or null when it may. */
 export function redirectUriProblem(uri: string): string | null {
@@ -191,7 +230,9 @@ export function redirectUriProblem(uri: string): string | null {
       ? null
       : "must use https unless it points at the user's own machine (localhost, 127.0.0.1 or [::1])";
   }
-  if (FORBIDDEN_REDIRECT_SCHEMES.has(scheme)) return `must not use the ${scheme}: scheme`;
+  if (FORBIDDEN_REDIRECT_SCHEMES.has(scheme) || wrapsWebAddress(scheme)) {
+    return `must not use the ${scheme}: scheme`;
+  }
   return null;
 }
 
@@ -258,9 +299,14 @@ export interface ClientRegistration {
   requesterIp?: string | null;
 }
 
+// Characters that take up room or none and draw nothing: white space, the
+// fillers Unicode says to ignore, and the blank braille cell.
+const DRAWS_NOTHING = /[\p{White_Space}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
 function clientNameFrom(raw: string | null | undefined): string {
   const name = (raw ?? "").trim();
-  if (!name) return DEFAULT_CLIENT_NAME;
+  // A name nobody can see would leave the consent page asking about nothing.
+  if (!name.replace(DRAWS_NOTHING, "")) return DEFAULT_CLIENT_NAME;
   if (name.length > MAX_CLIENT_NAME_LENGTH) {
     throw new OAuthError(
       "invalid_client_metadata",
@@ -317,7 +363,9 @@ const CLIENT_IDLE = sql`
  * client out. Instead the newcomer displaces an idle client. Ones nobody ever
  * approved go first, and among those the oldest of whichever address holds
  * the most, so an address that fills the table loses its own registrations
- * before anyone else's. Returns how many were dropped.
+ * before anyone else's. Returns how many were dropped. Clients known by a
+ * metadata document are neither counted nor displaced here: they are kept
+ * under a ceiling of their own.
  */
 async function evictIdleClients(db: Executor, count: number): Promise<number> {
   const result = await db.execute(sql`
@@ -328,10 +376,10 @@ async function evictIdleClients(db: Executor, count: number): Promise<number> {
          JOIN (
            SELECT COALESCE(c.requester_ip, '') AS address, count(*) AS held
              FROM oauth_clients c
-            WHERE ${CLIENT_IDLE}
+            WHERE c.source = 'dcr' AND ${CLIENT_IDLE}
             GROUP BY 1
          ) a ON a.address = COALESCE(c.requester_ip, '')
-        WHERE ${CLIENT_IDLE}
+        WHERE c.source = 'dcr' AND ${CLIENT_IDLE}
         ORDER BY (c.last_used_at IS NOT NULL), a.held DESC, c.created_at ASC, c.id ASC
         LIMIT ${count}
      )
@@ -351,7 +399,10 @@ export async function registerClient(
 
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${REGISTRATION_LOCK_KEY})`);
-    const [counts] = await tx.select({ total: sql<number>`count(*)::int` }).from(oauthClients);
+    const [counts] = await tx
+      .select({ total: sql<number>`count(*)::int` })
+      .from(oauthClients)
+      .where(eq(oauthClients.source, "dcr"));
     const overflow = (counts?.total ?? 0) - limits.maxClients + 1;
     if (overflow > 0 && (await evictIdleClients(tx, overflow)) < overflow) {
       throw new OAuthError(
@@ -381,6 +432,116 @@ export async function findClient(db: Executor, clientId: string): Promise<OAuthC
   if (!row) return null;
   if (row.expiresAt && row.expiresAt <= new Date()) return null;
   return row;
+}
+
+// ----- clients known by a metadata document -----
+
+// Ways of signing in that need a secret shared with this server. A document
+// is public, so it cannot hold one (and the draft forbids these).
+const SHARED_SECRET_METHODS = new Set(["client_secret_basic", "client_secret_post", "client_secret_jwt"]);
+
+/** What this server keeps of a client's metadata document, or why the
+ *  document cannot be used. The reason is shown to a person, so it never
+ *  repeats what the document says: its author chose those words. */
+export function clientFromMetadataDocument(
+  clientId: string,
+  document: Record<string, unknown>
+): { clientName: string; redirectUris: string[]; clientUri: string | null } {
+  // The document must name the address it was fetched from, or anyone could
+  // point at someone else's document and borrow its name.
+  if (document.client_id !== clientId) throw new ClientMetadataError("the document names a different client");
+  if ("client_secret" in document || "client_secret_expires_at" in document) {
+    throw new ClientMetadataError("the document carries a client secret");
+  }
+  const method = document.token_endpoint_auth_method;
+  if (typeof method === "string" && SHARED_SECRET_METHODS.has(method)) {
+    throw new ClientMetadataError("the document asks to sign in with a client secret");
+  }
+  const name = document.client_name;
+  if (typeof name !== "string" || !name.replace(DRAWS_NOTHING, "")) {
+    throw new ClientMetadataError("the document gives no client_name");
+  }
+  const uris = document.redirect_uris;
+  if (!Array.isArray(uris) || !uris.every((uri): uri is string => typeof uri === "string")) {
+    throw new ClientMetadataError("the document lists no redirect_uris");
+  }
+  for (const [field, needed] of [
+    ["grant_types", "authorization_code"],
+    ["response_types", "code"]
+  ] as const) {
+    const listed = document[field];
+    if (Array.isArray(listed) && !listed.includes(needed)) {
+      throw new ClientMetadataError(`the document's ${field} leave out ${needed}`);
+    }
+  }
+  try {
+    return {
+      clientName: clientNameFrom(name),
+      redirectUris: redirectUrisFrom(uris),
+      clientUri: clientUriFrom(typeof document.client_uri === "string" ? document.client_uri : null)
+    };
+  } catch (err) {
+    if (!(err instanceof OAuthError)) throw err;
+    throw new ClientMetadataError(
+      err.code === "invalid_redirect_uri"
+        ? "the document's redirect_uris are not ones a client may use"
+        : "the document's client_name cannot be shown"
+    );
+  }
+}
+
+async function dropDocumentsOverCeiling(db: Executor, keep: string): Promise<void> {
+  await db.execute(sql`
+    DELETE FROM oauth_clients
+     WHERE id IN (
+       SELECT id FROM oauth_clients
+        WHERE source = 'cimd' AND client_id <> ${keep}
+        ORDER BY expires_at DESC NULLS LAST, id
+        OFFSET ${MAX_KEPT_METADATA_DOCUMENTS - 1}
+     )
+  `);
+}
+
+/**
+ * The client a client_id stands for, or null when there is none. A client_id
+ * that is a URL is read as the address of a metadata document: fetched,
+ * checked, and kept for as long as the answer allowed. A failed fetch is not
+ * kept, so the next request tries again.
+ */
+async function resolveClient(db: Executor, config: OAuthConfig, clientId: string): Promise<OAuthClient | null> {
+  if (!looksLikeClientIdUrl(clientId)) {
+    const registered = await findClient(db, clientId);
+    return registered?.source === "dcr" ? registered : null;
+  }
+  const refuse = (message: string) => new AuthorizationRequestError("invalid_client", message, null, null);
+  if (!config.clientMetadata) {
+    throw refuse(
+      "This app identifies itself by a web address, and this server is set not to look those up. Connect it with an API token instead."
+    );
+  }
+  const url = clientIdUrl(clientId);
+  if (!url) throw refuse("The address this app identifies itself by is not one a client may use.");
+
+  const cached = await findClient(db, clientId);
+  if (cached?.source === "cimd") return cached;
+  try {
+    const { document, ttlSeconds } = await config.clientMetadata(clientId);
+    const described = clientFromMetadataDocument(clientId, document);
+    const kept = { ...described, source: "cimd" as const, expiresAt: new Date(Date.now() + ttlSeconds * 1000) };
+    const [row] = await db
+      .insert(oauthClients)
+      .values({ clientId, ...kept })
+      .onConflictDoUpdate({ target: oauthClients.clientId, set: kept })
+      .returning();
+    if (!row) throw new Error("client upsert returned no row");
+    await dropDocumentsOverCeiling(db, clientId);
+    return row;
+  } catch (err) {
+    if (!(err instanceof ClientMetadataError)) throw err;
+    throw refuse(
+      `This app's description at ${hostForDisplay(url.host)} could not be used: ${err.message}. Start again from the app.`
+    );
+  }
 }
 
 // ----- authorization request -----
@@ -420,7 +581,7 @@ export async function validateAuthorizationRequest(
   config: OAuthConfig,
   input: AuthorizationRequestInput
 ): Promise<AuthorizationRequest> {
-  const client = input.clientId ? await findClient(db, input.clientId) : null;
+  const client = input.clientId ? await resolveClient(db, config, input.clientId) : null;
   if (!client) {
     throw new AuthorizationRequestError(
       "invalid_client",
@@ -821,6 +982,8 @@ export async function pruneExpiredOAuth(db: Database["db"]): Promise<number> {
           WHERE g.token_id = t.id AND o.superseded_at IS NULL
        )
   `);
+  // A metadata document past its time is fetched again when next needed.
+  await db.execute(sql`DELETE FROM oauth_clients WHERE source = 'cimd' AND expires_at < now()`);
   await db.execute(sql`
     DELETE FROM oauth_clients c
      WHERE c.source = 'dcr'

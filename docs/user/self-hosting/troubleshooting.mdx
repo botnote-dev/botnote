@@ -144,6 +144,25 @@ There is no stdio MCP server. Point your MCP client at the daemon's /mcp endpoin
 
 An older client config is invoking `botnote-server mcp` or `node dist/cli.js mcp`. Remove that stdio entry and connect to the daemon's Streamable HTTP endpoint at `<url>/mcp` (or run `npx botnote setup --url <url>`).
 
+### An app says the server does not support sign-in, or asks for an OAuth client ID
+
+claude.ai, ChatGPT and other clients that sign in look for `https://<your-domain>/.well-known/oauth-protected-resource/mcp`. If that address returns `404`, the instance is not offering sign-in. Check, in this order:
+
+- `BOTNOTE_PUBLIC_URL` is set to the `https://` address you gave the app, with no path. The startup log prints `oauth: MCP clients can sign in at ...` when sign-in is offered. It prints nothing about OAuth when the address is missing or `http://`, and `oauth: off (...)` when an `https://` address has a path.
+- An account exists. Before the owner account is created, sign-in is not offered.
+- `BOTNOTE_OAUTH` is unset or `1`. `0` switches sign-in off, and so does a value that is neither (the startup log then says so).
+- Your reverse proxy forwards `/.well-known/*` and `/oauth/*` to the daemon like every other path.
+
+Until then, connect the app with an API token instead; see [Other MCP clients](../agents/other-clients.mdx).
+
+### The **Connect an app** page says the app's description could not be used
+
+The app identifies itself by the URL of a document, and the daemon could not fetch or accept it. The page names the reason. `it could not be reached`, `its name could not be found` and `it did not answer in time` mean the daemon has no working outbound HTTPS or DNS; `it is not on the public internet` means the address resolves to a private or reserved range, which is always refused. On a server that cannot make outbound requests, set `BOTNOTE_OAUTH_CIMD=off` and connect again: the app then registers itself with the daemon.
+
+### A connected app stops working with `401`
+
+The connection was disconnected under **Settings → API tokens**, went unused for 90 days, or the instance's `BOTNOTE_PUBLIC_URL` changed (a connection is tied to the address it was made for). Connect the app again.
+
 ### Plugin version notice at the top of the opening brief
 
 ```text

@@ -1282,9 +1282,12 @@ function TokensSection() {
     });
   }
 
-  async function onRevoke(id: string, tokenName: string) {
+  async function onRevoke(id: string, tokenName: string, connectedApp: boolean) {
     if (deletingId) return;
-    if (!confirm(`Revoke token "${tokenName}"? Any client using it stops working.`)) return;
+    const question = connectedApp
+      ? `Disconnect "${tokenName}"? The app is signed out at once and has to connect again.`
+      : `Revoke token "${tokenName}"? Any client using it stops working.`;
+    if (!confirm(question)) return;
     setDeletingId(id);
     setDeleteError(null);
     try {
@@ -1300,7 +1303,8 @@ function TokensSection() {
   return (
     <>
       <p className="text-sm text-kumo-subtle">
-        Tokens have your permissions. New tokens are shown only once.
+        Tokens have your permissions. New tokens are shown only once. Apps you connected by signing in
+        are listed here too, and can be disconnected.
       </p>
       {fresh && <OneTimeValue kind="token" value={fresh.plaintext} onDone={() => setFresh(null)} />}
 
@@ -1337,12 +1341,17 @@ function TokensSection() {
           <div className="p-4 text-center text-xs text-kumo-placeholder">No tokens yet.</div>
         )}
         {tokens?.map((t) => {
+          const connectedApp = t.kind === "oauth";
           return (
             <div key={t.id} className="flex items-center gap-3 px-3 py-2">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm text-kumo-default">{t.name}</div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xxs text-kumo-subtle">
-                  <code className="font-mono text-kumo-placeholder">{t.prefix}…</code>
+                  {connectedApp ? (
+                    <span>connected app</span>
+                  ) : (
+                    <code className="font-mono text-kumo-placeholder">{t.prefix}…</code>
+                  )}
                   <span>
                     created <Timestamp value={t.createdAt} />
                   </span>
@@ -1361,11 +1370,11 @@ function TokensSection() {
                 variant="ghost"
                 shape="square"
                 icon={<TrashIcon size={14} />}
-                title={deletingId === t.id ? "Revoking" : "Revoke"}
+                title={deletingId === t.id ? "Revoking" : connectedApp ? "Disconnect" : "Revoke"}
                 loading={deletingId === t.id}
                 disabled={deletingId !== null}
                 className="shrink-0 text-kumo-subtle hover:text-kumo-danger"
-                onClick={() => onRevoke(t.id, t.name)}
+                onClick={() => onRevoke(t.id, t.name, connectedApp)}
               />
             </div>
           );
