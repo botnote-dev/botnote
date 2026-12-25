@@ -33,22 +33,55 @@ Every REST call a tool makes is replayed in-process against the daemon with the
 caller's original identity headers and TCP peer address, so visibility rules
 and write attribution match the caller.
 
-- **Bearer token (recommended):** send `Authorization: Bearer bn_...`, using an
-  API token created in **Settings → API tokens** (see
-  [Settings](../app/settings.mdx)).
+- **Sign-in from the app (OAuth 2.1):** on an instance with a public
+  `https://` address, a client that supports MCP authorization needs only the
+  URL and has you approve the connection in your browser. See
+  [OAuth](#oauth) below.
+- **API token:** send `Authorization: Bearer bn_...`, using an API token
+  created in **Settings → API tokens** (see [Settings](../app/settings.mdx)).
 - **Session cookie:** a valid `botnote_session` cookie is also accepted.
 - **Trusted loopback (self-hosted):** a direct connection from the daemon's own
   machine needs no token while `BOTNOTE_TRUST_LOCALHOST` is enabled; see
   [Authentication and security](../self-hosting/security.mdx).
-- **No OAuth:** botnote does not expose an OAuth flow (`/.well-known/*` returns
-  `404`).
 
 | Header | Required | Purpose |
 |---|---|---|
-| `Authorization` | When auth is enforced | `Bearer bn_...` API token. |
+| `Authorization` | When auth is enforced | `Bearer bn_...` API token, or the `Bearer bno_...` access token a client obtained by signing in. |
 | `Content-Type` | Yes | `application/json`. |
 | `Accept` | Yes | `application/json, text/event-stream` (standard Streamable HTTP; replies are `application/json`). |
 | `X-Botnote-Plugin-Version` | No | Installed plugin semver (sent by the Cursor plugin; the Claude Code session hooks send it on their REST requests). Replayed to `POST /v1/opening-brief`: if the plugin is at least one minor version behind the server within the same major version, the brief starts with an update notice. Patch differences, newer plugins and missing headers stay silent. See [Updating the plugin](../agents/updating.mdx). |
+
+## OAuth
+
+botnote is its own OAuth 2.1 authorization server for `/mcp`, following the MCP
+authorization specification. It is offered when `BOTNOTE_PUBLIC_URL` is an
+`https://` address with no path, at least one account exists, and
+`BOTNOTE_OAUTH` is not `0`. Where it is not offered, every address below
+returns `404` and a `401` from `/mcp` carries no challenge, so a client falls
+back to asking for a token.
+
+| Step | Where | Notes |
+|---|---|---|
+| Discovery | `401` from `/mcp` with `WWW-Authenticate: Bearer resource_metadata="…"`; `GET /.well-known/oauth-protected-resource/mcp` (also without `/mcp`); `GET /.well-known/oauth-authorization-server` | The issuer is the origin of `BOTNOTE_PUBLIC_URL`; the resource is `<issuer>/mcp`. Every address comes from that setting, never from the request. |
+| Client identity | A Client ID Metadata Document (the client's `client_id` is the `https://` URL of a JSON document describing it), or `POST /oauth/register` (dynamic registration, 30 per hour per address) | Public clients only: no client secret is issued or accepted. Redirect URIs must be `https://`, loopback `http://`, or an app's own scheme. |
+| Authorization | `GET /oauth/authorize` | A page of the web UI. Only a person signed in to the web UI can approve; an API token or another connection cannot. PKCE with `S256` is required. The answer carries `iss`. |
+| Token | `POST /oauth/token` | `authorization_code` and `refresh_token` grants. A `resource`, when sent, must be `<issuer>/mcp`. |
+| Revocation | `POST /oauth/revoke` | Ends the whole connection. |
+
+- **Tokens are opaque.** The access token (`bno_...`) lasts one hour. The
+  refresh token (`bnr_...`) is replaced on every use, and the connection ends
+  when it has not been used for 90 days. Only SHA-256 hashes are stored.
+- **A connection acts as the person who approved it**, with that person's
+  permissions and visibility, and its writes are attributed to them.
+- **A connection is for `/mcp` only.** Its access token is refused by `/v1`
+  with `401`: an app that signed in can do what the tools do and no more.
+- **Scope:** `botnote` (the only one; `offline_access` is accepted and adds
+  nothing).
+
+To end a connection, click **Disconnect** next to it under **Settings → API
+tokens**. For how the server reads a client's metadata document, and how to
+switch that or the whole feature off, see
+[Apps that sign in](../self-hosting/security.mdx#apps-that-sign-in-oauth).
 
 ## Server instructions
 

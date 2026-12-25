@@ -68,12 +68,14 @@ export function isOAuthEndpointPath(path: string): boolean {
  * clients cannot be offered here; `note` is a line for the boot log, or null
  * when there is nothing to say.
  *
- *   BOTNOTE_OAUTH       "1" to offer it. Off by default while the feature is
- *                       being built.
  *   BOTNOTE_PUBLIC_URL  The address clients are given. It becomes the issuer,
- *                       so it must be https (http only for this machine) and
- *                       name the root of the site: every endpoint address is
- *                       derived from it, never from the request.
+ *                       so it must be https and name the root of the site:
+ *                       every endpoint address is derived from it, never
+ *                       from the request. With such an address sign-in is
+ *                       offered; without one it is not, and says nothing.
+ *   BOTNOTE_OAUTH       "0" to not offer it. "1" to offer it also at an http
+ *                       address of this machine, for trying it out; then a
+ *                       public URL that will not do is reported.
  *   BOTNOTE_OAUTH_CIMD  "off" for a server that cannot reach the internet: a
  *                       client that identifies itself by the URL of a
  *                       metadata document is then neither announced nor
@@ -84,19 +86,28 @@ export function oauthFromEnv(env: NodeJS.ProcessEnv = process.env): {
   note: string | null;
 } {
   const flag = envValue(env.BOTNOTE_OAUTH)?.toLowerCase();
-  if (flag !== "1" && flag !== "true") return { config: null, note: null };
-  const off = (why: string) => ({ config: null, note: `oauth: off (BOTNOTE_OAUTH is set, but ${why})` });
+  if (flag === "0" || flag === "false" || flag === "off") return { config: null, note: null };
+  const asked = flag === "1" || flag === "true" || flag === "on";
+  // An instance on one machine or a plain-http network is the usual case and
+  // gets no line about it. Asked for by name, every obstacle is reported.
+  const quietly = { config: null, note: null };
+  const off = (why: string) => ({
+    config: null,
+    note: asked ? `oauth: off (BOTNOTE_OAUTH is set, but ${why})` : `oauth: off (${why})`
+  });
 
   const publicUrl = envValue(env.BOTNOTE_PUBLIC_URL);
-  if (!publicUrl) return off("BOTNOTE_PUBLIC_URL is not set");
+  if (!publicUrl) return asked ? off("BOTNOTE_PUBLIC_URL is not set") : quietly;
   let url: URL;
   try {
     url = new URL(publicUrl);
   } catch {
-    return off("BOTNOTE_PUBLIC_URL is not a valid URL");
+    return asked ? off("BOTNOTE_PUBLIC_URL is not a valid URL") : quietly;
   }
-  const secure = url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHost(url.hostname));
-  if (!secure) return off("BOTNOTE_PUBLIC_URL must be an https URL");
+  const onThisMachine = url.protocol === "http:" && isLoopbackHost(url.hostname);
+  if (url.protocol !== "https:" && !(asked && onThisMachine)) {
+    return asked ? off("BOTNOTE_PUBLIC_URL must be an https URL") : quietly;
+  }
   if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) {
     return off("BOTNOTE_PUBLIC_URL must be the root of the site, with no path");
   }

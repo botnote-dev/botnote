@@ -253,22 +253,32 @@ describe("when OAuth is not offered", () => {
   describe("from the environment", () => {
     afterEach(() => vi.unstubAllEnvs());
 
-    it("is offered by a server built without the option when the environment asks for it", async () => {
-      vi.stubEnv("BOTNOTE_OAUTH", "1");
-      vi.stubEnv("BOTNOTE_PUBLIC_URL", "https://env.example.com");
+    const fromEnvironment = async (env: Record<string, string>) => {
+      for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
       await server.close();
       server = await buildServer({ db, embedding, logLevel: "silent", auth });
-      const res = await call("GET", OAUTH_ROUTES.authorizationServer);
+      return call("GET", OAUTH_ROUTES.authorizationServer);
+    };
+
+    it("is offered by a server built without the option when its public URL is an https address", async () => {
+      const res = await fromEnvironment({ BOTNOTE_OAUTH: "", BOTNOTE_PUBLIC_URL: "https://env.example.com" });
       expect(res.statusCode, res.body).toBe(200);
       expect(res.json().issuer).toBe("https://env.example.com");
     });
 
-    it("is not offered by a server built without the option otherwise", async () => {
-      vi.stubEnv("BOTNOTE_OAUTH", "");
-      vi.stubEnv("BOTNOTE_PUBLIC_URL", "https://env.example.com");
-      await server.close();
-      server = await buildServer({ db, embedding, logLevel: "silent", auth });
-      expect((await call("GET", OAUTH_ROUTES.authorizationServer)).statusCode).toBe(404);
+    it("is not offered by such a server when switched off, or at a plain http address", async () => {
+      const off = await fromEnvironment({ BOTNOTE_OAUTH: "0", BOTNOTE_PUBLIC_URL: "https://env.example.com" });
+      expect(off.statusCode).toBe(404);
+      const http = await fromEnvironment({ BOTNOTE_OAUTH: "", BOTNOTE_PUBLIC_URL: "http://192.168.1.20:4280" });
+      expect(http.statusCode).toBe(404);
+      const local = await fromEnvironment({ BOTNOTE_OAUTH: "", BOTNOTE_PUBLIC_URL: "http://localhost:4280" });
+      expect(local.statusCode).toBe(404);
+    });
+
+    it("is offered at an http address of this machine when asked for by name", async () => {
+      const res = await fromEnvironment({ BOTNOTE_OAUTH: "1", BOTNOTE_PUBLIC_URL: "http://localhost:4280" });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json().issuer).toBe("http://localhost:4280");
     });
   });
 });
@@ -590,44 +600,87 @@ describe("revocation", () => {
 });
 
 describe("oauthFromEnv", () => {
-  it("offers OAuth only with the switch on and a usable public URL", () => {
-    const on = (url?: string) => oauthFromEnv({ BOTNOTE_OAUTH: "1", ...(url ? { BOTNOTE_PUBLIC_URL: url } : {}) });
+  const HTTPS = "https://notes.example.com";
+  const UNUSABLE = [
+    "not a url",
+    "http://notes.example.com",
+    "http://192.168.1.20:7999",
+    "http://127.example.com",
+    "http://127.0.0.1.nip.io:7999",
+    "https://notes.example.com/botnote",
+    "https://notes.example.com/?x=1",
+    "https://user:pw@notes.example.com",
+    "ftp://notes.example.com"
+  ];
 
-    expect(oauthFromEnv({ BOTNOTE_PUBLIC_URL: "https://notes.example.com" })).toEqual({ config: null, note: null });
-    expect(oauthFromEnv({ BOTNOTE_OAUTH: "0", BOTNOTE_PUBLIC_URL: "https://notes.example.com" }).config).toBeNull();
-    expect(oauthFromEnv({ BOTNOTE_OAUTH: "", BOTNOTE_PUBLIC_URL: "https://notes.example.com" }).config).toBeNull();
-
-    expect(on("https://Notes.Example.com/").config).toMatchObject({
-      issuer: "https://notes.example.com",
-      resource: "https://notes.example.com/mcp"
+  it("offers sign-in wherever the public URL is an https address, without being asked", () => {
+    for (const env of [{}, { BOTNOTE_OAUTH: "" }, { BOTNOTE_OAUTH: "  " }, { BOTNOTE_OAUTH: "yes" }]) {
+      const { config, note } = oauthFromEnv({ ...env, BOTNOTE_PUBLIC_URL: HTTPS });
+      expect(config, JSON.stringify(env)).toMatchObject({ issuer: HTTPS, resource: `${HTTPS}/mcp` });
+      expect(note).toBe(`oauth: MCP clients can sign in at ${HTTPS} once an account exists`);
+    }
+    expect(oauthFromEnv({ BOTNOTE_PUBLIC_URL: "https://Notes.Example.com/" }).config).toMatchObject({
+      issuer: HTTPS,
+      resource: `${HTTPS}/mcp`
     });
-    expect(on("https://notes.example.com:8443").config).toMatchObject({
+    expect(oauthFromEnv({ BOTNOTE_PUBLIC_URL: "https://notes.example.com:8443" }).config).toMatchObject({
       issuer: "https://notes.example.com:8443",
       resource: "https://notes.example.com:8443/mcp"
     });
+  });
+
+  it("offers nothing, and says nothing, on an instance without such an address", () => {
+    for (const url of [
+      undefined,
+      "",
+      "http://localhost:4280",
+      "http://127.0.0.1:4280",
+      "http://botnote.localhost:4280",
+      "http://192.168.1.20:4280",
+      "http://notes.example.com",
+      "not a url",
+      "ftp://notes.example.com"
+    ]) {
+      expect(oauthFromEnv(url === undefined ? {} : { BOTNOTE_PUBLIC_URL: url }), String(url)).toEqual({
+        config: null,
+        note: null
+      });
+    }
+  });
+
+  it("says why an https address will not do", () => {
+    for (const url of ["https://notes.example.com/botnote", "https://notes.example.com/?x=1", "https://user:pw@notes.example.com"]) {
+      expect(oauthFromEnv({ BOTNOTE_PUBLIC_URL: url }), url).toEqual({
+        config: null,
+        note: "oauth: off (BOTNOTE_PUBLIC_URL must be the root of the site, with no path)"
+      });
+    }
+  });
+
+  it("is switched off by name, quietly", () => {
+    for (const value of ["0", "false", "off", "OFF", " 0 "]) {
+      expect(oauthFromEnv({ BOTNOTE_OAUTH: value, BOTNOTE_PUBLIC_URL: HTTPS }), value).toEqual({ config: null, note: null });
+    }
+  });
+
+  it("asked for by name, is also offered at an http address of this machine", () => {
+    const on = (url?: string) => oauthFromEnv({ BOTNOTE_OAUTH: "1", ...(url ? { BOTNOTE_PUBLIC_URL: url } : {}) });
     expect(on("http://localhost:7999").config).toMatchObject({
       issuer: "http://localhost:7999",
       resource: "http://localhost:7999/mcp"
     });
     expect(on("http://127.0.0.1:7999").config?.issuer).toBe("http://127.0.0.1:7999");
-    expect(oauthFromEnv({ BOTNOTE_OAUTH: "true", BOTNOTE_PUBLIC_URL: "https://notes.example.com" }).config).not.toBeNull();
-    expect(on("https://notes.example.com").note).toContain("https://notes.example.com");
+    expect(on(HTTPS).config?.issuer).toBe(HTTPS);
+    for (const value of ["true", "TRUE", "on"]) {
+      expect(oauthFromEnv({ BOTNOTE_OAUTH: value, BOTNOTE_PUBLIC_URL: "http://localhost:7999" }).config, value).not.toBeNull();
+    }
+  });
 
-    for (const url of [
-      undefined,
-      "not a url",
-      "http://notes.example.com",
-      "http://192.168.1.20:7999",
-      "http://127.example.com",
-      "http://127.0.0.1.nip.io:7999",
-      "https://notes.example.com/botnote",
-      "https://notes.example.com/?x=1",
-      "https://user:pw@notes.example.com",
-      "ftp://notes.example.com"
-    ]) {
-      const result = on(url);
+  it("asked for by name, reports whatever stands in the way", () => {
+    for (const url of [undefined, ...UNUSABLE]) {
+      const result = oauthFromEnv({ BOTNOTE_OAUTH: "1", ...(url ? { BOTNOTE_PUBLIC_URL: url } : {}) });
       expect(result.config, String(url)).toBeNull();
-      expect(result.note, String(url)).toContain("oauth: off");
+      expect(result.note, String(url)).toMatch(/^oauth: off \(BOTNOTE_OAUTH is set, but BOTNOTE_PUBLIC_URL /);
     }
   });
 });

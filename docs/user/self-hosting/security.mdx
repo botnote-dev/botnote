@@ -1,13 +1,13 @@
 ---
 title: Authentication and security
-description: Understand when botnote enforces authentication, how loopback trust, proxies, rate limits, tokens, and password resets work, and how to report vulnerabilities.
+description: Understand when botnote enforces authentication, how loopback trust, proxies, rate limits, tokens, apps that sign in, and password resets work, and how to report vulnerabilities.
 ---
 
 This page covers server-side authentication and security controls. For managing accounts, invite links, roles, and project visibility in the web app, see [Members and accounts](../teams/index.mdx) and [Sharing and visibility](../teams/sharing.mdx).
 
 ## When authentication is enforced
 
-The auth gate protects `/v1/*` and `/mcp`. Requests must present either a browser session cookie (`botnote_session`) or an API token (`Authorization: Bearer bn_...`).
+The auth gate protects `/v1/*` and `/mcp`. Requests must present either a browser session cookie (`botnote_session`) or an API token (`Authorization: Bearer bn_...`). `/mcp` also accepts the access token of an [app that signed in](#apps-that-sign-in-oauth).
 
 Whether authentication is enforced depends on two things:
 
@@ -19,7 +19,7 @@ Whether authentication is enforced depends on two things:
 
 If the daemon starts listening on a non-loopback interface (`BOTNOTE_HOST=0.0.0.0`) with authentication disabled, it logs a warning on startup.
 
-Public endpoints that stay reachable without credentials are `/health`, `/setup.md`, `/v1/auth/status`, `/v1/auth/setup`, `/v1/auth/login`, `/v1/auth/logout`, `/v1/auth/invite/*`, `POST /v1/auth/device`, and `POST /v1/auth/device/token`.
+Public endpoints that stay reachable without credentials are `/health`, `/setup.md`, `/v1/auth/status`, `/v1/auth/setup`, `/v1/auth/login`, `/v1/auth/logout`, `/v1/auth/invite/*`, `POST /v1/auth/device`, and `POST /v1/auth/device/token`. Where apps can sign in, so are `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/token`, and `/oauth/revoke`.
 
 ## The setup code and first owner
 
@@ -46,6 +46,24 @@ The `Host` rule stops DNS rebinding: a web page that points its own domain at `1
 - Forging `x-forwarded-for` from an untrusted peer does not grant trust or spoof the rate-limit IP.
 - **Inside Docker containers**, even requests sent to `127.0.0.1:4280` on the host arrive inside the container from a private Docker bridge address, never from loopback. Loopback trust therefore never applies to proxied or host-forwarded container traffic once auth is enabled.
 - On a shared machine where local processes should not share owner access, set `BOTNOTE_TRUST_LOCALHOST=0`.
+
+## Apps that sign in (OAuth)
+
+An MCP client such as claude.ai or ChatGPT can be connected by signing in instead of pasting an API token: the app sends you to botnote's **Connect an app** page, you approve, and the app receives tokens of its own. The protocol details are in the [MCP reference](../reference/mcp.mdx#oauth).
+
+**When it is offered.** Only when `BOTNOTE_PUBLIC_URL` is an `https://` address with no path, at least one account exists, and `BOTNOTE_OAUTH` is not `0`. On any other instance the addresses involved return `404`, as if the feature did not exist. The startup log says which applies (`oauth: MCP clients can sign in at ...`). Set `BOTNOTE_OAUTH=0` to switch it off.
+
+**What a connection can do.** It acts as the person who approved it, through the MCP tools only. Its access token is accepted on `/mcp` and refused on `/v1`, so a connected app cannot create API tokens, invite members, change settings or approve further connections.
+
+**Who can approve.** Only a person signed in to the web UI, by pressing **Approve** on the page. An API token, another connection and a trusted loopback caller are all refused. The page cannot be shown inside another site's frame, its buttons stay disabled until the page has been in view for a moment, and it never opens an address by itself: it follows the app's return address only after **Approve** or **Deny** was pressed.
+
+**What the person is shown.** The app's name, the address the approval is sent back to, and the account that will be used. Anyone can register a client under any name, so the name is labelled as unchecked unless it came from a document published at an address the page names. The return address is the part that is checked: it must be one the client registered, and addresses that would open a browser, run a script or start a system handler are refused at registration.
+
+**Tokens.** Access tokens last one hour; refresh tokens are replaced on every use, and using an already replaced one ends the connection. A connection nobody used for 90 days ends by itself. Only SHA-256 hashes are stored. **Disconnect** under **Settings → API tokens** ends a connection at once; owners and admins can disconnect any member's.
+
+**Outbound requests.** An app may identify itself by the `https://` URL of a JSON document that describes it (a Client ID Metadata Document). To show that app's name, the daemon fetches the document, and it does so only after a signed-in person opened the consent page for it. The request goes to public internet addresses only: the name is resolved once, every address it resolves to must be public, the connection is made to those checked addresses, redirects are not followed, the answer is limited to 10 KB and five seconds, and no cookie or credential is sent. The result is kept for between five minutes and a day. Set `BOTNOTE_OAUTH_CIMD=off` on a server that must make no outbound requests; apps then register themselves with the daemon (`POST /oauth/register`) instead.
+
+**Limits.** At most 2,000 registered clients are kept; past that a new registration displaces an idle one, and clients nobody ever approved are dropped after 30 days. Registration is limited to 30 per hour per client address, the token and revocation endpoints to 120 per minute, and the consent page to 30 requests per minute.
 
 ## Cross-origin requests
 
@@ -87,6 +105,7 @@ Failed login, setup-code, and invite-lookup attempts also wait 300 ms before res
 
 - **Passwords:** Minimum 8 characters (maximum 200), hashed with `scrypt` (`N=32768`, `r=8`, `p=1`). Login runs a decoy hash for unknown emails so response timing does not reveal valid addresses. Changing your password under **Settings → Account** signs out all your other browser sessions.
 - **Sessions:** Stored as SHA-256 hashes in the `sessions` table with a 30-day TTL (pruned daily). The `botnote_session` cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` whenever `BOTNOTE_PUBLIC_URL` starts with `https://` or the request arrives over HTTPS.
+- **Connected apps:** see [Apps that sign in](#apps-that-sign-in-oauth).
 - **API tokens (`bn_...`):** Only the SHA-256 hash and an 11-character prefix (`bn_` + 8 hex characters) are stored for new tokens. The plaintext is displayed once at creation. Device authorization (`botnote setup`) can only be approved or denied from a browser session, never by an API token or unauthenticated loopback call.
 - **Pre-0.3 tokens:** Tokens created before v0.3 were also stored readable in `tokens.plaintext` by an earlier recoverable-token feature. Releases after 0.5.17 empty that column when they migrate the database, and the tokens keep working. Dumps and backups taken before that upgrade still contain the values: treat them as secrets, and revoke affected pre-0.3 tokens if one is ever exposed.
 
@@ -111,7 +130,7 @@ The command generates a new random password, prints it to stdout, and signs that
 
 ## What is exported and never exported
 
-- **JSON Lines export (`botnote export` / `GET /v1/export`):** Owner-only. Exports projects, entities, edges, recurrence rules and exceptions, edit revisions, workspace timezone/content language, and optionally vectors. It **never** exports user accounts, password hashes, sessions, invites, API tokens, notifications, or the embedding API key.
+- **JSON Lines export (`botnote export` / `GET /v1/export`):** Owner-only. Exports projects, entities, edges, recurrence rules and exceptions, edit revisions, workspace timezone/content language, and optionally vectors. It **never** exports user accounts, password hashes, sessions, invites, API tokens, connected apps, notifications, or the embedding API key.
 - **Postgres dumps (`scripts/backup.sh` / `pg_dump`):** Contain every table in the database, including password hashes, session hashes, token hashes, and any embedding API key saved in **Settings → Search**. Store database dumps like secrets.
 
 ## Reporting a vulnerability
