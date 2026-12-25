@@ -148,9 +148,9 @@ An older client config is invoking `botnote-server mcp` or `node dist/cli.js mcp
 
 claude.ai, ChatGPT and other clients that sign in look for `https://<your-domain>/.well-known/oauth-protected-resource/mcp`. If that address returns `404`, the instance is not offering sign-in. Check, in this order:
 
-- `BOTNOTE_PUBLIC_URL` is set to the `https://` address you gave the app, with no path. The startup log prints `oauth: MCP clients can sign in at ...` when it is usable, or the reason when it is not.
+- `BOTNOTE_PUBLIC_URL` is set to the `https://` address you gave the app, with no path. The startup log prints `oauth: MCP clients can sign in at ...` when sign-in is offered. It prints nothing about OAuth when the address is missing or `http://`, and `oauth: off (...)` when an `https://` address has a path.
 - An account exists. Before the owner account is created, sign-in is not offered.
-- `BOTNOTE_OAUTH` is not `0`.
+- `BOTNOTE_OAUTH` is unset or `1`. `0` switches sign-in off, and so does a value that is neither (the startup log then says so).
 - Your reverse proxy forwards `/.well-known/*` and `/oauth/*` to the daemon like every other path.
 
 Until then, connect the app with an API token instead; see [Other MCP clients](../agents/other-clients.mdx).

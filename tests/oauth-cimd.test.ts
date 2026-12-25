@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import dgram from "node:dgram";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import https from "node:https";
 import type { AddressInfo, Socket } from "node:net";
@@ -13,8 +14,10 @@ import {
   METADATA_MIN_TTL_SECONDS,
   METADATA_TIMEOUT_MS,
   createClientMetadataFetcher,
+  dnsResolve,
   fetchClientMetadata,
   isPublicAddress,
+  pinnedLookup,
   ttlFromCacheControl,
   type FetcherOptions
 } from "../src/rest/cimd_fetch.js";
@@ -171,6 +174,7 @@ describe("which addresses are on the public internet", () => {
       "192.0.1.1",
       "198.17.255.255",
       "198.20.0.1",
+      "168.63.129.17",
       "223.255.255.255",
       "2606:4700::1111",
       "2a00:1450:4001::200e",
@@ -221,6 +225,7 @@ describe("which addresses are on the public internet", () => {
       "169.254.169.254",
       "100.64.0.1",
       "100.127.255.255",
+      "168.63.129.16",
       "198.18.0.1",
       "198.19.255.255",
       "192.0.0.1",
@@ -583,16 +588,122 @@ describe("fetching a client's metadata document", () => {
     expect(requests).toHaveLength(0);
   });
 
-  it("asks this machine's DNS servers by default, within the limit, and reaches nothing for a name that is not there", async () => {
-    const started = Date.now();
-    // `.invalid` never resolves (RFC 6761). Without a DNS server in reach the
-    // question goes unanswered instead, and the limit ends it.
-    const err = await failure(
-      createClientMetadataFetcher({ ca: tls.cert, timeoutMs: 1500 })(`https://nothing.invalid:${port}/oauth/client.json`)
-    );
-    expect(["its name could not be found", "it did not answer in time"]).toContain(err.message);
-    expect(Date.now() - started).toBeLessThan(3000);
-    expect(requests).toHaveLength(0);
+  it("answers a connection's name lookup with the checked addresses, on a later tick", async () => {
+    const checked = [
+      { address: "93.184.216.34", family: 4 },
+      { address: "2606:4700::1111", family: 6 }
+    ];
+    const answers: unknown[][] = [];
+    const lookup = pinnedLookup(checked) as unknown as (
+      hostname: string,
+      options: { all?: boolean },
+      callback: (...answer: unknown[]) => void
+    ) => void;
+    lookup("anything.example", { all: true }, (...answer) => answers.push(answer));
+    lookup("anything.example", {}, (...answer) => answers.push(answer));
+    // Node connects from inside the callback. Called at once, a connection
+    // that fails at once would do so before anything listens for the error.
+    expect(answers).toEqual([]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(answers).toEqual([
+      [null, checked],
+      [null, "93.184.216.34", 4]
+    ]);
+  });
+
+  it("reports a connection that cannot even start, and goes on running", async () => {
+    // Port 0 is refused by the system before anything is sent, on some
+    // systems in the very call that starts the connection.
+    for (const addresses of [
+      [{ address: "127.0.0.1", family: 4 }],
+      [
+        { address: "127.0.0.1", family: 4 },
+        { address: "::1", family: 6 }
+      ]
+    ]) {
+      const err = await failure(fetcher({ resolve: async () => addresses })(`https://${HOST}:0/oauth/client.json`));
+      expect(err).toBeInstanceOf(ClientMetadataError);
+      expect(err.message).toBe("it could not be reached");
+    }
+    expect((await fetcher()(idOf())).document).toEqual(documentFor(idOf()));
+  });
+});
+
+describe("asking DNS servers for a name", () => {
+  /** A DNS server that answers a question for an IPv4 address with `a`, when
+   *  given one, and never answers any other question. */
+  async function dnsServer(a?: [number, number, number, number]) {
+    const socket = dgram.createSocket("udp4");
+    const asked: number[] = [];
+    socket.on("message", (query, from) => {
+      let end = 12;
+      while (query[end]) end += query[end]! + 1;
+      const type = query.readUInt16BE(end + 1);
+      asked.push(type);
+      if (type !== 1 || !a) return;
+      const head = Buffer.from(query.subarray(0, end + 5));
+      head.writeUInt16BE(0x8180, 2);
+      head.writeUInt16BE(1, 6);
+      head.writeUInt16BE(0, 8);
+      head.writeUInt16BE(0, 10);
+      const answer = Buffer.from([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, ...a]);
+      socket.send(Buffer.concat([head, answer]), from.port, from.address);
+    });
+    await new Promise<void>((resolve) => socket.bind(0, "127.0.0.1", resolve));
+    return { server: `127.0.0.1:${socket.address().port}`, asked, close: () => socket.close() };
+  }
+
+  it("uses the kind of address it was given when the other kind is never answered", async () => {
+    const dns = await dnsServer([93, 184, 216, 34]);
+    try {
+      const started = Date.now();
+      const found = await dnsResolve([dns.server])("client.example.test", new AbortController().signal);
+      expect(found).toEqual([{ address: "93.184.216.34", family: 4 }]);
+      // Well inside the limit for the whole fetch, with time left to fetch.
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(dns.asked).toContain(1);
+      expect(dns.asked).toContain(28);
+    } finally {
+      dns.close();
+    }
+  });
+
+  it("stops asking when it is told to", async () => {
+    const dns = await dnsServer();
+    try {
+      const told = new AbortController();
+      setTimeout(() => told.abort(), 200);
+      const started = Date.now();
+      const err = await failure(dnsResolve([dns.server])("client.example.test", told.signal));
+      expect(err.message).toBe("no address found");
+      expect(Date.now() - started).toBeLessThan(1500);
+    } finally {
+      dns.close();
+    }
+  });
+
+  it("is what the fetcher asks by default, and a public name for an inside address gets nowhere", async () => {
+    const dns = await dnsServer([127, 0, 0, 1]);
+    try {
+      const viaDns = createClientMetadataFetcher({ resolve: dnsResolve([dns.server]), ca: tls.cert });
+      const err = await failure(viaDns(idOf()));
+      expect(err.message).toBe("it is not on the public internet");
+      expect(requests).toHaveLength(0);
+
+      const silent = await dnsServer();
+      try {
+        const started = Date.now();
+        const late = await failure(
+          createClientMetadataFetcher({ resolve: dnsResolve([silent.server]), timeoutMs: 300 })(idOf())
+        );
+        expect(late.message).toBe("it did not answer in time");
+        expect(Date.now() - started).toBeLessThan(1500);
+      } finally {
+        silent.close();
+      }
+    } finally {
+      dns.close();
+    }
   });
 });
 
@@ -1000,12 +1111,18 @@ describe("the server and metadata documents", () => {
   it("reads the switch from the environment", () => {
     const env = { BOTNOTE_OAUTH: "1", BOTNOTE_PUBLIC_URL: ISSUER };
     expect(oauthFromEnv(env).config?.clientMetadata).toBe(fetchClientMetadata);
-    for (const value of ["off", "OFF", "0", "false"]) {
+    // Off by name, and off for a value that is not understood: a typo must
+    // not leave the server fetching.
+    for (const value of ["off", "OFF", "0", "false", "no", "disabled", "of"]) {
       const { config, note } = oauthFromEnv({ ...env, BOTNOTE_OAUTH_CIMD: value });
       expect(config?.clientMetadata, value).toBeNull();
       expect(note).toContain("client metadata documents are off");
     }
-    expect(oauthFromEnv({ ...env, BOTNOTE_OAUTH_CIMD: "on" }).config?.clientMetadata).toBe(fetchClientMetadata);
+    for (const value of ["on", "1", "true", "yes", ""]) {
+      expect(oauthFromEnv({ ...env, BOTNOTE_OAUTH_CIMD: value }).config?.clientMetadata, value).toBe(
+        fetchClientMetadata
+      );
+    }
   });
 
   it("connects such a client end to end, and tells the person who named it", async () => {

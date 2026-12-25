@@ -56,9 +56,10 @@ and write attribution match the caller.
 botnote is its own OAuth 2.1 authorization server for `/mcp`, following the MCP
 authorization specification. It is offered when `BOTNOTE_PUBLIC_URL` is an
 `https://` address with no path, at least one account exists, and
-`BOTNOTE_OAUTH` is not `0`. Where it is not offered, every address below
-returns `404` and a `401` from `/mcp` carries no challenge, so a client falls
-back to asking for a token.
+`BOTNOTE_OAUTH` is not `0`. Where it is not offered, the discovery,
+registration, token and revocation addresses below return `404`, the
+authorization page says that signing in is not available, and a `401` from
+`/mcp` carries no challenge, so a client falls back to asking for a token.
 
 | Step | Where | Notes |
 |---|---|---|

@@ -614,7 +614,7 @@ describe("oauthFromEnv", () => {
   ];
 
   it("offers sign-in wherever the public URL is an https address, without being asked", () => {
-    for (const env of [{}, { BOTNOTE_OAUTH: "" }, { BOTNOTE_OAUTH: "  " }, { BOTNOTE_OAUTH: "yes" }]) {
+    for (const env of [{}, { BOTNOTE_OAUTH: "" }, { BOTNOTE_OAUTH: "  " }]) {
       const { config, note } = oauthFromEnv({ ...env, BOTNOTE_PUBLIC_URL: HTTPS });
       expect(config, JSON.stringify(env)).toMatchObject({ issuer: HTTPS, resource: `${HTTPS}/mcp` });
       expect(note).toBe(`oauth: MCP clients can sign in at ${HTTPS} once an account exists`);
@@ -658,8 +658,19 @@ describe("oauthFromEnv", () => {
   });
 
   it("is switched off by name, quietly", () => {
-    for (const value of ["0", "false", "off", "OFF", " 0 "]) {
+    for (const value of ["0", "false", "off", "OFF", "no", " 0 "]) {
       expect(oauthFromEnv({ BOTNOTE_OAUTH: value, BOTNOTE_PUBLIC_URL: HTTPS }), value).toEqual({ config: null, note: null });
+    }
+  });
+
+  it("stays off, and says so, for a value it does not understand", () => {
+    for (const value of ["disabled", "maybe", "2", "nope"]) {
+      for (const url of [HTTPS, "http://localhost:7999", undefined]) {
+        expect(
+          oauthFromEnv({ BOTNOTE_OAUTH: value, ...(url ? { BOTNOTE_PUBLIC_URL: url } : {}) }),
+          `${value} ${String(url)}`
+        ).toEqual({ config: null, note: "oauth: off (BOTNOTE_OAUTH is neither 0 nor 1)" });
+      }
     }
   });
 
@@ -671,7 +682,7 @@ describe("oauthFromEnv", () => {
     });
     expect(on("http://127.0.0.1:7999").config?.issuer).toBe("http://127.0.0.1:7999");
     expect(on(HTTPS).config?.issuer).toBe(HTTPS);
-    for (const value of ["true", "TRUE", "on"]) {
+    for (const value of ["true", "TRUE", "on", "yes"]) {
       expect(oauthFromEnv({ BOTNOTE_OAUTH: value, BOTNOTE_PUBLIC_URL: "http://localhost:7999" }).config, value).not.toBeNull();
     }
   });

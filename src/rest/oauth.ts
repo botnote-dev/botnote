@@ -75,19 +75,26 @@ export function isOAuthEndpointPath(path: string): boolean {
  *                       offered; without one it is not, and says nothing.
  *   BOTNOTE_OAUTH       "0" to not offer it. "1" to offer it also at an http
  *                       address of this machine, for trying it out; then a
- *                       public URL that will not do is reported.
+ *                       public URL that will not do is reported. Any other
+ *                       value is not guessed at: it leaves sign-in off.
  *   BOTNOTE_OAUTH_CIMD  "off" for a server that cannot reach the internet: a
  *                       client that identifies itself by the URL of a
  *                       metadata document is then neither announced nor
  *                       accepted, and clients register themselves instead.
  */
+const SWITCHED_ON: ReadonlySet<string> = new Set(["1", "true", "on", "yes"]);
+const SWITCHED_OFF: ReadonlySet<string> = new Set(["0", "false", "off", "no"]);
+
 export function oauthFromEnv(env: NodeJS.ProcessEnv = process.env): {
   config: OAuthConfig | null;
   note: string | null;
 } {
   const flag = envValue(env.BOTNOTE_OAUTH)?.toLowerCase();
-  if (flag === "0" || flag === "false" || flag === "off") return { config: null, note: null };
-  const asked = flag === "1" || flag === "true" || flag === "on";
+  if (flag !== undefined && SWITCHED_OFF.has(flag)) return { config: null, note: null };
+  const asked = flag !== undefined && SWITCHED_ON.has(flag);
+  if (flag !== undefined && !asked) {
+    return { config: null, note: "oauth: off (BOTNOTE_OAUTH is neither 0 nor 1)" };
+  }
   // An instance on one machine or a plain-http network is the usual case and
   // gets no line about it. Asked for by name, every obstacle is reported.
   const quietly = { config: null, note: null };
@@ -111,8 +118,10 @@ export function oauthFromEnv(env: NodeJS.ProcessEnv = process.env): {
   if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) {
     return off("BOTNOTE_PUBLIC_URL must be the root of the site, with no path");
   }
+  // A value that is not understood must not leave the daemon making requests
+  // its operator may have meant to stop.
   const cimd = envValue(env.BOTNOTE_OAUTH_CIMD)?.toLowerCase();
-  const lookUpClients = cimd !== "off" && cimd !== "0" && cimd !== "false";
+  const lookUpClients = cimd === undefined || SWITCHED_ON.has(cimd);
   return {
     config: {
       issuer: url.origin,

@@ -1,4 +1,5 @@
 import { Resolver } from "node:dns/promises";
+import type { ClientRequest, IncomingMessage } from "node:http";
 import https from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import {
@@ -20,6 +21,10 @@ export const METADATA_TIMEOUT_MS = 5_000;
 export const METADATA_MAX_BYTES = 10 * 1024;
 export const METADATA_MIN_TTL_SECONDS = 5 * 60;
 export const METADATA_MAX_TTL_SECONDS = 24 * 60 * 60;
+// Once one kind of address (IPv4 or IPv6) is known, the other kind gets this
+// much longer. Some DNS servers never answer one of the two questions, and
+// waiting that out would use up the whole time limit.
+const OTHER_FAMILY_GRACE_MS = 500;
 
 export interface ResolvedAddress {
   address: string;
@@ -45,6 +50,8 @@ for (const [network, prefix] of [
   ["10.0.0.0", 8],
   ["100.64.0.0", 10],
   ["127.0.0.0", 8],
+  // Azure's platform address: public by its number, inside by what answers.
+  ["168.63.129.16", 32],
   ["169.254.0.0", 16],
   ["172.16.0.0", 12],
   ["192.0.0.0", 24],
@@ -109,25 +116,45 @@ export function isPublicAddress(address: string): boolean {
   return GLOBAL_UNICAST.check(bare, "ipv6") && !NOT_PUBLIC_V6.check(bare, "ipv6");
 }
 
-// Asks the DNS servers directly instead of going through getaddrinfo: that
-// call cannot be given a time limit or abandoned, and it runs on the thread
-// pool the database driver's own lookups wait on, so a name that is slow to
-// resolve would hold those up.
-async function systemResolve(hostname: string, signal: AbortSignal): Promise<ResolvedAddress[]> {
-  const resolver = new Resolver({ timeout: 2_000, tries: 2 });
-  const abandon = () => resolver.cancel();
-  signal.addEventListener("abort", abandon, { once: true });
-  try {
-    const [v4, v6] = await Promise.allSettled([resolver.resolve4(hostname), resolver.resolve6(hostname)]);
-    const found = [
-      ...(v4.status === "fulfilled" ? v4.value.map((address) => ({ address, family: 4 })) : []),
-      ...(v6.status === "fulfilled" ? v6.value.map((address) => ({ address, family: 6 })) : [])
-    ];
-    if (found.length === 0) throw new Error("no address found");
-    return found;
-  } finally {
-    signal.removeEventListener("abort", abandon);
-  }
+/**
+ * Name resolution by asking DNS servers directly (this machine's, unless
+ * `servers` names others) instead of going through getaddrinfo: that call
+ * cannot be given a time limit or abandoned, and it runs on the thread pool
+ * the database driver's own lookups wait on, so a name that is slow to
+ * resolve would hold those up.
+ */
+export function dnsResolve(servers?: string[]): NonNullable<FetcherOptions["resolve"]> {
+  return async (hostname, signal) => {
+    const resolver = new Resolver({ timeout: 2_000, tries: 2 });
+    if (servers) resolver.setServers(servers);
+    const abandon = () => resolver.cancel();
+    signal.addEventListener("abort", abandon, { once: true });
+    const found: ResolvedAddress[] = [];
+    let grace: NodeJS.Timeout | undefined;
+    let startGrace = () => {};
+    const graceOver = new Promise<void>((over) => {
+      startGrace = () => {
+        grace ??= setTimeout(over, OTHER_FAMILY_GRACE_MS);
+      };
+    });
+    const ask = (family: 4 | 6) =>
+      (family === 4 ? resolver.resolve4(hostname) : resolver.resolve6(hostname)).then(
+        (addresses) => {
+          found.push(...addresses.map((address) => ({ address, family })));
+          if (addresses.length > 0) startGrace();
+        },
+        () => {}
+      );
+    try {
+      await Promise.race([Promise.all([ask(4), ask(6)]), graceOver]);
+      if (found.length === 0) throw new Error("no address found");
+      return found.sort((a, b) => a.family - b.family);
+    } finally {
+      clearTimeout(grace);
+      signal.removeEventListener("abort", abandon);
+      resolver.cancel();
+    }
+  };
 }
 
 // ----- fetching -----
@@ -152,75 +179,97 @@ interface RawResponse {
   cacheControl: string | undefined;
 }
 
+/**
+ * A lookup for one connection: whatever name it asks to resolve, it gets the
+ * addresses that were checked. The name is still what the certificate is
+ * verified against.
+ *
+ * It answers on a later tick, as dns.lookup does. Node starts connecting from
+ * inside the callback, and a connection that fails at once (no route to an
+ * IPv6 address, port 0) would otherwise fail before the request listens for
+ * errors, which ends the process.
+ */
+export function pinnedLookup(addresses: ResolvedAddress[]): LookupFunction {
+  return (_hostname, lookupOptions, callback) => {
+    process.nextTick(() => {
+      if (lookupOptions.all) callback(null, addresses);
+      else callback(null, addresses[0]!.address, addresses[0]!.family);
+    });
+  };
+}
+
 function get(
   url: URL,
   addresses: ResolvedAddress[],
   options: { signal: AbortSignal; maxBytes: number; ca?: string | Buffer }
 ): Promise<RawResponse> {
-  // Whatever name the connection asks to resolve, it gets the addresses that
-  // were checked. The name is still what the certificate is verified against.
-  const lookup: LookupFunction = (_hostname, lookupOptions, callback) => {
-    if (lookupOptions.all) callback(null, addresses);
-    else callback(null, addresses[0]!.address, addresses[0]!.family);
-  };
   return new Promise((resolve, reject) => {
     let settled = false;
     let answering = false;
+    let req: ClientRequest | undefined;
     // Every ending goes through here, so the connection is always closed and
     // nothing a server does later can change the outcome.
     const finish = (outcome: RawResponse | string) => {
       if (settled) return;
       settled = true;
       options.signal.removeEventListener("abort", late);
-      req.destroy();
+      req?.destroy();
       if (typeof outcome === "string") reject(new ClientMetadataError(outcome));
       else resolve(outcome);
     };
     const late = () => finish(LATE);
 
-    const req = https.request(
-      {
-        host: url.hostname.replace(/^\[|\]$/g, ""),
-        port: url.port || 443,
-        path: `${url.pathname}${url.search}`,
-        method: "GET",
-        lookup,
-        // An agent of its own for this one request. The shared one may be
-        // set up to go through a proxy, which would resolve the name itself.
-        agent: false,
-        ca: options.ca,
-        headers: { accept: "application/json", "accept-encoding": "identity", "user-agent": "botnote" }
-      },
-      (res) => {
-        answering = true;
-        const status = res.statusCode ?? 0;
-        if (status !== 200) {
-          // A redirect is not followed: where it leads was not checked.
-          finish(status >= 300 && status < 400 ? "it answered with a redirect" : `it answered with status ${status}`);
-          return;
-        }
-        if (Number(res.headers["content-length"]) > options.maxBytes) {
-          finish("the document is too large");
-          return;
-        }
-        const chunks: Buffer[] = [];
-        let size = 0;
-        res.on("data", (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > options.maxBytes) finish("the document is too large");
-          else chunks.push(chunk);
-        });
-        res.on("end", () => {
-          const header = res.headers["cache-control"];
-          finish({
-            body: Buffer.concat(chunks).toString("utf8"),
-            cacheControl: Array.isArray(header) ? header.join(",") : header
-          });
-        });
-        res.on("error", () => finish("the connection broke off"));
-        res.on("close", () => finish("the connection broke off"));
+    const answered = (res: IncomingMessage) => {
+      answering = true;
+      const status = res.statusCode ?? 0;
+      if (status !== 200) {
+        // A redirect is not followed: where it leads was not checked.
+        finish(status >= 300 && status < 400 ? "it answered with a redirect" : `it answered with status ${status}`);
+        return;
       }
-    );
+      if (Number(res.headers["content-length"]) > options.maxBytes) {
+        finish("the document is too large");
+        return;
+      }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > options.maxBytes) finish("the document is too large");
+        else chunks.push(chunk);
+      });
+      res.on("end", () => {
+        const header = res.headers["cache-control"];
+        finish({
+          body: Buffer.concat(chunks).toString("utf8"),
+          cacheControl: Array.isArray(header) ? header.join(",") : header
+        });
+      });
+      res.on("error", () => finish("the connection broke off"));
+      res.on("close", () => finish("the connection broke off"));
+    };
+
+    try {
+      req = https.request(
+        {
+          host: url.hostname.replace(/^\[|\]$/g, ""),
+          port: url.port || 443,
+          path: `${url.pathname}${url.search}`,
+          method: "GET",
+          lookup: pinnedLookup(addresses),
+          // An agent of its own for this one request. The shared one may be
+          // set up to go through a proxy, which would resolve the name itself.
+          agent: false,
+          ca: options.ca,
+          headers: { accept: "application/json", "accept-encoding": "identity", "user-agent": "botnote" }
+        },
+        answered
+      );
+    } catch {
+      // Nothing an address that passed the checks should cause. Left to
+      // escape, it would be reported as a fault of this server.
+      return finish("it could not be reached");
+    }
     // A server that switches protocols gets no "response" event at all.
     req.on("upgrade", (_res, socket) => {
       socket.destroy();
@@ -243,7 +292,7 @@ function get(
  * public internet; the options exist for tests.
  */
 export function createClientMetadataFetcher(options: FetcherOptions = {}): ClientMetadataFetcher {
-  const resolve = options.resolve ?? systemResolve;
+  const resolve = options.resolve ?? dnsResolve();
   const allowAddress = options.allowAddress ?? isPublicAddress;
   const timeoutMs = options.timeoutMs ?? METADATA_TIMEOUT_MS;
   const maxBytes = options.maxBytes ?? METADATA_MAX_BYTES;
