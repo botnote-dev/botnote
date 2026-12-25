@@ -120,6 +120,19 @@ describe("settings sections", () => {
     expect(await screen.findByText(/~\/\.codex\/config\.toml/)).toBeTruthy();
   });
 
+  it("gives Claude Code the plugin's one address option, not the options it used to have", async () => {
+    renderApp("/settings/connect?client=claude");
+    expect(await screen.findByText(/asks for the botnote address/)).toBeTruthy();
+    expect(screen.queryByText(/botnote_url|botnote_token/)).toBeNull();
+  });
+
+  it("lists the connector address and the plugin marketplace for the apps, and says when they cannot reach it", async () => {
+    renderApp("/settings/connect?client=apps");
+    expect(await screen.findByText(`${window.location.origin}/mcp`)).toBeTruthy();
+    expect(screen.getByText("botnote-dev/botnote")).toBeTruthy();
+    expect(screen.getByText(/cannot reach this address/)).toBeTruthy();
+  });
+
   it("sends an unknown section to the first one", async () => {
     renderApp("/settings/nope");
     await waitFor(() => expect(location()).toBe("/settings/account"));
