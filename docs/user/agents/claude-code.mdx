@@ -97,9 +97,10 @@ not on this machine, also run `botnote login` or set `BOTNOTE_URL` and
 Claude Code names a tool after the way its server was added:
 `mcp__botnote__*` for a registered server, `mcp__plugin_botnote_botnote__*`
 for the plugin's own, and `mcp__claude_ai_<name>__*` for a claude.ai
-connector. A permission rule must name the one you use. The skills work with
-all three. The `PostToolUse` hook recognises a connector only when its name
-contains `botnote`.
+connector (see [Claude and ChatGPT apps](./claude-chatgpt.mdx)). A permission
+rule must name the one you use. The skills work with all three. The
+`PostToolUse` hook recognises a connector only when its name contains
+`botnote`.
 
 ### Upgrading from an earlier plugin
 
