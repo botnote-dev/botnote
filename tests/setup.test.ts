@@ -80,7 +80,6 @@ else if (args[0] === "plugin" && args[1] === "add") {
   fs.appendFileSync(config, "\\n\\n[plugins.\\"botnote@botnote-plugins\\"]\\nenabled = true\\n");
   fs.mkdirSync(path.join(cache, process.env.FAKE_PLUGIN_VERSION), { recursive: true });
 } else if (args[0] === "plugin" && args[1] === "remove") { drop("[plugins.\\"botnote@botnote-plugins\\"]"); fs.rmSync(cache, { recursive: true, force: true }); }
-else if (cmd === "mcp add botnote") fs.appendFileSync(config, "\\n\\n[mcp_servers.botnote]\\nurl = \\"" + args[4] + "\\"\\n");
 else { console.error("unexpected: " + args.join(" ")); process.exit(2); }
 `;
 
@@ -212,8 +211,7 @@ describe("botnote setup on a fresh machine", () => {
       "claude plugin install botnote@botnote",
       `claude mcp add --transport http --scope user botnote ${LOCAL}/mcp`,
       "codex plugin marketplace add https://github.com/botnote-dev/botnote.git --sparse .agents/plugins --sparse plugins/botnote",
-      "codex plugin add botnote@botnote-plugins",
-      `codex mcp add botnote --url ${LOCAL}/mcp`
+      "codex plugin add botnote@botnote-plugins"
     ]);
 
     expect(json(".claude.json").mcpServers.botnote).toEqual({ type: "http", url: `${LOCAL}/mcp` });
@@ -224,6 +222,9 @@ describe("botnote setup on a fresh machine", () => {
     const toml = readFileSync(file(".codex", "config.toml"), "utf8");
     expect(toml).toContain('model = "gpt-5"');
     expect(toml).toContain("[mcp_servers.other]");
+    expect(tomlString(tomlTable(toml, "mcp_servers.botnote")!, "url")).toBe(`${LOCAL}/mcp`);
+    expect(readFileSync(file(".codex", "config.toml.bak"), "utf8")).not.toContain("mcp_servers.botnote");
+    expect(text).toContain("write [mcp_servers.botnote] to ~/.codex/config.toml");
     expect(text).toContain(`Any other MCP client: npx add-mcp ${LOCAL}/mcp`);
     expect(text).not.toContain("--header 'Authorization: Bearer");
   });
@@ -254,7 +255,7 @@ describe("botnote setup on a fresh machine", () => {
 
     const accepted = await setup([], { interactive: true, ask: async () => "" });
     expect(accepted.code, accepted.text).toBe(0);
-    expect(calls()).toHaveLength(6);
+    expect(calls()).toHaveLength(5);
   });
 
   it("--agent restricts the run to the named agents", async () => {
@@ -343,10 +344,10 @@ describe("botnote setup on a fresh machine", () => {
     const callsBefore = calls().length;
     const retry = await setup(["--yes"]);
     expect(retry.code, retry.text).toBe(0);
-    expect(calls().slice(callsBefore)).toEqual([
-      "codex plugin add botnote@botnote-plugins",
-      `codex mcp add botnote --url ${LOCAL}/mcp`
-    ]);
+    expect(calls().slice(callsBefore)).toEqual(["codex plugin add botnote@botnote-plugins"]);
+    expect(tomlString(tomlTable(readFileSync(file(".codex", "config.toml"), "utf8"), "mcp_servers.botnote")!, "url")).toBe(
+      `${LOCAL}/mcp`
+    );
   });
 });
 
@@ -372,6 +373,66 @@ describe("botnote setup next to an existing install", () => {
     expect(removed.text).toContain("plugin botnote@botnote was installed before setup ran; left in place.");
     expect(calls().slice(1)).toEqual(["claude mcp remove botnote --scope user"]);
     expect(json(".claude", "plugins", "installed_plugins.json").plugins["botnote@botnote"]).toBeDefined();
+  });
+
+  it("points out a Claude Code plugin whose own address is spelled differently from the registered server", async () => {
+    mkdirSync(file(".claude", "plugins"), { recursive: true });
+    writeFileSync(
+      file(".claude", "plugins", "installed_plugins.json"),
+      JSON.stringify({ version: 2, plugins: { "botnote@botnote": [{ scope: "user", version: CLI_VERSION }] } })
+    );
+    const giveAddress = (address: string) =>
+      writeFileSync(
+        file(".claude", "settings.json"),
+        JSON.stringify({ pluginConfigs: { "botnote@botnote": { options: { instance_url: address } } } })
+      );
+    const NOTE = `the plugin's own connection is set to http://localhost:4280, and the registered MCP server is ${LOCAL}.`;
+
+    giveAddress("http://localhost:4280");
+    const { code, text } = await setup(["--yes", "--agent", "claude-code"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain(NOTE);
+    expect(text).toContain(`run /plugin configure botnote@botnote in Claude Code and enter ${LOCAL}`);
+    expect(calls()).toEqual([`claude mcp add --transport http --scope user botnote ${LOCAL}/mcp`]);
+
+    const check = await setup(["--check", "--agent", "claude-code"]);
+    expect(check.code, check.text).toBe(0);
+    expect(check.text).toContain(NOTE);
+
+    const removed = await setup(["--remove", "--yes"]);
+    expect(removed.text).toContain(
+      "plugin botnote@botnote was installed before setup ran; left in place. It still connects to http://localhost:4280 on its own."
+    );
+
+    giveAddress(LOCAL);
+    const same = await setup(["--yes", "--agent", "claude-code"]);
+    expect(same.code, same.text).toBe(0);
+    expect(same.text).not.toContain("the plugin's own connection");
+
+    // Claude Code tells two servers apart by host, port and path, not by letter case.
+    const report = async () => (await setup(["--check", "--agent", "claude-code"])).text;
+    giveAddress("HTTP://127.0.0.1:4280");
+    expect(await report()).not.toContain("the plugin's own connection");
+    for (const other of [`${LOCAL}/`, "http://127.0.0.1:4281", "127.0.0.1:4280"]) {
+      giveAddress(other);
+      expect(await report(), other).toContain(`the plugin's own connection is set to ${other},`);
+    }
+  });
+
+  it("writes the Codex entry itself for an instance that needs no token, keeping the rest of the file", async () => {
+    mkdirSync(file(".codex"), { recursive: true });
+    writeFileSync(file(".codex", "config.toml"), 'model = "gpt-5"\n');
+    const { code, text } = await setup(["--yes", "--agent", "codex"]);
+    expect(code, text).toBe(0);
+    expect(calls().some((c) => c.startsWith("codex mcp"))).toBe(false);
+    const toml = readFileSync(file(".codex", "config.toml"), "utf8");
+    expect(toml).toContain('model = "gpt-5"');
+    expect(tomlTable(toml, "mcp_servers.botnote")).not.toContain("http_headers");
+    expect(tomlString(tomlTable(toml, "mcp_servers.botnote")!, "url")).toBe(`${LOCAL}/mcp`);
+
+    const removed = await setup(["--remove", "--yes"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(readFileSync(file(".codex", "config.toml"), "utf8")).not.toContain("mcp_servers.botnote");
   });
 
   it("does not add a second MCP entry when the Cursor plugin is installed, and drops its own earlier one", async () => {

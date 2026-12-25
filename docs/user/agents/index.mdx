@@ -73,7 +73,7 @@ and outdated plugins are updated.
 | Agent | How it is detected | What `botnote setup` installs | Guide |
 |---|---|---|---|
 | **Claude Code** | `claude` on `PATH` or `~/.claude` (`$CLAUDE_CONFIG_DIR`) | Plugin `botnote@botnote` (7 skills, curator subagent, 4 session hooks), plus a user-scope MCP server `botnote` registered with `claude mcp add` | [Claude Code](./claude-code.mdx) |
-| **Codex** | `codex` on `PATH` or `~/.codex` (`$CODEX_HOME`) | Skills plugin `botnote@botnote-plugins` from a sparse checkout, plus `[mcp_servers.botnote]` in `~/.codex/config.toml` (or `codex mcp add` when no token is needed) | [Codex](./codex.mdx) |
+| **Codex** | `codex` on `PATH` or `~/.codex` (`$CODEX_HOME`) | Skills plugin `botnote@botnote-plugins` from a sparse checkout, plus `[mcp_servers.botnote]` in `~/.codex/config.toml` | [Codex](./codex.mdx) |
 | **Cursor** | `cursor` on `PATH` or `~/.cursor` | `mcpServers.botnote` in `~/.cursor/mcp.json`. If the Cursor plugin is already installed under `~/.cursor/plugins`, `setup` leaves MCP to the plugin and drops any duplicate entry it previously wrote | [Cursor](./cursor.mdx) |
 | **Other MCP clients** | Not auto-detected | Prints the `npx add-mcp` command for manual setup | [Other MCP clients](./other-clients.mdx) |
 
