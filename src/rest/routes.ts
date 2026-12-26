@@ -2042,7 +2042,7 @@ export async function registerRoutes(
     {
       schema: {
         tags: ["tokens"],
-        summary: "List your API tokens and the apps you connected by signing in. An owner or admin also sees other members'."
+        summary: "List your own API tokens and the apps you connected by signing in."
       }
     },
     async (req) => (await listTokens(req.scope, ctx.db)).map(publicToken)
@@ -2072,7 +2072,7 @@ export async function registerRoutes(
     "/v1/tokens/:id",
     {
       config: { rateLimit: { max: 30, timeWindow: "1 hour" } },
-      schema: { tags: ["tokens"], summary: "Revoke an API token, or disconnect a connected app", params: IdParams }
+      schema: { tags: ["tokens"], summary: "Revoke one of your API tokens, or disconnect an app you connected", params: IdParams }
     },
     async (req, reply) => {
       const { id } = IdParams.parse(req.params);

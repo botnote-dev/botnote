@@ -344,9 +344,9 @@ See [Members and accounts](../teams/index.mdx) and [Settings](../app/settings.md
 | `GET` | `/v1/invites` | Admin / Owner | List active invite links. |
 | `POST` | `/v1/invites` | Admin / Owner | Create an invite link (`role`, optional `email`); returns the invite `token` once. Only the owner can create an invite with `role: "admin"`. |
 | `DELETE` | `/v1/invites/:id` | Admin / Owner | Revoke an invite link (`204`). |
-| `GET` | `/v1/tokens` | Auth | List your API tokens (owners and admins also see other members' tokens). `plaintext` is always `null` here. |
+| `GET` | `/v1/tokens` | Auth | List your own API tokens and connected apps, whatever your role. `plaintext` is always `null` here. |
 | `POST` | `/v1/tokens` | Auth | Create a named API token; returns `plaintext` once. |
-| `DELETE` | `/v1/tokens/:id` | Auth | Revoke an API token (`204`). |
+| `DELETE` | `/v1/tokens/:id` | Auth | Revoke one of your own API tokens or connected apps (`204`). Somebody else's answers `404`. |
 
 ### Settings
 
