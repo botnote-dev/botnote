@@ -62,6 +62,7 @@ import {
   useEmbeddingSettings,
   useHealth,
   useMe,
+  useMembers,
   useReindexEmbeddings,
   useRevokeToken,
   useTokens,
@@ -69,7 +70,7 @@ import {
   useUpdateWorkspaceSettings,
   useWorkspaceSettings
 } from "../api/hooks";
-import type { CreatedToken, EmbeddingSettings, EmbeddingStatusReason } from "../api/types";
+import type { CreatedToken, EmbeddingSettings, EmbeddingStatusReason, Token } from "../api/types";
 import {
   EMBEDDING_PRESETS,
   VECTOR_DIMENSIONS,
@@ -1264,7 +1265,9 @@ function statusReasonText(reason: EmbeddingStatusReason): string {
 // ----------------------------------------------------------------------------
 
 function TokensSection() {
-  const { data: tokens, isLoading } = useTokens();
+  const { data: tokens, isLoading: tokensLoading } = useTokens();
+  const { data: me, isLoading: meLoading } = useMe();
+  const { data: members } = useMembers();
   const create = useCreateToken();
   const revoke = useRevokeToken();
   const [name, setName] = useState("");
@@ -1282,21 +1285,30 @@ function TokensSection() {
     });
   }
 
-  async function onRevoke(id: string, tokenName: string, connectedApp: boolean) {
+  // An owner or admin is sent every member's tokens. Without accounts there is
+  // nobody else, and every token is the visitor's own.
+  const isLoading = tokensLoading || meLoading;
+  const mine = tokens?.filter((t) => !me || t.userId === me.id) ?? [];
+  const others = tokens?.filter((t) => me && t.userId !== me.id) ?? [];
+  const ownerName = (t: Token) => members?.find((m) => m.id === t.userId)?.name ?? "Unknown member";
+
+  async function onRevoke(t: Token, owner?: string) {
     if (deletingId) return;
+    const connectedApp = t.kind === "oauth";
+    const whose = owner ? ` of ${owner}` : "";
     const question = connectedApp
-      ? `Disconnect "${tokenName}"? The app is signed out at once and has to connect again.`
-      : `Revoke token "${tokenName}"? Any client using it stops working.`;
+      ? `Disconnect "${t.name}"${whose}? The app is signed out at once and has to connect again.`
+      : `Revoke token "${t.name}"${whose}? Any client using it stops working.`;
     if (!confirm(question)) return;
-    setDeletingId(id);
+    setDeletingId(t.id);
     setDeleteError(null);
     try {
-      await revoke.mutateAsync(id);
-      if (fresh?.id === id) setFresh(null);
+      await revoke.mutateAsync(t.id);
+      if (fresh?.id === t.id) setFresh(null);
     } catch (err) {
-      setDeleteError(`Could not revoke "${tokenName}": ${errorText(err)}`);
+      setDeleteError(`Could not revoke "${t.name}": ${errorText(err)}`);
     } finally {
-      setDeletingId((cur) => (cur === id ? null : cur));
+      setDeletingId((cur) => (cur === t.id ? null : cur));
     }
   }
 
@@ -1337,49 +1349,95 @@ function TokensSection() {
             <Loader size={12} /> Loading…
           </div>
         )}
-        {!isLoading && (!tokens || tokens.length === 0) && (
+        {!isLoading && mine.length === 0 && (
           <div className="p-4 text-center text-xs text-kumo-placeholder">No tokens yet.</div>
         )}
-        {tokens?.map((t) => {
-          const connectedApp = t.kind === "oauth";
-          return (
-            <div key={t.id} className="flex items-center gap-3 px-3 py-2">
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm text-kumo-default">{t.name}</div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xxs text-kumo-subtle">
-                  {connectedApp ? (
-                    <span>connected app</span>
-                  ) : (
-                    <code className="font-mono text-kumo-placeholder">{t.prefix}…</code>
-                  )}
-                  <span>
-                    created <Timestamp value={t.createdAt} />
-                  </span>
-                  <span>
-                    {t.lastUsedAt ? (
-                      <>
-                        used <Timestamp value={t.lastUsedAt} />
-                      </>
-                    ) : (
-                      "never used"
-                    )}
-                  </span>
-                </div>
-              </div>
-              <Button
-                variant="ghost"
-                shape="square"
-                icon={<TrashIcon size={14} />}
-                title={deletingId === t.id ? "Revoking" : connectedApp ? "Disconnect" : "Revoke"}
-                loading={deletingId === t.id}
-                disabled={deletingId !== null}
-                className="shrink-0 text-kumo-subtle hover:text-kumo-danger"
-                onClick={() => onRevoke(t.id, t.name, connectedApp)}
-              />
-            </div>
-          );
-        })}
+        {!isLoading &&
+          mine.map((t) => (
+            <TokenRow key={t.id} token={t} deletingId={deletingId} onRevoke={() => onRevoke(t)} />
+          ))}
       </div>
+
+      {!isLoading && others.length > 0 && (
+        <section aria-labelledby="other-members-tokens" className="space-y-2">
+          <h2
+            id="other-members-tokens"
+            className="text-xxs font-medium tracking-wider text-kumo-subtle uppercase"
+          >
+            Other members
+          </h2>
+          <p className="text-sm text-kumo-subtle">
+            These belong to other people. You see them because you are an owner or admin, so that you can
+            revoke one that leaked. The token itself is never shown, only its name and first characters.
+          </p>
+          <div className={cn(CARD, "divide-y divide-kumo-hairline overflow-hidden")}>
+            {others.map((t) => {
+              const owner = ownerName(t);
+              return (
+                <TokenRow
+                  key={t.id}
+                  token={t}
+                  owner={owner}
+                  deletingId={deletingId}
+                  onRevoke={() => onRevoke(t, owner)}
+                />
+              );
+            })}
+          </div>
+        </section>
+      )}
     </>
+  );
+}
+
+function TokenRow({
+  token: t,
+  owner,
+  deletingId,
+  onRevoke
+}: {
+  token: Token;
+  /** Set when the token is somebody else's. */
+  owner?: string;
+  deletingId: string | null;
+  onRevoke: () => void;
+}) {
+  const connectedApp = t.kind === "oauth";
+  return (
+    <div className="flex items-center gap-3 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm text-kumo-default">{t.name}</div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xxs text-kumo-subtle">
+          {owner && <span className="text-kumo-default">{owner}</span>}
+          {connectedApp ? (
+            <span>connected app</span>
+          ) : (
+            <code className="font-mono text-kumo-placeholder">{t.prefix}…</code>
+          )}
+          <span>
+            created <Timestamp value={t.createdAt} />
+          </span>
+          <span>
+            {t.lastUsedAt ? (
+              <>
+                used <Timestamp value={t.lastUsedAt} />
+              </>
+            ) : (
+              "never used"
+            )}
+          </span>
+        </div>
+      </div>
+      <Button
+        variant="ghost"
+        shape="square"
+        icon={<TrashIcon size={14} />}
+        title={deletingId === t.id ? "Revoking" : connectedApp ? "Disconnect" : "Revoke"}
+        loading={deletingId === t.id}
+        disabled={deletingId !== null}
+        className="shrink-0 text-kumo-subtle hover:text-kumo-danger"
+        onClick={onRevoke}
+      />
+    </div>
   );
 }
