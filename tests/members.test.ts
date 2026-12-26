@@ -606,9 +606,30 @@ describe("tokens", () => {
 
     const annToken = await ok(call("POST", "/v1/tokens", ann, { name: "Ann desktop" }));
     expect((await ok<unknown[]>(call("GET", "/v1/tokens", ben))).length).toBe(1);
-    expect((await ok<unknown[]>(call("GET", "/v1/tokens", ann))).length).toBe(2);
     expect((await call("DELETE", `/v1/tokens/${annToken.id}`, ben)).statusCode).toBe(404);
     ids.benToken = created.plaintext;
+  });
+
+  it("are listed and revoked by their own person only, an owner or admin included", async () => {
+    const annToken = await ok(call("POST", "/v1/tokens", ann, { name: "Ann laptop" }));
+    const benToken = await ok(call("POST", "/v1/tokens", ben, { name: "Ben phone" }));
+    const listed = async (who: Who) =>
+      (await ok<Array<{ id: string }>>(call("GET", "/v1/tokens", who))).map((t) => t.id);
+
+    expect(await listed(ann)).toContain(annToken.id);
+    expect(await listed(ann)).not.toContain(benToken.id);
+    expect((await call("DELETE", `/v1/tokens/${benToken.id}`, ann)).statusCode).toBe(404);
+
+    await ok(call("PATCH", `/v1/members/${benId}`, ann, { role: "admin" }));
+    expect(await listed(ben)).not.toContain(annToken.id);
+    expect((await call("DELETE", `/v1/tokens/${annToken.id}`, ben)).statusCode).toBe(404);
+    await ok(call("PATCH", `/v1/members/${benId}`, ann, { role: "member" }));
+
+    for (const token of [annToken, benToken]) {
+      expect((await call("GET", "/v1/projects", { bearer: token.plaintext })).statusCode).toBe(200);
+    }
+    expect((await call("DELETE", `/v1/tokens/${benToken.id}`, ben)).statusCode).toBe(204);
+    expect((await call("DELETE", `/v1/tokens/${annToken.id}`, ann)).statusCode).toBe(204);
   });
 
   it("sign what they write with the person's name, not the token's", async () => {

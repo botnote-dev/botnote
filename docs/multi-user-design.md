@@ -75,8 +75,9 @@ be added to that sweep.
   wrote stays. Their projects pass to the instance owner with the same
   visibility, so nothing is orphaned; their loose content stays hidden. A new
   invite to the same email restores the account.
-- **Tokens**: created per person, stored as a hash, shown once. An owner or
-  admin can list and revoke anyone's token but never read one.
+- **Tokens**: created per person, stored as a hash, shown once. Each person
+  lists and revokes their own and nobody else's, whatever their role. Removing
+  a member is how an owner or admin ends that member's tokens.
 - **Export and import** are owner-only. An export is a full backup and
   includes every member's content, private or not, the same as a database
   dump. Imported rows become the importer's.

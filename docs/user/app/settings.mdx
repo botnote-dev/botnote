@@ -18,8 +18,8 @@ Some settings belong to your account; others govern the whole instance.
 | **Workspace → Members**: invite, revoke invites, remove `member` | View list | Yes | Yes |
 | **Workspace → Members**: **Make admin** / **Make member**, remove `admin` | No | No | **Owner only** |
 | **Connect** (agent setup instructions) | Yes | Yes | Yes |
-| **API tokens**: create and revoke own tokens | Yes | Yes | Yes |
-| **API tokens**: view and revoke other members' tokens | No | Yes | Yes |
+| **API tokens**: create, view and revoke own tokens | Yes | Yes | Yes |
+| **API tokens**: view or revoke other members' tokens | No | No | No |
 | **Search** (semantic search provider, key, backfill) | No | No | **Owner only** |
 
 Exporting and importing the whole workspace are also **owner only** and run from the CLI or REST API rather than the Settings UI; see [Backups and moving data](../self-hosting/backups.mdx).
@@ -76,8 +76,8 @@ See [Connect an agent](../agents/index.mdx) for step-by-step instructions per cl
 
 Each row shows the token's name, prefix (`bn_...`), creation time, last used time (`never used` until its first request), and a trash icon to **Revoke** it immediately. Revoking a token cuts off any client using it on the next request.
 
-- **Members** see and manage only their own tokens.
-- **Owners and admins** see every member's tokens in the list and can revoke any of them, though they can never read a token's secret.
+- You see and manage only your own tokens, whatever your role. An owner or admin cannot list or revoke somebody else's.
+- To cut off another person's tokens, [remove the member](../teams/index.mdx#remove-a-member): all of their tokens are deleted with the account.
 - Approving a `botnote setup` request at `/device` also creates a token here under the name you entered.
 
 ### Connected apps

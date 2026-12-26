@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import type { Database, Executor } from "../db/client.js";
 import { tokens, type Token } from "../db/schema.js";
-import { isAdmin, type Scope } from "./scope.js";
+import type { Scope } from "./scope.js";
 
 const TOKEN_PREFIX = "bn_";
 
@@ -103,19 +103,18 @@ export async function deleteConnectionToken(db: Executor, id: string): Promise<b
 }
 
 /**
- * A member sees their own tokens; an owner or admin sees everyone's, so a
- * leaked or forgotten one can be revoked. A token is shown once, when it is
- * made: the `plaintext` column is a leftover that migration 0044 emptied, and
- * nothing reads or writes it.
+ * A person sees their own tokens and nobody else's, whatever their role: an
+ * owner who wants a member's tokens gone removes the member. Without accounts
+ * every token is the instance's. A token is shown once, when it is made: the
+ * `plaintext` column is a leftover that migration 0044 emptied, and nothing
+ * reads or writes it.
  */
 export async function listTokens(scope: Scope, db: Database["db"]): Promise<Token[]> {
   const inWorkspace = eq(tokens.workspaceId, scope.workspaceId);
   const rows = await db
     .select()
     .from(tokens)
-    .where(
-      scope.userId && !isAdmin(scope) ? and(inWorkspace, eq(tokens.userId, scope.userId)) : inWorkspace
-    )
+    .where(scope.userId ? and(inWorkspace, eq(tokens.userId, scope.userId)) : inWorkspace)
     .orderBy(desc(tokens.createdAt));
   return rows.map((t) => ({ ...t, plaintext: null }));
 }
@@ -127,7 +126,7 @@ export async function revokeToken(scope: Scope, db: Database["db"], id: string):
       and(
         eq(tokens.id, id),
         eq(tokens.workspaceId, scope.workspaceId),
-        scope.userId && !isAdmin(scope) ? eq(tokens.userId, scope.userId) : undefined
+        scope.userId ? eq(tokens.userId, scope.userId) : undefined
       )
     )
     .returning({ id: tokens.id });
