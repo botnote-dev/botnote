@@ -107,7 +107,7 @@ On every `/v1/*` response, the daemon attaches:
 
 - `actor: { kind, label, user?, token? }` — resolved from the author account,
   then the API token name, then `actorKind`.
-- `assignee: { id, name, me } | null` — on tasks, when an assignee is present.
+- `assignee: { id, name, me } | null` — on tasks: whose it is, or `null` when nobody has it. Left out while the instance has no accounts.
 
 Internal search columns (`bodyVec` and `bodyTsv`) are stripped from REST
 responses.

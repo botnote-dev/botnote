@@ -736,3 +736,62 @@ describe("tokens", () => {
     expect(projects.map((p) => p.key)).toEqual(["HOME"]);
   });
 });
+
+// Last: it adds a shared project, which the project lists above would show.
+describe("assignees in text for agents", () => {
+  it("says whose every task is, to agents too: mine, someone else's or nobody's", async () => {
+    await ok(call("POST", "/v1/projects", ann, { key: "WHO", name: "Who", visibility: "shared" }));
+    const { plaintext } = await ok(call("POST", "/v1/tokens", ann, { name: "Ann agent" }));
+    const tool = async (name: string, args: Record<string, unknown>): Promise<string> => {
+      const res = await server.inject({
+        method: "POST",
+        url: "/mcp",
+        remoteAddress: CLIENT,
+        headers: { authorization: `Bearer ${plaintext}`, accept: "application/json, text/event-stream" },
+        payload: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const json = res.body.startsWith("{") ? res.body : /^data: (.+)$/m.exec(res.body)![1]!;
+      return JSON.parse(json).result.content[0].text;
+    };
+    const me = (await ok(call("GET", "/v1/context", ann))).identity.user.name as string;
+    const members = await ok<Array<{ id: string; name: string }>>(call("GET", "/v1/members", ann));
+    const his = members.find((m) => m.id === benId)!.name;
+    const mine = `assigned to ${me} (you)`;
+
+    expect(await tool("create_task", { projectId: "WHO", title: "Mine" })).toContain(`WHO-1 · Mine (open, ${mine})`);
+    expect(await tool("create_task", { projectId: "WHO", title: "His", assignee: his })).toContain(
+      `WHO-2 · His (open, assigned to ${his})`
+    );
+    expect(await tool("create_task", { projectId: "WHO", title: "Loose", assignee: "none" })).toContain(
+      "WHO-3 · Loose (open, unassigned)"
+    );
+    expect(await tool("update_entity", { id: "WHO-1", priority: "high" })).toContain(`(open, high, ${mine})`);
+    expect(await tool("update_entity", { id: "WHO-2", priority: "low" })).toContain(`(open, low, assigned to ${his})`);
+    expect(await tool("update_entities", { items: [{ id: "WHO-3", priority: "low" }] })).toContain(
+      "(open, low, unassigned)"
+    );
+    for (const [name, args] of [
+      ["list_tasks", { projectId: "WHO", assignee: "everyone" }],
+      ["recent", { projectId: "WHO" }]
+    ] as const) {
+      const text = await tool(name, args);
+      expect(text, name).toContain(`(open, high, ${mine})`);
+      expect(text, name).toContain(`(open, low, assigned to ${his})`);
+      expect(text, name).toContain("(open, low, unassigned)");
+    }
+    expect(await tool("get_entity_by_key", { key: "WHO-1" })).toContain(mine);
+    expect(await tool("remember", { projectId: "WHO", body: "A fact about whales." })).not.toContain("assigned");
+
+    const brief = await tool("opening_brief", { projectId: "WHO" });
+    expect(brief).toContain(
+      "_Unfinished tasks here: 1 assigned to you, 1 unassigned, 1 assigned to others. The others' tasks are not listed below; list_tasks with assignee='everyone' shows them._"
+    );
+    const [open, recent] = brief.split("## Recent Activity");
+    expect(open).toContain(`[WHO-1] Mine !high (${mine})`);
+    expect(open).toContain("[WHO-3] Loose !low (unassigned)");
+    expect(open).not.toContain("WHO-2");
+    expect(recent).toContain(`WHO-2 · His (assigned to ${his})`);
+    expect(await tool("opening_brief", {})).toContain("- WHO — Who (3 open tasks, 1 assigned to you)");
+  });
+});

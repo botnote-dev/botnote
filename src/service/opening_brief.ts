@@ -21,7 +21,17 @@ export interface ProjectSummary {
   key: string;
   name: string;
   description: string;
+  /** Everyone's unfinished tasks. */
   openTasks: number;
+  /** Those assigned to the caller. Absent on an instance without accounts. */
+  myOpenTasks?: number;
+}
+
+/** Unfinished tasks in the brief's scope by whose they are, seen from the caller. */
+export interface AssigneeCounts {
+  mine: number;
+  unassigned: number;
+  others: number;
 }
 
 export interface OpeningBrief {
@@ -34,6 +44,11 @@ export interface OpeningBrief {
   /** How many tasks `openTasks` was cut from. Larger than its length when the
    *  project has more unfinished tasks than a brief lists. */
   openTaskTotal: number;
+  /** `openTasks` leaves out what is assigned to other people; this says how
+   *  much that is. Null on an instance without accounts. */
+  assigneeCounts: AssigneeCounts | null;
+  /** User id -> name, for the assignees of the listed and recent tasks. */
+  assigneeNames: Record<string, string>;
   /** Latest worklog entry per in_progress task, so a resuming session sees
    *  where the previous one stopped. */
   latestWorklog: Entity[];
@@ -74,7 +89,13 @@ async function projectSummaries(scope: Scope, db: Database["db"]): Promise<Proje
   const visible = await listProjects(scope, db);
   if (visible.length === 0) return [];
   const counts = await db
-    .select({ projectId: entities.projectId, n: sql<number>`count(*)::int` })
+    .select({
+      projectId: entities.projectId,
+      n: sql<number>`count(*)::int`,
+      mine: scope.userId
+        ? sql<number>`count(*) FILTER (WHERE ${entities.assigneeUserId} = ${scope.userId}::uuid)::int`
+        : sql<number>`0`
+    })
     .from(entities)
     .where(
       and(
@@ -89,12 +110,13 @@ async function projectSummaries(scope: Scope, db: Database["db"]): Promise<Proje
       )
     )
     .groupBy(entities.projectId);
-  const open = new Map(counts.map((c) => [c.projectId, c.n]));
+  const open = new Map(counts.map((c) => [c.projectId, c]));
   return visible.map((p) => ({
     key: p.key,
     name: p.name,
     description: p.description,
-    openTasks: open.get(p.id) ?? 0
+    openTasks: open.get(p.id)?.n ?? 0,
+    ...(scope.userId ? { myOpenTasks: open.get(p.id)?.mine ?? 0 } : {})
   }));
 }
 
@@ -112,19 +134,22 @@ export async function openingBrief(
     input.projectId ? eq(entities.projectId, input.projectId) : isNull(entities.projectId)
   )!;
 
-  const unfinishedTasks = and(
+  const everyonesUnfinished = and(
     projectFilter,
     eq(entities.kind, "task"),
+    inArray(entities.status, ["open", "in_progress"]),
+    isNull(entities.deletedAt)
+  );
+  const unfinishedTasks = and(
+    everyonesUnfinished,
     // In a shared project a session opens with its own person's work,
     // plus what nobody has taken yet.
     scope.userId
       ? or(eq(entities.assigneeUserId, scope.userId), isNull(entities.assigneeUserId))
-      : undefined,
-    inArray(entities.status, ["open", "in_progress"]),
-    isNull(entities.deletedAt)
+      : undefined
   );
 
-  const [settings, pinnedNotes, openTasks, openTaskCount, recentRows] = await Promise.all([
+  const [settings, pinnedNotes, openTasks, assigneeRows, recentRows] = await Promise.all([
     getWorkspaceSettings(scope, db).catch(() => ({
       timezone: DEFAULT_WORKSPACE_TIMEZONE,
       contentLanguage: null
@@ -151,9 +176,10 @@ export async function openingBrief(
       )
       .limit(OPEN_TASK_LIMIT),
     db
-      .select({ n: sql<number>`count(*)::int` })
+      .select({ assigneeUserId: entities.assigneeUserId, n: sql<number>`count(*)::int` })
       .from(entities)
-      .where(unfinishedTasks),
+      .where(everyonesUnfinished)
+      .groupBy(entities.assigneeUserId),
     db
       .select()
       .from(entities)
@@ -161,6 +187,23 @@ export async function openingBrief(
       .orderBy(desc(entities.createdAt))
       .limit(input.recentLimit)
   ]);
+
+  const counts: AssigneeCounts = { mine: 0, unassigned: 0, others: 0 };
+  for (const row of assigneeRows) {
+    if (row.assigneeUserId === null) counts.unassigned += row.n;
+    else if (row.assigneeUserId === scope.userId) counts.mine += row.n;
+    else counts.others += row.n;
+  }
+  // Without accounts nothing is filtered out, so everything counts as listed.
+  const openTaskTotal = counts.mine + counts.unassigned + (scope.userId ? 0 : counts.others);
+  const assigneeNames = scope.userId
+    ? Object.fromEntries(
+        await userNames(
+          db,
+          [...openTasks, ...recentRows].map((e) => e.assigneeUserId).filter((id): id is string => !!id)
+        )
+      )
+    : {};
 
   const inProgressIds = openTasks
     .filter((t) => t.status === "in_progress")
@@ -219,7 +262,9 @@ export async function openingBrief(
     projects: projectIndex,
     pinnedNotes,
     openTasks,
-    openTaskTotal: Math.max(openTaskCount[0]?.n ?? 0, openTasks.length),
+    openTaskTotal: Math.max(openTaskTotal, openTasks.length),
+    assigneeCounts: scope.userId ? counts : null,
+    assigneeNames,
     latestWorklog,
     blockedBy,
     recent: recentRows,
@@ -378,7 +423,9 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     lines.push(`## Projects (${brief.projects.length})`);
     for (const p of brief.projects) {
       const about = p.description ? `: ${p.description}` : "";
-      const open = p.openTasks === 1 ? "1 open task" : `${p.openTasks} open tasks`;
+      const total = p.openTasks === 1 ? "1 open task" : `${p.openTasks} open tasks`;
+      const open =
+        p.myOpenTasks !== undefined && p.openTasks > 0 ? `${total}, ${p.myOpenTasks} assigned to you` : total;
       lines.push(`- ${p.key} — ${p.name}${about} (${open})`);
     }
     lines.push(
@@ -401,6 +448,13 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
   const inProgress = unblockedFirst(brief.openTasks.filter((t) => t.status === "in_progress"));
   const openOnly = unblockedFirst(brief.openTasks.filter((t) => t.status !== "in_progress"));
 
+  const assigneeLabel = (e: Entity): string | null => {
+    if (!brief.assigneeCounts || e.kind !== "task") return null;
+    if (!e.assigneeUserId) return "unassigned";
+    const name = brief.assigneeNames[e.assigneeUserId] ?? "another member";
+    return `assigned to ${name}${e.assigneeUserId === brief.identity?.user?.id ? " (you)" : ""}`;
+  };
+
   const now = brief.generatedAt.getTime();
   const taskLine = (t: Entity): string => {
     const parts = [`- [${refFor(t, projectKey)}] ${titleFor(t)}`];
@@ -410,10 +464,24 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     }
     if (t.priority && t.priority !== "none") parts.push(`!${t.priority}`);
     if (t.tags.length) parts.push(`[${t.tags.join(", ")}]`);
+    const assigned = assigneeLabel(t);
+    if (assigned) parts.push(`(${assigned})`);
     const blockers = blockersOf(t);
     if (blockers.length) parts.push(`(BLOCKED by ${blockers.map((b) => b.ref).join(", ")})`);
     return parts.join(" ");
   };
+
+  const counts = brief.assigneeCounts;
+  if (counts && counts.mine + counts.unassigned + counts.others > 0) {
+    lines.push(
+      `_Unfinished tasks here: ${counts.mine} assigned to you, ${counts.unassigned} unassigned, ${counts.others} assigned to others.${
+        counts.others > 0
+          ? " The others' tasks are not listed below; list_tasks with assignee='everyone' shows them."
+          : ""
+      }_`
+    );
+    lines.push("");
+  }
 
   if (inProgress.length) {
     const worklogByTask = new Map(
@@ -491,7 +559,8 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     lines.push(`## Recent Activity (${brief.recent.length})`);
     for (const r of brief.recent) {
       const when = r.createdAt.toISOString().slice(0, 16).replace("T", " ");
-      lines.push(`- ${when} · ${refFor(r, projectKey)} · ${titleFor(r)}`);
+      const assigned = assigneeLabel(r);
+      lines.push(`- ${when} · ${refFor(r, projectKey)} · ${titleFor(r)}${assigned ? ` (${assigned})` : ""}`);
     }
     lines.push("");
   }

@@ -120,6 +120,9 @@ A task has one assignee or none (`entities.assignee_user_id`).
   the opening brief filters that way, and `list_tasks` defaults to it
   (`assignee: "everyone"` shows all). REST list endpoints return everyone's
   unless asked (`assignee: "mine"`).
+- Text for agents names the assignee on every task, the caller's own and
+  unassigned ones included, and the brief counts the tasks it leaves out.
+  REST omits `assignee` while the instance has no accounts.
 - The web UI shows the assignee as an avatar on cards and rows, with a picker.
   One assignee filter (My tasks, Everyone, a member, Unassigned) applies to
   Today, Tasks, Backlog and shared project boards alike; it defaults to My tasks

@@ -98,7 +98,9 @@ export async function attachActorLabels(
       ...(user ? { user } : {}),
       ...(tokenLabel ? { token: tokenLabel } : {})
     };
-    if ("assigneeUserId" in t) {
+    // Without a caller the instance has no accounts, so nobody can hold a task:
+    // leaving the field out tells that apart from "unassigned".
+    if ("assigneeUserId" in t && (callerUserId || t.assigneeUserId)) {
       const name = t.assigneeUserId ? names.get(t.assigneeUserId) : undefined;
       t.assignee =
         t.assigneeUserId && name

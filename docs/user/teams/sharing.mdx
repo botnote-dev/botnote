@@ -82,10 +82,12 @@ Create a task in OPS for Sam to rotate the staging certs by Friday.
 
 Agents pass `assignee` as `me`, `none`, or a member's name, email, or user ID when creating or updating a task. Assigning a task to someone else — or changing the status of someone else's task — sends a notification to their [Inbox](../app/inbox.mdx).
 
+Every task an agent reads or writes says whose it is: `assigned to Alex (you)`, `assigned to Sam` or `unassigned`. `botnote tasks` and the other CLI lists show the name too.
+
 ### Filtering by assignee
 
 - **Web app:** on instances with more than one member, **Today**, **Tasks**, **Backlog**, and shared project pages share one assignee filter (**My tasks**, **Everyone**, each member, **Unassigned**). It defaults to **My tasks** and is remembered per browser.
-- **Agents:** the [opening brief](../concepts/opening-brief.mdx) and `list_tasks` default to the caller's tasks plus unassigned tasks in visible projects. Ask your agent to check everyone's work when needed:
+- **Agents:** the [opening brief](../concepts/opening-brief.mdx) and `list_tasks` default to the caller's tasks plus unassigned tasks in visible projects. The brief also says how many tasks belong to others. Ask your agent to check everyone's work when needed:
 
 ```text
 Show everyone's open tasks in OPS.
