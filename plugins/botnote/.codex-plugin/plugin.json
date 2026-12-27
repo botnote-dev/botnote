@@ -1,6 +1,6 @@
 {
   "name": "botnote",
-  "version": "0.6.13",
+  "version": "0.6.14",
   "description": "Agent-native tasks, notes, memory, and project context for Codex.",
   "author": {
     "name": "Jianhua Wang"
