@@ -7,7 +7,7 @@ import type { Entity, Priority, Project } from "../../api/types";
 import { useDrawer } from "../../hooks/useDrawer";
 import { useUndoableDelete } from "../../hooks/useUndoableDelete";
 import { displayTitle, isUntitled } from "../../lib/entityTitle";
-import { ProjectIcon } from "../ProjectIcon";
+import { projectInk } from "../ProjectIcon";
 import { TagChip } from "../TagChip";
 import { AssigneeButton } from "./Assignee";
 import { ParentChip, SubtaskProgress } from "./hierarchy";
@@ -30,7 +30,7 @@ export function TaskRow({
   compact = false,
   draggable = false,
   showDate = true,
-  projectMark = false
+  colorKey = false
 }: {
   task: Entity;
   project?: Project;
@@ -39,8 +39,8 @@ export function TaskRow({
   draggable?: boolean;
   /** Off where the heading already says the day, so the column does not repeat it. */
   showDate?: boolean;
-  /** The project's icon in front of the key, for lists that mix projects. */
-  projectMark?: boolean;
+  /** The key in its project's colour, for lists that mix projects. */
+  colorKey?: boolean;
 }) {
   const drawer = useDrawer();
   const update = useUpdateEntity();
@@ -99,13 +99,11 @@ export function TaskRow({
               : "mt-0.5 flex h-5 min-w-0 items-center gap-2 overflow-hidden sm:contents"
           }
         >
-          {projectMark && !compact && (
-            <span className="grid size-3.5 shrink-0 place-items-center max-sm:w-2.5 sm:order-1" title={project?.name}>
-              {project && <ProjectIcon color={project.color} icon={project.icon} size={10} />}
-            </span>
-          )}
           {!compact && (
-            <span title={idLabel ?? undefined} className="shrink-0 truncate font-mono text-2xs tabular-nums text-kumo-subtle max-sm:empty:hidden sm:order-1 sm:w-[10ch]">
+            <span
+              title={idLabel ? `${idLabel} · ${project?.name}` : undefined}
+              style={colorKey && project ? { color: projectInk(project.color) } : undefined}
+              className="shrink-0 truncate font-mono text-2xs tabular-nums text-kumo-subtle max-sm:empty:hidden sm:order-1 sm:w-[10ch]">
               {idLabel}
             </span>
           )}
@@ -176,9 +174,10 @@ export function TaskRow({
           {!compact && task.parent && <ParentChip parent={task.parent} className="sm:order-3" />}
 
           {!compact &&
-            task.tags.slice(0, 2).map((t, i) => (
-              <TagChip key={t} tag={t} className={`sm:order-3 ${i ? "hidden lg:inline-flex" : "max-w-20"}`} />
-            ))}
+            task.tags[0] && (
+              // One tag, so the title keeps the row; the tooltip has them all.
+              <TagChip tag={task.tags[0]} title={task.tags.join(", ")} className="max-w-24 sm:order-3" />
+            )}
 
           {showProject && project && compact && (
             <span className="font-mono text-2xs text-kumo-subtle shrink-0 sm:order-3">{project.key}</span>

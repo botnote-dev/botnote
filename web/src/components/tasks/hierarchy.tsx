@@ -4,8 +4,8 @@ import type { EntityRef, SubtaskCounts } from "../../api/types";
 import { useDrawer } from "../../hooks/useDrawer";
 
 /**
- * Points a sub-task at its parent. "inline" is a compact key chip for one-line
- * rows; "line" is a full-width, truncated "↰ KEY · title" line for cards.
+ * Points a sub-task at its parent. "inline" is just the arrow for one-line rows,
+ * with the parent in its tooltip; "line" is a full-width, truncated "↰ KEY · title" line for cards.
  */
 export function ParentChip({
   parent,
@@ -43,10 +43,10 @@ export function ParentChip({
       type="button"
       onClick={open}
       title={tooltip}
-      className={`inline-flex shrink-0 items-center gap-0.5 rounded border border-kumo-line px-1 font-mono text-2xs leading-4 tabular-nums text-kumo-subtle transition-colors hover:border-kumo-brand hover:text-kumo-link ${className}`}
+      aria-label={tooltip}
+      className={`-m-1 shrink-0 rounded p-1 text-kumo-subtle transition-colors hover:bg-kumo-fill hover:text-kumo-link ${className}`}
     >
-      <ArrowBendLeftUpIcon size={10} className="shrink-0" />
-      {parent.ref}
+      <ArrowBendLeftUpIcon size={14} />
     </button>
   );
 }

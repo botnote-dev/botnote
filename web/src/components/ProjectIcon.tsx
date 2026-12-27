@@ -21,11 +21,17 @@ export function ProjectIcon({ color, icon, size = 12, className = "" }: ProjectI
   );
 }
 
+/**
+ * A project's colour as text. The raw swatches are too light to read at 12px;
+ * at 58% the lightest one (yellow) still has 4.5:1 contrast on white.
+ */
+export function projectInk(color: string): string {
+  return `color-mix(in srgb, ${color} 58%, var(--text-color-kumo-default))`;
+}
+
 export function ProjectKey({ project, className = "" }: { project: Project; className?: string }) {
-  // Keep the raw project color on the icon; light swatches alone are unreadable as small text.
-  const color = `color-mix(in srgb, ${project.color} 36%, var(--text-color-kumo-default))`;
   return (
-    <span title={project.key} className={`truncate font-mono tabular-nums ${className}`} style={{ color }}>
+    <span title={project.key} className={`truncate font-mono tabular-nums ${className}`} style={{ color: projectInk(project.color) }}>
       {project.key}
     </span>
   );

@@ -1,4 +1,4 @@
-import { format } from "date-fns";
+import { format, isToday } from "date-fns";
 import { CaretRightIcon, PlusIcon, SunHorizonIcon } from "../icons";
 import { useMemo, useState } from "react";
 import { useProjects, useTasksRange, useWriteEntity } from "../api/hooks";
@@ -9,7 +9,7 @@ import { ListSkeleton } from "../components/Skeleton";
 import { StatusCircle } from "../components/tasks/icons";
 import { TaskRow } from "../components/tasks/TaskRow";
 import { groupTasks, sortTasks, type TaskGroup, type TaskSort } from "../components/tasks/sorting";
-import { isTaskOverdue, projectLookup, splitToday, type TodaySections } from "../components/tasks/utils";
+import { isClosed, isTaskOverdue, projectLookup } from "../components/tasks/utils";
 import { AssigneeFilter } from "../components/tasks/AssigneeFilter";
 import { ViewOptionsMenu } from "../components/tasks/ViewOptionsMenu";
 import { usePersistedState } from "../hooks/usePersistedState";
@@ -20,10 +20,8 @@ export function TodayPage() {
   const today = new Date();
   const { data: projects } = useProjects();
   const projectMap = useMemo(() => projectLookup(projects), [projects]);
-  // Named apart from the old "botnote.today.sort/group", which every visit had
-  // saved with the old defaults.
-  const [sort, setSort] = usePersistedState<TaskSort>("botnote.today.order", "priority");
-  const [group, setGroup] = usePersistedState<TaskGroup>("botnote.today.groupBy", "none");
+  const [sort, setSort] = usePersistedState<TaskSort>("botnote.today.sort", "status");
+  const [group, setGroup] = usePersistedState<TaskGroup>("botnote.today.group", "project");
 
   const todayRange = useMemo(() => {
     const from = new Date(today);
@@ -40,9 +38,13 @@ export function TodayPage() {
     includeDone: true
   });
 
-  const sections = splitToday(data?.scheduled ?? [], data?.overdue ?? [], today);
-  const sorted = (tasks: Entity[]) => sortTasks(tasks, sort, projectMap);
-  const left = sections.inProgress.length + sections.overdue.length + sections.todo.length;
+  const tasks = sortTasks(
+    [...(data?.overdue ?? []).filter((t) => isTaskOverdue(t, today)), ...(data?.scheduled ?? [])],
+    sort,
+    projectMap
+  );
+  const closed = tasks.filter(isClosed);
+  const left = tasks.filter((t) => !isClosed(t));
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
@@ -57,39 +59,33 @@ export function TodayPage() {
               <ViewOptionsMenu sort={sort} setSort={setSort} group={group} setGroup={setGroup} />
             </div>
           </div>
-          {!isLoading && <Progress {...sections} />}
+          {!isLoading && <Progress tasks={tasks} />}
         </header>
 
         {isLoading && <ListSkeleton />}
 
         {!isLoading && (
           <>
-            <Section
-              title="In progress"
-              tasks={sorted(sections.inProgress)}
-              group={group}
-              projectMap={projectMap}
-              showDate={sections.inProgress.some((t) => isTaskOverdue(t, today))}
-            />
-            <Section
-              title="Overdue"
-              accent="text-kumo-danger"
-              tasks={sorted(sections.overdue)}
-              group={group}
-              projectMap={projectMap}
-            />
-            <Section
-              title="To do"
-              tasks={sorted(sections.todo)}
-              group={group}
-              projectMap={projectMap}
-              showDate={false}
-            />
-            {left === 0 && sections.closed.length > 0 && (
+            {/* Status groups are sections of their own; other groups share one list. */}
+            {group === "status" ? (
+              groupTasks(left, "status", projectMap).map((bucket) => (
+                <Section
+                  key={bucket.key}
+                  title={bucket.label}
+                  accent={bucket.key === "overdue" ? "text-kumo-danger" : undefined}
+                  tasks={bucket.tasks}
+                  group="none"
+                  projectMap={projectMap}
+                />
+              ))
+            ) : (
+              <Section tasks={left} group={group} projectMap={projectMap} />
+            )}
+            {left.length === 0 && closed.length > 0 && (
               <p className="text-sm text-kumo-subtle">Nothing left for today.</p>
             )}
             <QuickAdd />
-            <ClosedSection tasks={sorted(sections.closed)} projectMap={projectMap} />
+            <ClosedSection tasks={closed} projectMap={projectMap} />
           </>
         )}
       </div>
@@ -97,21 +93,26 @@ export function TodayPage() {
   );
 }
 
-function Progress({ inProgress, overdue, todo, closed }: TodaySections) {
+function Progress({ tasks }: { tasks: Entity[] }) {
   // Cancelled tasks are no longer work, so they count on neither side.
-  const done = closed.filter((t) => t.status === "done").length;
-  const total = inProgress.length + overdue.length + todo.length + done;
+  const planned = tasks.filter((t) => t.status !== "rejected");
+  const total = planned.length;
+  const done = planned.filter((t) => t.status === "done").length;
+  // The same split as grouping by status, so the numbers match the sections.
+  const late = planned.filter((t) => isTaskOverdue(t)).length;
+  const started = planned.filter((t) => t.status === "in_progress" && !isTaskOverdue(t)).length;
+  const open = total - done - late - started;
   if (!total) return null;
 
   const pct = done === total ? 100 : Math.min(99, Math.round((done / total) * 100));
   const remaining = [
-    { label: "in progress", count: inProgress.length, color: "bg-kumo-warning/80 dark:bg-(--text-color-kumo-warning)" },
     {
       label: "overdue",
-      count: overdue.length,
+      count: late,
       color: "bg-kumo-danger/90 dark:bg-(--text-color-kumo-danger)"
     },
-    { label: "to do", count: todo.length, color: "bg-(--text-color-kumo-subtle)/40 dark:bg-(--text-color-kumo-subtle)/60" }
+    { label: "in progress", count: started, color: "bg-kumo-warning/80 dark:bg-(--text-color-kumo-warning)" },
+    { label: "open", count: open, color: "bg-(--text-color-kumo-subtle)/40 dark:bg-(--text-color-kumo-subtle)/60" }
   ].filter((part) => part.count > 0);
   const segments = [
     { label: "done", count: done, color: "bg-(--text-color-kumo-brand)" },
@@ -213,24 +214,26 @@ function Section({
   accent = "text-kumo-default",
   tasks,
   group,
-  projectMap,
-  showDate = true
+  projectMap
 }: {
-  title: string;
+  title?: string;
   accent?: string;
   tasks: Entity[];
   group: TaskGroup;
   projectMap: Map<string, Project>;
-  showDate?: boolean;
 }) {
   if (tasks.length === 0) return null;
+  // The page already says it is today, so the dates only show when one differs.
+  const showDate = tasks.some((t) => t.dueAt && !isToday(new Date(t.dueAt)));
 
   return (
     <section className="enter-rise space-y-2">
-      <div className="flex items-baseline gap-2">
-        <h2 className={`text-base font-semibold ${accent}`}>{title}</h2>
-        <span className="text-xs tabular-nums text-kumo-subtle">{tasks.length}</span>
-      </div>
+      {title && (
+        <div className="flex items-baseline gap-2">
+          <h2 className={`text-base font-semibold ${accent}`}>{title}</h2>
+          <span className="text-xs tabular-nums text-kumo-subtle">{tasks.length}</span>
+        </div>
+      )}
       <div className="panel divide-y divide-kumo-hairline">
         {groupTasks(tasks, group, projectMap).map((bucket) => (
           <div key={bucket.key} className="py-1.5 first:pt-0 last:pb-0">
@@ -246,7 +249,7 @@ function Section({
                 key={t.id}
                 task={t}
                 project={t.projectId ? projectMap.get(t.projectId) : undefined}
-                projectMark={group !== "project"}
+                colorKey
                 showDate={showDate}
               />
             ))}
@@ -285,7 +288,7 @@ function ClosedSection({ tasks, projectMap }: { tasks: Entity[]; projectMap: Map
               key={t.id}
               task={t}
               project={t.projectId ? projectMap.get(t.projectId) : undefined}
-              projectMark
+              colorKey
               showDate={false}
             />
           ))}

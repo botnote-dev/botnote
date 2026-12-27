@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Entity, Project } from "../../../api/types";
 import { groupTasks, sortTasks } from "../sorting";
 
@@ -30,6 +30,10 @@ function makeTask(overrides: Partial<Entity> = {}): Entity {
   };
 }
 
+// A day on which only open-high-due (due 2026-01-01) is late.
+beforeAll(() => void vi.useFakeTimers({ now: new Date("2026-01-05T12:00:00Z") }));
+afterAll(() => void vi.useRealTimers());
+
 const projectMap = new Map<string, Project>([
   ["pa", { id: "pa", key: "AAA", name: "Alpha" } as Project],
   ["pz", { id: "pz", key: "ZZZ", name: "Zulu" } as Project]
@@ -45,10 +49,10 @@ const tasks: Entity[] = [
 const ids = (list: Entity[]) => list.map((t) => t.id);
 
 describe("sortTasks", () => {
-  it("status: in progress first, then priority, closed last", () => {
+  it("status: overdue first, in progress next, then priority, closed last", () => {
     expect(ids(sortTasks(tasks, "status", projectMap))).toEqual([
-      "wip-none",
       "open-high-due",
+      "wip-none",
       "open-high",
       "open-low",
       "done-urgent"
@@ -79,7 +83,12 @@ describe("sortTasks", () => {
 describe("groupTasks", () => {
   it("orders status groups by workflow and priority groups by urgency", () => {
     const sorted = sortTasks(tasks, "status", projectMap);
-    expect(groupTasks(sorted, "status", projectMap).map((g) => g.key)).toEqual(["in_progress", "open", "done"]);
+    expect(groupTasks(sorted, "status", projectMap).map((g) => g.key)).toEqual([
+      "overdue",
+      "in_progress",
+      "open",
+      "done"
+    ]);
     expect(groupTasks(sorted, "priority", projectMap).map((g) => g.key)).toEqual(["urgent", "high", "low", "none"]);
     expect(groupTasks(sorted, "project", projectMap).map((g) => g.label)).toEqual(["Alpha", "Zulu", "No project"]);
     expect(groupTasks(sorted, "none", projectMap)).toHaveLength(1);
