@@ -20,7 +20,7 @@ import {
   TargetIcon,
   TriangleIcon,
   type Icon
-} from "@phosphor-icons/react";
+} from "../icons";
 
 // Names are persisted on projects (they predate the Phosphor switch), so they stay stable.
 export const PROJECT_ICONS: Array<{ name: string; Icon: Icon }> = [

@@ -1,10 +1,10 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Button } from "@cloudflare/kumo/components/button";
-import { ArrowLineRightIcon, TrayIcon } from "@phosphor-icons/react";
+import { ArrowLineRightIcon, TrayIcon } from "../../icons";
 import { useMemo, useState } from "react";
 import { useProjects, useTasksRange, useUpdateEntity } from "../../api/hooks";
 import type { Entity, Project } from "../../api/types";
-import { ProjectKey } from "../ProjectIcon";
+import { ProjectGroupHeader } from "../ProjectGroupHeader";
 import { TaskRow } from "./TaskRow";
 import { sortTasks, type TaskSort } from "./sorting";
 import { projectLookup } from "./utils";
@@ -38,9 +38,9 @@ export function BacklogRail({
       if (list) list.push(t);
       else byProject.set(key, [t]);
     }
-    const entries: { project: Project | undefined; tasks: Entity[] }[] = [];
+    const entries: { id: string | null; project: Project | undefined; tasks: Entity[] }[] = [];
     for (const [pid, tasks] of byProject) {
-      entries.push({ project: pid ? projectMap.get(pid) : undefined, tasks: sortTasks(tasks, sort, projectMap) });
+      entries.push({ id: pid, project: pid ? projectMap.get(pid) : undefined, tasks: sortTasks(tasks, sort, projectMap) });
     }
     entries.sort((a, b) => {
       if (!a.project) return 1;
@@ -75,7 +75,7 @@ export function BacklogRail({
       <button
         type="button"
         className={`group flex w-9 shrink-0 flex-col items-center gap-2 border-l border-kumo-line pt-2.5 transition-colors hover:bg-kumo-fill ${
-          dropTarget ? "bg-kumo-brand-tint ring-2 ring-inset ring-kumo-brand" : "bg-kumo-tint"
+          dropTarget ? "bg-kumo-brand-tint ring-2 ring-inset ring-kumo-brand" : "bg-kumo-base"
         }`}
         onClick={onToggle}
         {...dropProps}
@@ -84,7 +84,7 @@ export function BacklogRail({
       >
         <TrayIcon size={16} className="text-kumo-subtle group-hover:text-kumo-default" />
         {backlogTasks.length > 0 && (
-          <Badge variant="outline" className="px-1.5 py-0 text-xxs tabular-nums">
+          <Badge variant="outline" className="px-1.5 py-0 text-2xs tabular-nums">
             {backlogTasks.length}
           </Badge>
         )}
@@ -105,7 +105,7 @@ export function BacklogRail({
           <TrayIcon size={14} />
           <h2 className="text-sm font-semibold text-kumo-default">Backlog</h2>
           <span
-            className="text-xxs text-kumo-subtle tabular-nums"
+            className="text-2xs text-kumo-subtle tabular-nums"
             title={`${backlogTasks.length} tasks without a due date`}
           >
             {backlogTasks.length}
@@ -127,15 +127,15 @@ export function BacklogRail({
             No tasks without a due date.
           </div>
         ) : (
-          groups.map(({ project, tasks }) => (
-            <div key={project?.id ?? "none"}>
-              <div className="sticky top-0 z-10 flex items-center gap-1.5 px-3 py-1 bg-kumo-tint border-b border-kumo-hairline">
-                {project && <ProjectKey project={project} className="shrink-0 text-xxs font-medium" />}
-                <span className="text-xxs text-kumo-subtle truncate">
-                  {project?.name ?? "No project"}
-                </span>
-                <span className="ml-auto text-xxs text-kumo-placeholder tabular-nums" title={`${tasks.length} tasks`}>{tasks.length}</span>
-              </div>
+          groups.map(({ id, project, tasks }) => (
+            // Keyed by id: projects can load after the tasks, and until then every group lacks one.
+            <div key={id ?? "none"} className="px-1.5 pb-2">
+              <ProjectGroupHeader
+                project={project}
+                count={tasks.length}
+                compact
+                className="sticky top-0 z-10 bg-kumo-base"
+              />
               {tasks.map((t) => (
                 <TaskRow key={t.id} task={t} project={project} showProject={false} compact draggable />
               ))}

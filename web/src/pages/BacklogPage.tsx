@@ -1,8 +1,11 @@
-import { TrayIcon } from "@phosphor-icons/react";
+import { Button } from "@cloudflare/kumo/components/button";
+import { PlusIcon, TrayIcon } from "../icons";
 import { useMemo } from "react";
 import type { Entity, Project } from "../api/types";
 import { useProjects, useTasksRange } from "../api/hooks";
-import { ProjectIcon, ProjectKey } from "../components/ProjectIcon";
+import { EmptyState } from "../components/EmptyState";
+import { ListSkeleton } from "../components/Skeleton";
+import { ProjectGroupHeader } from "../components/ProjectGroupHeader";
 import { AssigneeFilter } from "../components/tasks/AssigneeFilter";
 import { TaskRow } from "../components/tasks/TaskRow";
 import { projectLookup } from "../components/tasks/utils";
@@ -44,38 +47,29 @@ export function BacklogPage() {
         </header>
 
         {isLoading ? (
-          <div className="text-sm text-kumo-subtle">Loading…</div>
+          <ListSkeleton />
         ) : totalCount === 0 ? (
-          <div className="border border-dashed border-kumo-line rounded-md p-8 text-center">
-            <div className="text-sm text-kumo-subtle">Backlog empty.</div>
-            {projects && projects.length > 0 && (
-              <button
-                className="mt-2 text-xs text-kumo-brand hover:underline"
-                onClick={() => openModal({ kind: "quick-create" })}
-              >
-                + capture something
-              </button>
-            )}
-          </div>
+          <EmptyState
+            icon={TrayIcon}
+            title="Backlog empty."
+            action={
+              projects && projects.length > 0 ? (
+                <Button size="sm" icon={<PlusIcon size={14} />} onClick={() => openModal({ kind: "quick-create" })}>
+                  Capture something
+                </Button>
+              ) : undefined
+            }
+          >
+            Ideas and tasks without a due date wait here.
+          </EmptyState>
         ) : (
-          <div className="space-y-3">
+          <div className="enter-rise space-y-3">
             {groups.map(({ projectId, project, tasks }) => (
               <section
                 key={projectId ?? "_none"}
-                className="border border-kumo-line rounded-md bg-kumo-base overflow-hidden"
+                className="panel"
               >
-                <div className="px-3 py-1.5 border-b border-kumo-hairline bg-kumo-tint/40 flex items-center gap-1.5 text-xxs">
-                  {project ? (
-                    <>
-                      <ProjectIcon color={project.color} icon={project.icon} size={10} />
-                      <ProjectKey project={project} className="shrink-0" />
-                      <span className="text-kumo-subtle truncate">{project.name}</span>
-                    </>
-                  ) : (
-                    <span className="text-kumo-placeholder">no project</span>
-                  )}
-                  <span className="text-kumo-placeholder ml-auto tabular-nums">{tasks.length}</span>
-                </div>
+                <ProjectGroupHeader project={project} count={tasks.length} />
                 {tasks.map((task) => (
                   <TaskRow
                     key={task.id}

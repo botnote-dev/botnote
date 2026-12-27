@@ -1,6 +1,6 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { Input } from "@cloudflare/kumo/components/input";
-import { SignInIcon, UserPlusIcon } from "@phosphor-icons/react";
+import { SignInIcon, UserPlusIcon } from "../icons";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, type AuthStatus } from "../api/client";
@@ -195,7 +195,7 @@ export function LoginPage() {
         )}
 
         {mode === "email" && (
-          <p className="text-xxs text-kumo-subtle text-center pt-1">
+          <p className="text-2xs text-kumo-subtle text-center pt-1">
             You stay signed in on this browser for 30 days.
           </p>
         )}

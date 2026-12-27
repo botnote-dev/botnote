@@ -3,7 +3,7 @@ import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { useSidebar } from "@cloudflare/kumo/components/sidebar";
 import {
   DesktopIcon,
-  ListIcon,
+  MenuIcon,
   MagnifyingGlassIcon,
   MoonIcon,
   PlusIcon,
@@ -12,7 +12,7 @@ import {
   SunIcon,
   UserCircleIcon,
   type Icon
-} from "@phosphor-icons/react";
+} from "../icons";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
@@ -57,7 +57,7 @@ export function TopBar() {
               variant="ghost"
               size="sm"
               shape="square"
-              icon={<ListIcon size={18} />}
+              icon={<MenuIcon size={18} />}
               aria-label={unread > 0 ? `Open navigation, ${unread} unread in Inbox` : "Open navigation"}
               onClick={toggleSidebar}
             />

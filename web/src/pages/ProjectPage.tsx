@@ -9,7 +9,7 @@ import {
   LockIcon,
   SlidersHorizontalIcon,
   UsersIcon
-} from "@phosphor-icons/react";
+} from "../icons";
 import { useMemo } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useMe, useProjectByKey, useProjectTasks } from "../api/hooks";
@@ -105,11 +105,11 @@ export function ProjectPage() {
               {project.description}
             </span>
           )}
-          <Badge variant="secondary" className="hidden @5xl:inline-flex">
+          <Badge variant="secondary" className="hidden bg-kumo-tint font-normal text-kumo-subtle @5xl:inline-flex">
             {PROJECT_STATUS_LABEL[project.status]}
           </Badge>
           {me && (
-            <Badge variant="secondary" className="hidden items-center gap-1 @5xl:inline-flex">
+            <Badge variant="secondary" className="hidden items-center gap-1 bg-kumo-tint font-normal text-kumo-subtle @5xl:inline-flex">
               {project.visibility === "shared" ? <UsersIcon size={11} /> : <LockIcon size={11} />}
               {project.visibility === "shared" ? "Shared" : "Private"}
             </Badge>

@@ -1,6 +1,6 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { cn } from "@cloudflare/kumo/utils";
-import { ArrowLeftIcon, CheckIcon, CopyIcon, PlugsConnectedIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, CheckIcon, CopyIcon, PlugsConnectedIcon } from "../../icons";
 import { formatDistanceToNow } from "date-fns";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -133,7 +133,7 @@ function Step({
       <div className="flex items-center gap-2.5">
         <span
           className={cn(
-            "flex size-5 shrink-0 items-center justify-center rounded-full text-xxs font-semibold",
+            "flex size-5 shrink-0 items-center justify-center rounded-full text-2xs font-semibold",
             done ? "bg-kumo-success-tint text-kumo-success" : "bg-kumo-brand-tint text-kumo-brand"
           )}
         >

@@ -299,7 +299,7 @@ export function QuickCreateModal({
           />
         )}
         <div className="flex justify-end sm:justify-between items-center pt-1">
-          <div className="hidden sm:block text-xxs text-kumo-subtle">
+          <div className="hidden sm:block text-2xs text-kumo-subtle">
             <kbd>{MOD_KEY}</kbd>+<kbd>Enter</kbd> to submit · <kbd>Esc</kbd> to close
           </div>
           <div className="flex gap-2">

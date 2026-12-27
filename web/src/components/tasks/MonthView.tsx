@@ -1,12 +1,12 @@
 import { Button } from "@cloudflare/kumo/components/button";
-import { CheckCircleIcon, PlusIcon } from "@phosphor-icons/react";
+import { PlusIcon } from "../../icons";
 import { format, isSameMonth, isToday } from "date-fns";
 import { useMemo, useState } from "react";
 import { useProjects, useTasksRange, useUpdateEntity } from "../../api/hooks";
 import type { Entity, Project, VirtualOccurrence } from "../../api/types";
 import { useElementSize } from "../../hooks/useElementSize";
 import { useModals } from "../../state/modals";
-import { RecurrenceIcon } from "./icons";
+import { RecurrenceIcon, StatusCircle } from "./icons";
 import { sortTasks, type TaskSort } from "./sorting";
 import { TaskChip } from "./TaskChip";
 import {
@@ -58,11 +58,19 @@ export function MonthView({
   );
   const virtualsByDay = useMemo(() => groupVirtualsByDay(tasksData?.virtualOccurrences ?? []), [tasksData]);
 
+  // The column of today, when today is in this grid.
+  const thisWeekday = days.findIndex((d) => isToday(d)) === -1 ? -1 : (new Date().getDay() + 6) % 7;
+
   return (
     <div className="h-full flex flex-col">
-      <div className="grid grid-cols-7 border-b border-kumo-line bg-kumo-tint">
-        {WEEKDAYS.map((d) => (
-          <div key={d} className="px-2 py-1 text-xxs uppercase tracking-wider text-kumo-subtle text-center">
+      <div className="grid grid-cols-7 border-b border-kumo-line bg-kumo-base">
+        {WEEKDAYS.map((d, i) => (
+          <div
+            key={d}
+            className={`px-2 py-1.5 text-2xs ${
+              i === thisWeekday ? "font-medium text-kumo-brand" : "text-kumo-subtle"
+            }`}
+          >
             {d}
           </div>
         ))}
@@ -132,11 +140,11 @@ function DayCell({
 
   return (
     <div
-      className={`group min-h-0 p-1 flex flex-col transition-colors ${outOfMonth ? "opacity-50" : ""} ${
+      className={`group min-h-0 p-1 flex flex-col transition-colors ${
         hovered
           ? "ring-2 ring-kumo-brand ring-inset bg-kumo-brand-tint"
-          : today
-            ? "ring-1 ring-kumo-brand ring-inset bg-kumo-brand-tint/40"
+          : outOfMonth
+            ? "bg-kumo-canvas"
             : "bg-kumo-base"
       }`}
       onDragOver={(e) => {
@@ -146,20 +154,23 @@ function DayCell({
       onDragLeave={() => setHovered(false)}
       onDrop={onDrop}
     >
-      <div className="flex items-center gap-1.5 px-1 h-5">
+      <div className="flex h-6 items-center gap-1.5 pr-1">
         <button
           type="button"
           onClick={() => onOpenDay(day)}
           title="Open in Day view"
-          className={`text-xs tabular-nums hover:text-kumo-link ${
-            today ? "font-semibold text-kumo-brand" : "text-kumo-subtle"
+          aria-current={today ? "date" : undefined}
+          className={`flex h-5 items-center rounded-full px-1 text-2xs tabular-nums transition-colors ${
+            today
+              ? "bg-kumo-brand font-semibold text-white hover:bg-kumo-brand-hover"
+              : `hover:bg-kumo-fill hover:text-kumo-default ${outOfMonth ? "text-kumo-placeholder" : "text-kumo-default"}`
           }`}
         >
           {format(day, "d")}
         </button>
         {!narrow && progress.planned > 0 && (
           <span
-            className={`truncate text-xxs tabular-nums ${
+            className={`truncate text-2xs tabular-nums ${
               progress.complete ? "text-kumo-success font-medium" : "text-kumo-placeholder"
             }`}
             title={progress.detail}
@@ -185,15 +196,15 @@ function DayCell({
         total={progress.planned}
         closed={progress.done}
         inProgress={inProgress}
-        className="mx-1 mt-0.5 mb-1"
+        className="mx-1 mb-1.5"
       />
-      <div ref={bodyRef} className="flex-1 min-h-0 overflow-hidden space-y-0.5">
+      <div ref={bodyRef} className={`flex-1 min-h-0 overflow-hidden space-y-0.5 pl-0.5 ${outOfMonth ? "opacity-60" : ""}`}>
         {narrow ? (
           <button
             type="button"
             onClick={() => onOpenDay(day)}
             aria-label={`Open ${format(day, "MMMM d")}: ${progress.detail}`}
-            className="flex size-full flex-col items-start gap-1 rounded px-1 py-1 text-xxs tabular-nums text-kumo-subtle hover:bg-kumo-tint"
+            className="flex size-full flex-col items-start gap-1 rounded px-1 py-1 text-2xs tabular-nums text-kumo-subtle hover:bg-kumo-tint"
           >
             {tasks.length > 0 && (
               <>
@@ -217,7 +228,7 @@ function DayCell({
               <button
                 type="button"
                 onClick={() => onOpenDay(day)}
-                className="w-full h-5 px-1.5 rounded text-left text-xxs text-kumo-subtle hover:bg-kumo-fill hover:text-kumo-link transition-colors"
+                className="w-full h-5 px-1.5 rounded text-left text-2xs text-kumo-subtle hover:bg-kumo-fill hover:text-kumo-link transition-colors"
               >
                 +{hidden} more
               </button>
@@ -226,9 +237,9 @@ function DayCell({
               <button
                 type="button"
                 onClick={() => onOpenDay(day)}
-                className="w-full h-5 px-1.5 flex items-center gap-1 rounded text-xxs text-kumo-subtle hover:bg-kumo-fill hover:text-kumo-default transition-colors"
+                className="w-full h-5 px-1.5 flex items-center gap-1 rounded text-2xs text-kumo-subtle hover:bg-kumo-fill hover:text-kumo-default transition-colors"
               >
-                <CheckCircleIcon size={11} weight="fill" className="shrink-0 text-kumo-success" />
+                <StatusCircle status="done" size={12} />
                 <span className="tabular-nums">
                   {closed.length} {progress.cancelled ? "closed" : "done"}
                 </span>
@@ -256,7 +267,7 @@ function DayProgress({
   const pct = (n: number) => `${(n / total) * 100}%`;
   return (
     <div
-      className={`flex h-[3px] shrink-0 overflow-hidden rounded-full ${total > 0 ? "bg-kumo-fill" : ""} ${className}`}
+      className={`flex h-0.5 shrink-0 overflow-hidden rounded-full ${total > 0 ? "bg-kumo-fill" : ""} ${className}`}
       aria-hidden
     >
       {total > 0 && (
@@ -274,7 +285,7 @@ function RecurringBadge({ virtuals }: { virtuals: VirtualOccurrence[] }) {
   const titles = virtuals.map((v) => (v.title && v.title.trim() ? v.title : "Untitled"));
   return (
     <span
-      className="inline-flex items-center gap-0.5 text-xxs tabular-nums text-kumo-placeholder"
+      className="inline-flex items-center gap-0.5 text-2xs tabular-nums text-kumo-placeholder"
       title={`${virtuals.length} upcoming repeating ${virtuals.length === 1 ? "task" : "tasks"}, created automatically:\n${titles.join("\n")}`}
       aria-label={`${virtuals.length} upcoming repeating ${virtuals.length === 1 ? "task" : "tasks"}: ${titles.join(", ")}`}
       role="img"

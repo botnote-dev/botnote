@@ -1,6 +1,6 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
-import { PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
+import { PlusIcon, PushPinIcon, PushPinSlashIcon } from "../../icons";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useEntityList, useUpdateEntity } from "../../api/hooks";
@@ -109,7 +109,7 @@ export function NotesList({ project }: { project: Project }) {
                   {bodyPreview(n) && (
                     <div className="mt-1 max-w-[85ch] truncate text-xs text-kumo-subtle">{bodyPreview(n)}</div>
                   )}
-                  <div className="text-xxs text-kumo-subtle mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <div className="text-2xs text-kumo-subtle mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                     <Timestamp value={n.createdAt} className="whitespace-nowrap" />
                     <span>·</span>
                     <span>{actorText(n)}</span>

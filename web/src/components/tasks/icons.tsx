@@ -1,107 +1,22 @@
+import type { ReactNode } from "react";
 import type { Priority } from "../../api/types";
+import { RepeatIcon } from "../../icons";
 
-export function StatusCircle({
-  status,
-  size = 14
+/*
+ * Status and priority are drawn here and not taken from the icon set: they carry
+ * colour and state, and must stay readable at 11px. They share one 14-unit grid
+ * and one 1.5 line, and every mark is centred on (7, 7) so it lines up with text.
+ */
+function Mark({
+  size,
+  tone,
+  label,
+  children
 }: {
-  status: string;
-  size?: number;
-}) {
-  const stroke = "currentColor";
-  if (status === "done") {
-    return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-success) shrink-0">
-        <circle cx="7" cy="7" r="6" fill="currentColor" />
-        <path
-          d="M4 7.4L6.2 9.5L10 5.5"
-          strokeWidth="1.6"
-          className="stroke-kumo-base"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-      </svg>
-    );
-  }
-  if (status === "in_progress") {
-    return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-warning) shrink-0">
-        <circle cx="7" cy="7" r="6" stroke={stroke} strokeWidth="1.4" fill="none" />
-        <path d="M7 1 a6 6 0 0 1 0 12 z" fill="currentColor" />
-      </svg>
-    );
-  }
-  if (status === "rejected") {
-    return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-danger) shrink-0">
-        <circle cx="7" cy="7" r="6" stroke={stroke} strokeWidth="1.4" fill="none" />
-        <path d="M4 4l6 6M10 4l-6 6" stroke={stroke} strokeWidth="1.4" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  return (
-    <svg width={size} height={size} viewBox="0 0 14 14" className="text-kumo-placeholder shrink-0">
-      <circle cx="7" cy="7" r="6" stroke={stroke} strokeWidth="1.4" fill="none" />
-    </svg>
-  );
-}
-
-/** Priority glyph. It carries its own name, so it never needs a label next to it. */
-export function PriorityIcon({ priority, size = 14 }: { priority: Priority; size?: number }) {
-  const label = priority === "none" ? PRIORITY_LABEL.none : `${PRIORITY_LABEL[priority]} priority`;
-  if (priority === "urgent") {
-    return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-danger) shrink-0" role="img" aria-label={label}>
-        <title>{label}</title>
-        <rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor" />
-        <path d="M7 4v3.5M7 9.5h.01" strokeWidth="1.6" strokeLinecap="round" className="stroke-kumo-base" />
-      </svg>
-    );
-  }
-  if (priority === "high") {
-    return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-warning) shrink-0" role="img" aria-label={label}>
-        <title>{label}</title>
-        <rect x="2" y="8" width="2.5" height="4" rx="0.5" fill="currentColor" />
-        <rect x="5.75" y="5" width="2.5" height="7" rx="0.5" fill="currentColor" />
-        <rect x="9.5" y="2" width="2.5" height="10" rx="0.5" fill="currentColor" />
-      </svg>
-    );
-  }
-  if (priority === "medium") {
-    return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-(--color-kumo-info) shrink-0" role="img" aria-label={label}>
-        <title>{label}</title>
-        <rect x="2" y="8" width="2.5" height="4" rx="0.5" fill="currentColor" />
-        <rect x="5.75" y="5" width="2.5" height="7" rx="0.5" fill="currentColor" />
-        <rect x="9.5" y="2" width="2.5" height="10" rx="0.5" opacity="0.3" fill="currentColor" />
-      </svg>
-    );
-  }
-  if (priority === "low") {
-    return (
-      <svg width={size} height={size} viewBox="0 0 14 14" className="text-kumo-placeholder shrink-0" role="img" aria-label={label}>
-        <title>{label}</title>
-        <rect x="2" y="8" width="2.5" height="4" rx="0.5" fill="currentColor" />
-        <rect x="5.75" y="5" width="2.5" height="7" rx="0.5" opacity="0.3" fill="currentColor" />
-        <rect x="9.5" y="2" width="2.5" height="10" rx="0.5" opacity="0.3" fill="currentColor" />
-      </svg>
-    );
-  }
-  return (
-    <svg width={size} height={size} viewBox="0 0 14 14" className="text-kumo-placeholder shrink-0" role="img" aria-label={label}>
-        <title>{label}</title>
-      <line x1="3" y1="7" x2="11" y2="7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeDasharray="1.5 1.5" />
-    </svg>
-  );
-}
-
-export function RecurrenceIcon({
-  size = 12,
-  className = ""
-}: {
-  size?: number;
-  className?: string;
+  size: number;
+  tone: string;
+  label?: string;
+  children: ReactNode;
 }) {
   return (
     <svg
@@ -109,39 +24,88 @@ export function RecurrenceIcon({
       height={size}
       viewBox="0 0 14 14"
       fill="none"
-      className={`shrink-0 ${className}`}
-      aria-hidden="true"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`shrink-0 ${tone}`}
+      {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
     >
-      <path
-        d="M2.5 7a4.5 4.5 0 0 1 7.7-3.2L11.5 5"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M11.5 2v3h-3"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M11.5 7a4.5 4.5 0 0 1-7.7 3.2L2.5 9"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M2.5 12V9h3"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      {label && <title>{label}</title>}
+      {children}
     </svg>
   );
+}
+
+const Ring = () => <circle cx="7" cy="7" r="6" stroke="currentColor" strokeWidth="1.5" />;
+
+export function StatusCircle({ status, size = 14 }: { status: string; size?: number }) {
+  if (status === "done") {
+    return (
+      <Mark size={size} tone="text-(--color-kumo-success)">
+        <circle cx="7" cy="7" r="6.75" fill="currentColor" />
+        <path d="M4.2 7.2 6.2 9.2 9.8 5.2" strokeWidth="1.5" className="stroke-kumo-base" />
+      </Mark>
+    );
+  }
+  if (status === "in_progress") {
+    return (
+      <Mark size={size} tone="text-(--color-kumo-warning)">
+        <Ring />
+        <path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" />
+      </Mark>
+    );
+  }
+  if (status === "rejected") {
+    return (
+      <Mark size={size} tone="text-kumo-placeholder">
+        <Ring />
+        <path d="m5 5 4 4M9 5 5 9" stroke="currentColor" strokeWidth="1.5" />
+      </Mark>
+    );
+  }
+  return (
+    <Mark size={size} tone="text-kumo-placeholder">
+      <Ring />
+    </Mark>
+  );
+}
+
+const PRIORITY_TONE: Record<Priority, string> = {
+  urgent: "text-(--color-kumo-danger)",
+  high: "text-(--color-kumo-warning)",
+  medium: "text-(--color-kumo-info)",
+  low: "text-kumo-placeholder",
+  none: "text-kumo-placeholder"
+};
+const PRIORITY_BARS: Partial<Record<Priority, number>> = { high: 3, medium: 2, low: 1 };
+
+/** Priority glyph. It carries its own name, so it never needs a label next to it. */
+export function PriorityIcon({ priority, size = 14 }: { priority: Priority; size?: number }) {
+  const label = priority === "none" ? PRIORITY_LABEL.none : `${PRIORITY_LABEL[priority]} priority`;
+  const bars = PRIORITY_BARS[priority];
+  return (
+    <Mark size={size} tone={PRIORITY_TONE[priority]} label={label}>
+      {priority === "urgent" ? (
+        <>
+          <rect x="1.5" y="1.5" width="11" height="11" rx="3" fill="currentColor" />
+          <path d="M7 4.25v3M7 9.75h.01" strokeWidth="1.6" className="stroke-kumo-base" />
+        </>
+      ) : bars ? (
+        [
+          { x: 1.75, y: 8 },
+          { x: 5.75, y: 5 },
+          { x: 9.75, y: 2 }
+        ].map(({ x, y }, i) => (
+          <rect key={x} x={x} y={y} width="2.5" height={12 - y} rx="1" fill="currentColor" opacity={i < bars ? 1 : 0.28} />
+        ))
+      ) : (
+        <path d="M3 7h.01M7 7h.01M11 7h.01" stroke="currentColor" strokeWidth="1.8" />
+      )}
+    </Mark>
+  );
+}
+
+export function RecurrenceIcon({ size = 12, className = "" }: { size?: number; className?: string }) {
+  return <RepeatIcon size={size} className={`shrink-0 ${className}`} />;
 }
 
 export const PRIORITY_LABEL: Record<Priority, string> = {
@@ -159,9 +123,4 @@ export const STATUS_LABEL: Record<string, string> = {
   rejected: "Cancelled"
 };
 
-export const TASK_STATUS_OPTIONS = [
-  "open",
-  "in_progress",
-  "done",
-  "rejected"
-] as const;
+export const TASK_STATUS_OPTIONS = ["open", "in_progress", "done", "rejected"] as const;

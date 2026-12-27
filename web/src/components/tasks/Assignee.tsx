@@ -1,6 +1,6 @@
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { cn } from "@cloudflare/kumo/utils";
-import { UserCircleDashedIcon } from "@phosphor-icons/react";
+import { UserCircleDashedIcon } from "../../icons";
 import { useMe, useMembers, useUpdateEntity } from "../../api/hooks";
 import type { Entity } from "../../api/types";
 import { useToasts } from "../../state/toasts";

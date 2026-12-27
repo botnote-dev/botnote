@@ -1,6 +1,6 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
-import { XIcon } from "@phosphor-icons/react";
+import { XIcon } from "../icons";
 import type { ReactNode } from "react";
 import { useModals } from "../state/modals";
 

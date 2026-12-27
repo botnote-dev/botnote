@@ -1,9 +1,11 @@
 import { format, isToday } from "date-fns";
-import { PlusIcon, SunHorizonIcon } from "@phosphor-icons/react";
+import { PlusIcon, SunHorizonIcon } from "../icons";
 import { useMemo, useState } from "react";
 import { useProjects, useTasksRange, useWriteEntity } from "../api/hooks";
 import type { Entity, Project } from "../api/types";
-import { ProjectIcon, ProjectKey } from "../components/ProjectIcon";
+import { ProjectGroupHeader } from "../components/ProjectGroupHeader";
+import { RollingNumber } from "../components/RollingNumber";
+import { ListSkeleton } from "../components/Skeleton";
 import { TaskRow } from "../components/tasks/TaskRow";
 import { groupTasks, sortTasks, type TaskGroup, type TaskSort } from "../components/tasks/sorting";
 import { isTaskOverdue, projectLookup } from "../components/tasks/utils";
@@ -60,7 +62,7 @@ export function TodayPage() {
           {!isLoading && <Progress scheduled={scheduled} overdue={overdue} />}
         </header>
 
-        {isLoading && <div className="text-sm text-kumo-subtle">Loading…</div>}
+        {isLoading && <ListSkeleton />}
 
         {!isLoading && (
           <>
@@ -79,6 +81,7 @@ export function TodayPage() {
               tasks={scheduled}
               group={group}
               projectMap={projectMap}
+              showDate={false}
               emptyAction={
                 <button
                   className="text-kumo-brand text-xs hover:underline"
@@ -129,7 +132,9 @@ function Progress({ scheduled, overdue }: { scheduled: Entity[]; overdue: Entity
     <div className="@container">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs tabular-nums" title={summary}>
         <div className="flex items-baseline gap-2">
-          <span className="text-lg font-semibold text-kumo-brand">{pct}%</span>
+          <span className="text-lg font-semibold text-kumo-brand">
+            <RollingNumber value={pct} suffix="%" />
+          </span>
           <span className="text-kumo-subtle">
             {done} of {total} done
           </span>
@@ -159,7 +164,7 @@ function Progress({ scheduled, overdue }: { scheduled: Entity[]; overdue: Entity
             count > 0 ? (
               <span
                 key={label}
-                className={`min-w-1 basis-0 rounded-xs ${color} motion-safe:transition-[flex-grow]`}
+                className={`min-w-1 basis-0 rounded-xs ${color} transition-[flex-grow] duration-500`}
                 style={{ flexGrow: count }}
               />
             ) : null
@@ -191,8 +196,8 @@ function QuickAdd() {
   }
 
   return (
-    <div className="flex items-center gap-2 border border-dashed border-kumo-line rounded-md px-3 py-1.5 focus-within:border-kumo-brand transition-colors">
-      <PlusIcon size={12} className="text-kumo-placeholder shrink-0" />
+    <div className="flex items-center gap-2 rounded-xl border border-kumo-line px-3.5 py-2.5 transition-colors hover:bg-kumo-base focus-within:border-kumo-brand focus-within:bg-kumo-base">
+      <PlusIcon size={14} className="text-kumo-placeholder shrink-0" />
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
@@ -204,7 +209,7 @@ function QuickAdd() {
         className="flex-1 bg-transparent text-xs outline-hidden placeholder:text-kumo-placeholder"
         disabled={write.isPending}
       />
-      {write.isPending && <span className="text-xxs text-kumo-placeholder">Adding…</span>}
+      {write.isPending && <span className="text-2xs text-kumo-placeholder">Adding…</span>}
     </div>
   );
 }
@@ -216,6 +221,7 @@ function Section({
   tasks,
   group,
   projectMap,
+  showDate = true,
   emptyAction
 }: {
   title: string;
@@ -224,38 +230,30 @@ function Section({
   tasks: Entity[];
   group: TaskGroup;
   projectMap: Map<string, Project>;
+  showDate?: boolean;
   emptyAction?: React.ReactNode;
 }) {
   if (tasks.length === 0 && !emptyAction) return null;
   const buckets = groupTasks(tasks, group, projectMap);
 
   return (
-    <section className="space-y-1.5">
+    <section className="enter-rise space-y-2">
       <div className="flex items-baseline gap-2">
         <h2 className={`text-lg font-semibold ${accent}`}>{title}</h2>
-        <span className="text-xxs text-kumo-placeholder tabular-nums">{count}</span>
+        <span className="text-2xs text-kumo-placeholder tabular-nums">{count}</span>
       </div>
       {tasks.length === 0 ? (
         <div className="text-xs text-kumo-subtle py-1">{emptyAction ?? "Nothing here."}</div>
       ) : (
-        <div className="border border-kumo-line rounded-md overflow-hidden bg-kumo-base">
+        <div className="panel divide-y divide-kumo-hairline">
           {buckets.map((bucket) => (
-            <div key={bucket.key}>
+            <div key={bucket.key} className="py-1.5 first:pt-0 last:pb-0">
               {group !== "none" && (
-                <div className="px-3 py-1 border-b border-kumo-hairline bg-kumo-tint/40 flex items-center gap-1.5 text-xxs">
-                  {group === "project" && bucket.project ? (
-                    <>
-                      <ProjectIcon color={bucket.project.color} icon={bucket.project.icon} size={10} />
-                      <ProjectKey project={bucket.project} className="shrink-0" />
-                      <span className="text-kumo-subtle truncate">{bucket.project.name}</span>
-                    </>
-                  ) : (
-                    <span className={group === "project" ? "text-kumo-placeholder" : "text-kumo-subtle"}>
-                      {bucket.label}
-                    </span>
-                  )}
-                  <span className="text-kumo-placeholder ml-auto tabular-nums">{bucket.tasks.length}</span>
-                </div>
+                <ProjectGroupHeader
+                  project={group === "project" ? bucket.project : undefined}
+                  label={bucket.label}
+                  count={bucket.tasks.length}
+                />
               )}
               {bucket.tasks.map((t) => (
                 <TaskRow
@@ -263,6 +261,7 @@ function Section({
                   task={t}
                   project={t.projectId ? projectMap.get(t.projectId) : undefined}
                   showProject={group !== "project"}
+                  showDate={showDate}
                 />
               ))}
             </div>

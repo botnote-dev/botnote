@@ -1,4 +1,5 @@
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
+import { useEffect, useRef, useState } from "react";
 import { useUpdateEntity } from "../../api/hooks";
 import type { Entity } from "../../api/types";
 import { StatusCircle, STATUS_LABEL, TASK_STATUS_OPTIONS } from "./icons";
@@ -17,6 +18,14 @@ export function StatusPickerButton({
   onStatusChange?: (status: string) => void;
 }) {
   const update = useUpdateEntity();
+
+  // The tick pops when this task becomes done, never for one that already was.
+  const previous = useRef(task.status);
+  const [justDone, setJustDone] = useState(false);
+  useEffect(() => {
+    if (previous.current !== task.status) setJustDone(task.status === "done");
+    previous.current = task.status;
+  }, [task.status]);
 
   const setStatus = (status: string) => {
     if (task.status === status) return;
@@ -49,7 +58,9 @@ export function StatusPickerButton({
             title={`Change status (${STATUS_LABEL[task.status] ?? task.status})`}
             aria-label="Change status"
           >
-            <StatusCircle status={task.status} size={size} />
+            <span className={`inline-flex ${justDone ? "tick-pop" : ""}`}>
+              <StatusCircle status={task.status} size={size} />
+            </span>
           </button>
         }
       />

@@ -1,4 +1,3 @@
-import { Badge } from "@cloudflare/kumo/components/badge";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Checkbox } from "@cloudflare/kumo/components/checkbox";
@@ -6,7 +5,6 @@ import { Combobox } from "@cloudflare/kumo/components/combobox";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Input } from "@cloudflare/kumo/components/input";
 import { Link } from "@cloudflare/kumo/components/link";
-import { Loader } from "@cloudflare/kumo/components/loader";
 import { Meter } from "@cloudflare/kumo/components/meter";
 import { Select } from "@cloudflare/kumo/components/select";
 import { SensitiveInput } from "@cloudflare/kumo/components/sensitive-input";
@@ -20,7 +18,6 @@ import {
   CheckCircleIcon,
   CheckIcon,
   DotsThreeIcon,
-  GearSixIcon,
   InfoIcon,
   KeyIcon,
   PlugIcon,
@@ -32,7 +29,7 @@ import {
   WarningCircleIcon,
   WarningIcon,
   type Icon
-} from "@phosphor-icons/react";
+} from "../icons";
 import {
   useEffect,
   useId,
@@ -52,6 +49,7 @@ import { browserTimezone } from "../components/onboarding/useFirstRun";
 import { ConnectSection } from "../components/onboarding/ConnectSection";
 import { CopyLine } from "../components/onboarding/FirstRunGuide";
 import { SelectField } from "../components/SelectField";
+import { ListSkeleton } from "../components/Skeleton";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { usePageTitle } from "../lib/pageTitle";
 import { api, type AccountUser, type Invite, type Member } from "../api/client";
@@ -81,7 +79,8 @@ import {
 
 const MAX_EMBEDDING_BACKFILL = 100000;
 
-const CARD = "rounded-lg border border-kumo-line bg-kumo-base";
+// Every card on these pages keeps its content 20px from the edge (px-5).
+const CARD = "rounded-xl border border-kumo-line bg-kumo-base";
 
 const SECTIONS = [
   { id: "account", label: "Account", icon: UserIcon, content: AccountSection },
@@ -116,27 +115,25 @@ export function SettingsPage() {
           aria-label="Settings"
           className="flex w-full shrink-0 flex-col gap-4 overflow-y-auto border-r border-kumo-line bg-kumo-base p-3 md:w-48 lg:w-52"
         >
-          <div className="flex items-center gap-2 px-3 pt-3 text-lg font-semibold">
-            <GearSixIcon size={18} className="text-kumo-brand" /> Settings
-          </div>
-          <div className="space-y-1">
+          <div className="px-3 pt-3 text-lg font-semibold">Settings</div>
+          <div className="space-y-0.5">
             {SECTIONS.map((item) => (
               <RouterLink
                 key={item.id}
                 to={`/settings/${item.id}`}
                 aria-current={current === item ? "page" : undefined}
                 className={cn(
-                  "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm md:min-h-9",
+                  "flex min-h-11 items-center gap-2.5 rounded-md px-3 text-sm transition-colors md:min-h-9",
                   current === item ? "bg-kumo-brand-tint font-medium text-kumo-link" : "hover:bg-kumo-tint"
                 )}
               >
-                <item.icon size={17} />
+                <item.icon size={16} className={current === item ? undefined : "text-kumo-subtle"} />
                 {item.label}
                 {mobile && <CaretRightIcon className="ml-auto" />}
               </RouterLink>
             ))}
           </div>
-          <footer className="mt-auto space-y-2 border-t border-kumo-line p-3 text-xs text-kumo-subtle">
+          <footer className="mt-auto space-y-1.5 p-3 text-2xs text-kumo-subtle">
             <div>botnote {health && `v${health.version}`}</div>
             <div className="flex flex-wrap gap-x-3">
               <Link href="https://botnote.net/docs" target="_blank" rel="noreferrer">
@@ -251,17 +248,21 @@ function AccountSection() {
     <>
       {who?.user && <ProfileCard key={who.user.id} account={who.user} />}
       {hasSession && (
-        <div className="border-t border-kumo-line pt-5">
+        <section className={cn(CARD, "flex items-center justify-between gap-4 px-5 py-4")}>
+          <div>
+            <h2 className="text-sm font-medium">This browser</h2>
+            <p className="mt-0.5 text-xs text-kumo-subtle">Other browsers and API tokens stay signed in.</p>
+          </div>
           <Button
             variant="secondary-destructive"
-            icon={<SignOutIcon size={13} />}
+            icon={<SignOutIcon size={14} />}
             disabled={busy}
             onClick={onLogout}
             className="shrink-0"
           >
             Log out
           </Button>
-        </div>
+        </section>
       )}
     </>
   );
@@ -281,7 +282,7 @@ function OneTimeValue({
   onDone: () => void;
 }) {
   return (
-    <section className={cn(CARD, "space-y-3 p-3")}>
+    <section className={cn(CARD, "space-y-3 px-5 py-4")}>
       <div className="flex items-center justify-between gap-2">
         <p role="status" className="text-sm font-medium">
           Copy this {kind} now. It won’t be shown again.
@@ -305,6 +306,8 @@ function MembersSection() {
   const [error, setError] = useState<string | null>(null);
 
   const canManage = me?.role === "owner" || me?.role === "admin";
+
+  const hasMenus = canManage && (members?.length ?? 0) > 1;
 
   async function load(manage: boolean) {
     const [m, i] = await Promise.all([
@@ -376,22 +379,21 @@ function MembersSection() {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">Members</h2>
-      <p className="text-sm text-kumo-subtle">
-        Members can see shared projects. Your private projects stay private.
-      </p>
+      <div>
+        <h2 className="text-base font-semibold">Members</h2>
+        <p className="mt-0.5 text-xs text-kumo-subtle">
+          Members can see shared projects. Your private projects stay private.
+        </p>
+      </div>
       {error && <Notice tone="error">{error}</Notice>}
 
-      <div className={cn(CARD, "overflow-hidden")}>
-        {!members && (
-          <div className="flex items-center gap-2 px-4 py-3 text-xs text-kumo-subtle">
-            <Loader size="sm" /> Loading…
-          </div>
-        )}
-        {members?.map((m) => (
+      {!members && !error && <ListSkeleton rows={2} label="Loading members" />}
+      {members && (
+      <div className={cn(CARD, "divide-y divide-kumo-hairline overflow-hidden")}>
+        {members.map((m) => (
           <div
             key={m.id}
-            className="grid grid-cols-[auto_1fr_4.5rem_2.25rem] items-center gap-2 border-b border-kumo-hairline px-3 py-3 last:border-b-0"
+            className="flex items-center gap-3 px-5 py-3"
           >
             <MemberAvatar id={m.id} name={m.name} size={28} />
             <div className="min-w-0 flex-1">
@@ -401,10 +403,9 @@ function MembersSection() {
               </div>
               <div className="text-xs text-kumo-subtle wrap-anywhere">{m.email}</div>
             </div>
-            <Badge variant="secondary" className="justify-self-start text-xs capitalize">
-              {m.role}
-            </Badge>
-            <div className="w-9">
+            <span className="shrink-0 text-xs capitalize text-kumo-subtle">{m.role}</span>
+            {/* The slot stays on rows without a menu, so the roles share one edge. */}
+            <div className={cn("-mr-2 w-9 shrink-0", !hasMenus && "hidden")}>
               {canManage && m.id !== me?.id && (me?.role === "owner" || m.role === "member") && (
                 <DropdownMenu>
                   <DropdownMenu.Trigger
@@ -440,10 +441,11 @@ function MembersSection() {
           </div>
         ))}
       </div>
+      )}
 
       {canManage && (
         <form onSubmit={onInvite} className={cn(CARD, "overflow-hidden")}>
-          <div className="space-y-3 px-4 py-3">
+          <div className="space-y-3 px-5 py-4">
             <div className="flex flex-col gap-2 @lg:flex-row @lg:items-end">
               <Field
                 label="Limit invite to email (optional)"
@@ -470,7 +472,7 @@ function MembersSection() {
             {fresh && <OneTimeValue kind="link" value={fresh.url} onDone={() => setFresh(null)} />}
             {invites.length > 0 && (
               <div className="space-y-1.5">
-                <div className="text-xxs font-medium tracking-wider text-kumo-subtle uppercase">
+                <div className="text-2xs font-medium text-kumo-subtle">
                   Open invites
                 </div>
                 {invites.map((i) => (
@@ -588,14 +590,16 @@ function ProfileCard({ account }: { account: AccountUser }) {
   return (
     <section className={cn(CARD, "overflow-hidden")}>
       <div className="space-y-5 p-5">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <MemberAvatar id={user.id} name={user.name} size={48} />
-          <div className="min-w-0 flex-1">
-            <div className="text-lg font-semibold wrap-anywhere">{user.name}</div>
+          <div className="min-w-0 flex-1 basis-48">
+            <div className="text-base font-semibold wrap-anywhere">{user.name}</div>
             <div className="text-sm text-kumo-subtle wrap-anywhere">
               {user.email} · {user.role}
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={pictureInput}
                 type="file"
@@ -647,9 +651,12 @@ function ProfileCard({ account }: { account: AccountUser }) {
             Save name
           </Button>
         </form>
-        <details className="border-t border-kumo-line pt-4">
-          <summary className="cursor-pointer text-sm font-medium">Change password</summary>
-          <form onSubmit={onSave} className="mt-4 max-w-[340px] space-y-3 @2xl:max-w-2xl">
+        <details className="group border-t border-kumo-hairline pt-4">
+          <summary className="-mx-2 flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium transition-colors hover:bg-kumo-tint [&::-webkit-details-marker]:hidden">
+            Change password
+            <CaretRightIcon size={14} className="text-kumo-subtle transition-transform group-open:rotate-90" />
+          </summary>
+          <form onSubmit={onSave} className="mt-3 max-w-[340px] space-y-3 @2xl:max-w-2xl">
             <div className="grid max-w-2xl items-start gap-3 @2xl:grid-cols-2">
               <Field label="Current password" htmlFor="current-password">
                 <Input
@@ -752,15 +759,15 @@ function WorkspaceSection() {
     <>
       {error && <Notice tone="error">{errorText(error)}</Notice>}
       {data && (
-        <form onSubmit={save} className={cn(CARD, "divide-y divide-kumo-line px-5")}>
-          <div className="grid items-center gap-3 py-5 @2xl:grid-cols-2">
+        <form onSubmit={save} className={cn(CARD, "divide-y divide-kumo-hairline px-5")}>
+          <div className="grid items-center gap-3 py-4 @2xl:grid-cols-2">
             <div>
-              <label className="font-medium" htmlFor="workspace-zone">
+              <label className="text-sm font-medium" htmlFor="workspace-zone">
                 Timezone
               </label>
-              <p className="mt-1 text-xs text-kumo-subtle">Used for recurring tasks.</p>
+              <p className="mt-0.5 text-xs text-kumo-subtle">Used for recurring tasks.</p>
             </div>
-            <div className="min-w-0 max-w-[360px]">
+            <div className="w-full min-w-0 max-w-80 @2xl:justify-self-end">
               {zones.length ? (
                 <Combobox<string>
                   items={zones}
@@ -806,10 +813,10 @@ function WorkspaceSection() {
               )}
             </div>
           </div>
-          <div className="grid items-center gap-3 py-5 @2xl:grid-cols-2">
+          <div className="grid items-center gap-3 py-4 @2xl:grid-cols-2">
             <div>
-              <div className="font-medium">Content language</div>
-              <p className="mt-1 text-xs text-kumo-subtle">
+              <div className="text-sm font-medium">Content language</div>
+              <p className="mt-0.5 text-xs text-kumo-subtle">
                 Applies to new agent entries, not the interface.
               </p>
             </div>
@@ -818,7 +825,7 @@ function WorkspaceSection() {
               value={language ?? currentLanguage}
               disabled={!canManage || update.isPending}
               onChange={setLanguage}
-              className="max-w-60"
+              className="w-full max-w-80 @2xl:justify-self-end"
               options={[
                 { value: NO_LANGUAGE, label: "Agent decides" },
                 ...CONTENT_LANGUAGE_OPTIONS.map(([value, label]) => ({ value, label }))
@@ -955,7 +962,7 @@ function EmbeddingSection() {
   const embeddedPercent =
     data && data.totalCount > 0 ? Math.round((data.embeddedCount / data.totalCount) * 100) : 0;
   const canBackfill = Boolean(data?.effectiveEnabled && data.missingCount > 0);
-  if (me === undefined || isLoading) return <Loader />;
+  if (me === undefined || isLoading) return <ListSkeleton rows={4} label="Loading search settings" />;
   if (!isOwner) {
     return (
       <div className={cn(CARD, "p-5 text-sm text-kumo-subtle")}>
@@ -1068,7 +1075,7 @@ function EmbeddingSection() {
                     type="button"
                     onClick={() => setModel(option.id)}
                     className={cn(
-                      "rounded-md border px-2 py-0.5 text-xxs",
+                      "rounded-md border px-2 py-0.5 text-2xs transition-colors",
                       model.trim() === option.id
                         ? "border-kumo-brand text-kumo-default"
                         : "border-kumo-line text-kumo-subtle hover:text-kumo-default"
@@ -1120,7 +1127,7 @@ function EmbeddingSection() {
                     : "Enter the key for the new one."}
                 </p>
               )}
-              <div className="flex items-center justify-between gap-3 text-xxs text-kumo-subtle">
+              <div className="flex items-center justify-between gap-3 text-2xs text-kumo-subtle">
                 <span>
                   {preset.keyOptional
                     ? "Optional for this endpoint. Stored on the server, never displayed again."
@@ -1149,7 +1156,7 @@ function EmbeddingSection() {
             <Button
               type="submit"
               variant="primary"
-              icon={<CheckIcon size={12} weight="bold" />}
+              icon={<CheckIcon size={14} />}
               disabled={!changed || update.isPending || model.trim().length === 0 || localModelInvalid}
             >
               {update.isPending ? "Saving..." : "Save changes"}
@@ -1166,7 +1173,7 @@ function EmbeddingSection() {
       )}
       {data.effectiveEnabled && (
         <section className={cn(CARD, "space-y-4 p-5")}>
-          <h2 className="text-lg font-semibold">Search index</h2>
+          <h2 className="text-base font-semibold">Search index</h2>
           <Meter label={`${data.embeddedCount} of ${data.totalCount} indexed`} value={embeddedPercent} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm text-kumo-subtle">
@@ -1276,11 +1283,11 @@ function TokensSection() {
       {deleteError && <Notice tone="error">{deleteError}</Notice>}
       {create.error && <Notice tone="error">{errorText(create.error)}</Notice>}
 
-      <div className="space-y-1.5">
-        <form onSubmit={onCreate} className="flex flex-col gap-2 @md:flex-row">
+      <section className={cn(CARD, "divide-y divide-kumo-hairline overflow-hidden")}>
+        <form onSubmit={onCreate} className="flex flex-col gap-2 px-5 py-4 @md:flex-row">
           <Input
             aria-label="Token name"
-            className="w-full @md:max-w-xs"
+            className="w-full @md:flex-1"
             placeholder="Token name"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -1288,30 +1295,22 @@ function TokensSection() {
           <Button
             type="submit"
             variant="primary"
-            icon={<PlusIcon size={12} weight="bold" />}
+            icon={<PlusIcon size={14} />}
             disabled={!name.trim() || create.isPending}
           >
             {create.isPending ? "Generating…" : "Generate"}
           </Button>
         </form>
-      </div>
-
-      <div className={cn(CARD, "divide-y divide-kumo-hairline overflow-hidden")}>
-        {isLoading && (
-          <div className="flex items-center gap-2 p-3 text-xs text-kumo-subtle">
-            <Loader size={12} /> Loading…
-          </div>
-        )}
         {!isLoading && (!tokens || tokens.length === 0) && (
-          <div className="p-4 text-center text-xs text-kumo-placeholder">No tokens yet.</div>
+          <p className="px-5 py-4 text-xs text-kumo-subtle">No tokens yet. Name one after the client that will use it.</p>
         )}
         {tokens?.map((t) => {
           const connectedApp = t.kind === "oauth";
           return (
-            <div key={t.id} className="flex items-center gap-3 px-3 py-2">
+            <div key={t.id} className="flex items-center gap-3 px-5 py-2.5">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm text-kumo-default">{t.name}</div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xxs text-kumo-subtle">
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-2xs text-kumo-subtle">
                   {connectedApp ? (
                     <span>connected app</span>
                   ) : (
@@ -1338,13 +1337,13 @@ function TokensSection() {
                 title={deletingId === t.id ? "Revoking" : connectedApp ? "Disconnect" : "Revoke"}
                 loading={deletingId === t.id}
                 disabled={deletingId !== null}
-                className="shrink-0 text-kumo-subtle hover:text-kumo-danger"
+                className="-mr-2 shrink-0 text-kumo-subtle hover:text-kumo-danger"
                 onClick={() => onRevoke(t.id, t.name, connectedApp)}
               />
             </div>
           );
         })}
-      </div>
+      </section>
     </>
   );
 }

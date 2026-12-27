@@ -15,7 +15,7 @@ import {
   TrayIcon,
   UsersIcon,
   type Icon
-} from "@phosphor-icons/react";
+} from "../icons";
 import { useEffect, useMemo, type ReactNode } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useMe, useNotificationCount, useProjects, useTrash } from "../api/hooks";
@@ -103,7 +103,7 @@ export function ProjectsSidebar() {
                   <span
                     aria-label={`${inbox?.unread} unread${inbox?.decisions ? `, ${inbox.decisions} waiting for your decision` : ""}`}
                     className={cn(
-                      "ml-auto rounded-full px-1.5 text-xxs font-medium tabular-nums leading-4",
+                      "ml-auto rounded-full px-1.5 text-2xs font-medium tabular-nums leading-4",
                       inbox?.decisions
                         ? "bg-kumo-warning-tint text-kumo-warning"
                         : "bg-kumo-brand-tint text-kumo-link"
@@ -238,7 +238,7 @@ export function ProjectsSidebar() {
         </Sidebar.Group>
       </Sidebar.Content>
 
-      <div className="shrink-0 border-t border-kumo-line px-3.5 py-2">
+      <div className="shrink-0 px-3.5 py-2">
         <Sidebar.Menu>
           <NavItem to="/trash" icon={TrashIcon} label="Trash" active={isActive("/trash")}>
             {trashCount > 0 && (
@@ -285,8 +285,10 @@ function ProjectItem({ project, active }: { project: Project; active: boolean })
         title={archived ? `${project.name} (archived)` : project.name}
         className={cn(ACTIVE_ITEM, "pl-3")}
       >
-        <ProjectKey project={project} className="w-[5ch] shrink-0 text-xxs" />
-        <span className="flex-1 truncate text-xs text-kumo-subtle" title={project.name}>{project.name}</span>
+        <span className="flex min-w-0 flex-1 items-baseline gap-3">
+          <ProjectKey project={project} className="w-[5ch] shrink-0 text-2xs" />
+          <span className="min-w-0 flex-1 truncate text-xs text-kumo-subtle" title={project.name}>{project.name}</span>
+        </span>
         {project.visibility === "shared" && (
           <UsersIcon size={11} className="ml-auto shrink-0 text-kumo-placeholder" aria-label="Shared" />
         )}

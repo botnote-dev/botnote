@@ -1,5 +1,5 @@
 import { Button } from "@cloudflare/kumo/components/button";
-import { PlusIcon } from "@phosphor-icons/react";
+import { PlusIcon } from "../../icons";
 import { format, isToday } from "date-fns";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useProjects, useTasksRange, useUpdateEntity } from "../../api/hooks";
@@ -138,7 +138,7 @@ function DayCell({
         dropTarget
           ? "bg-kumo-brand-tint ring-2 ring-inset ring-kumo-brand"
           : today
-            ? "bg-kumo-brand-tint/40"
+            ? "bg-kumo-brand-tint/25"
             : "bg-kumo-base"
       }`}
       onDragOver={(e) => {
@@ -163,7 +163,7 @@ function DayCell({
             className="group/day flex min-w-0 items-baseline gap-1.5"
           >
             <span
-              className={`text-xxs uppercase tracking-wider ${today ? "text-kumo-brand font-semibold" : "text-kumo-subtle"}`}
+              className={`text-2xs uppercase tracking-wider ${today ? "text-kumo-brand font-semibold" : "text-kumo-subtle"}`}
             >
               {format(day, "EEE")}
             </span>
@@ -186,7 +186,7 @@ function DayCell({
             onClick={() => openModal({ kind: "quick-create" })}
           />
         </div>
-        <div className="flex h-4 items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-xxs tabular-nums" title={progress.detail}>
+        <div className="flex h-4 items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-2xs tabular-nums" title={progress.detail}>
           {progress.planned > 0 ? (
             <span className={progress.complete ? "text-kumo-success font-medium" : "text-kumo-subtle"}>
               {progress.label}
@@ -203,7 +203,7 @@ function DayCell({
           )}
         </div>
       </header>
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-1 space-y-px">
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin space-y-0.5 p-1.5">
         {open.map((t) => (
           <TaskChip
             key={t.id}

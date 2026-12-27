@@ -1,6 +1,6 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
-import { TrashIcon } from "@phosphor-icons/react";
+import { TrashIcon } from "../../icons";
 import { format } from "date-fns";
 import { useUpdateEntity } from "../../api/hooks";
 import type { Entity, Priority, Project } from "../../api/types";
@@ -27,13 +27,16 @@ export function TaskRow({
   project,
   showProject = true,
   compact = false,
-  draggable = false
+  draggable = false,
+  showDate = true
 }: {
   task: Entity;
   project?: Project;
   showProject?: boolean;
   compact?: boolean;
   draggable?: boolean;
+  /** Off where the heading already says the day, so the column does not repeat it. */
+  showDate?: boolean;
 }) {
   const drawer = useDrawer();
   const update = useUpdateEntity();
@@ -66,14 +69,14 @@ export function TaskRow({
             }
           : undefined
       }
-      className={`group flex cursor-pointer gap-2 border-b border-kumo-hairline px-3 transition-colors hover:bg-kumo-tint ${
+      className={`group flex cursor-pointer gap-2 rounded-md px-2 transition-colors hover:bg-kumo-tint ${
         compact
           ? "h-7 items-center text-xs"
-          : "items-start py-2 text-sm sm:h-10 sm:items-center sm:py-0"
+          : "items-start py-2 text-sm sm:h-9 sm:items-center sm:py-0"
       } ${draggable ? "active:cursor-grabbing" : ""}`}
       onClick={() => drawer.open(task.id)}
     >
-      <StatusPickerButton task={task} className={compact ? "" : "mt-[3px] sm:mt-0"} />
+      <StatusPickerButton task={task} className={compact ? "" : "max-sm:mt-px"} />
 
       <div className={compact ? "contents" : "min-w-0 flex-1 sm:contents"}>
         <span className={`flex min-w-0 items-center gap-2 sm:order-2 ${compact ? "flex-1" : "sm:flex-1"}`}>
@@ -93,20 +96,20 @@ export function TaskRow({
           }
         >
           {!compact && (
-            <span title={idLabel ?? undefined} className="shrink-0 truncate font-mono text-xxs tabular-nums text-kumo-subtle max-sm:empty:hidden sm:order-1 sm:w-[10ch]">
+            <span title={idLabel ?? undefined} className="shrink-0 truncate font-mono text-2xs tabular-nums text-kumo-subtle max-sm:empty:hidden sm:order-1 sm:w-[10ch]">
               {idLabel}
             </span>
           )}
 
-          {visibleDate && (
+          {showDate && visibleDate && (
             <span
-              className={`text-xxs tabular-nums shrink-0 sm:order-6 ${compact ? "" : "sm:w-12"} ${overdue ? "text-kumo-danger font-medium" : "text-kumo-subtle"}`}
+              className={`text-2xs tabular-nums shrink-0 sm:order-6 ${compact ? "" : "sm:w-12"} ${overdue ? "text-kumo-danger font-medium" : "text-kumo-subtle"}`}
               title={`${visibleDateLabel} ${exactTime(visibleDate)}`}
             >
               {format(new Date(visibleDate), "MMM d")}
             </span>
           )}
-          {!visibleDate && !compact && <span aria-hidden className="hidden w-12 shrink-0 sm:order-6 sm:block" />}
+          {showDate && !visibleDate && !compact && <span aria-hidden className="hidden w-12 shrink-0 sm:order-6 sm:block" />}
 
           <DropdownMenu>
             <DropdownMenu.Trigger
@@ -147,7 +150,7 @@ export function TaskRow({
           )}
 
           {blocked && (
-            <Badge variant="warning" className="shrink-0 px-1.5 py-0 text-xxs sm:order-4">
+            <Badge variant="warning" className="shrink-0 px-1.5 py-0 text-2xs sm:order-4">
               <span title={`Blocked by ${task.blockedBy!.map((b) => `${b.ref} ${b.title}`).join(", ")}`}>
                 blocked
               </span>
@@ -169,16 +172,18 @@ export function TaskRow({
             ))}
 
           {showProject && project && compact && (
-            <span className="font-mono text-xxs text-kumo-subtle shrink-0 sm:order-3">{project.key}</span>
+            <span className="font-mono text-2xs text-kumo-subtle shrink-0 sm:order-3">{project.key}</span>
           )}
 
           {!compact && <AssigneeButton task={task} size={16} className="ml-auto sm:order-5 sm:ml-0" />}
         </div>
       </div>
 
+      {/* Ordered beside the title, so its hidden width reads as the title's own
+          slack and the last column stays flush with the edge of the list. */}
       <button
         type="button"
-        className={`shrink-0 p-1 -m-1 rounded text-kumo-subtle opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-kumo-danger-tint hover:text-kumo-danger sm:order-8 ${
+        className={`shrink-0 p-1 -m-1 rounded text-kumo-subtle opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-kumo-danger-tint hover:text-kumo-danger sm:order-2 ${
           // Touch screens have no hover, so the button would be an invisible
           // target eating title width; deleting stays available in the drawer.
           compact ? "" : "hidden sm:block"

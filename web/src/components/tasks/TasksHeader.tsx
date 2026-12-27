@@ -1,7 +1,7 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
-import { CaretLeftIcon, CaretRightIcon, FunnelIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, FunnelIcon } from "../../icons";
 import { format } from "date-fns";
 import { useProjects } from "../../api/hooks";
 import type { Project } from "../../api/types";
@@ -148,7 +148,7 @@ function ProjectFilter({
               }}
               className="gap-2"
             >
-              <span className="font-mono text-xxs text-kumo-subtle tabular-nums">{p.key}</span>
+              <span className="font-mono text-2xs text-kumo-subtle tabular-nums">{p.key}</span>
               <span className="truncate">{p.name}</span>
             </DropdownMenu.CheckboxItem>
           );

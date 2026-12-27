@@ -1,6 +1,6 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
-import { SortAscendingIcon } from "@phosphor-icons/react";
+import { SortAscendingIcon } from "../../icons";
 import { TASK_GROUP_LABEL, TASK_SORT_LABEL, type TaskGroup, type TaskSort } from "./sorting";
 
 export function ViewOptionsMenu({

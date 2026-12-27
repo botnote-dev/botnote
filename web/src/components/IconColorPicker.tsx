@@ -1,4 +1,4 @@
-import { CheckIcon } from "@phosphor-icons/react";
+import { CheckIcon } from "../icons";
 import { PROJECT_COLORS, PROJECT_ICONS } from "../lib/projectTheme";
 import { ProjectIcon } from "./ProjectIcon";
 
