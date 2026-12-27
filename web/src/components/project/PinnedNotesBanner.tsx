@@ -1,4 +1,4 @@
-import { PushPinIcon, XIcon } from "@phosphor-icons/react";
+import { PushPinIcon, XIcon } from "../../icons";
 import { Link } from "react-router-dom";
 import { useUpdateEntity } from "../../api/hooks";
 import type { Entity, Project } from "../../api/types";
@@ -19,7 +19,7 @@ export function PinnedNotesBanner({
       <div className="px-4 py-2 flex items-start gap-3">
         <div className="flex items-center gap-1.5 text-kumo-link shrink-0 pt-0.5">
           <PushPinIcon size={11} weight="fill" />
-          <span className="text-xxs uppercase tracking-wider font-semibold">
+          <span className="text-2xs uppercase tracking-wider font-semibold">
             Pinned · {notes.length}
           </span>
         </div>

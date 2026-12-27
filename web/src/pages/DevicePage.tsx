@@ -1,6 +1,6 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { Input } from "@cloudflare/kumo/components/input";
-import { CheckCircleIcon, ProhibitIcon, WarningIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, ProhibitIcon, WarningIcon } from "../icons";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";

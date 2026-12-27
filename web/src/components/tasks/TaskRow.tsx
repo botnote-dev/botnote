@@ -1,6 +1,6 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
-import { TrashIcon } from "@phosphor-icons/react";
+import { TrashIcon } from "../../icons";
 import { format } from "date-fns";
 import { useUpdateEntity } from "../../api/hooks";
 import type { Entity, Priority, Project } from "../../api/types";
@@ -76,7 +76,7 @@ export function TaskRow({
       } ${draggable ? "active:cursor-grabbing" : ""}`}
       onClick={() => drawer.open(task.id)}
     >
-      <StatusPickerButton task={task} className={compact ? "" : "mt-[3px] sm:mt-0"} />
+      <StatusPickerButton task={task} className={compact ? "" : "max-sm:mt-px"} />
 
       <div className={compact ? "contents" : "min-w-0 flex-1 sm:contents"}>
         <span className={`flex min-w-0 items-center gap-2 sm:order-2 ${compact ? "flex-1" : "sm:flex-1"}`}>
@@ -96,14 +96,14 @@ export function TaskRow({
           }
         >
           {!compact && (
-            <span title={idLabel ?? undefined} className="shrink-0 truncate font-mono text-xxs tabular-nums text-kumo-subtle max-sm:empty:hidden sm:order-1 sm:w-[10ch]">
+            <span title={idLabel ?? undefined} className="shrink-0 truncate font-mono text-2xs tabular-nums text-kumo-subtle max-sm:empty:hidden sm:order-1 sm:w-[10ch]">
               {idLabel}
             </span>
           )}
 
           {showDate && visibleDate && (
             <span
-              className={`text-xxs tabular-nums shrink-0 sm:order-6 ${compact ? "" : "sm:w-12"} ${overdue ? "text-kumo-danger font-medium" : "text-kumo-subtle"}`}
+              className={`text-2xs tabular-nums shrink-0 sm:order-6 ${compact ? "" : "sm:w-12"} ${overdue ? "text-kumo-danger font-medium" : "text-kumo-subtle"}`}
               title={`${visibleDateLabel} ${exactTime(visibleDate)}`}
             >
               {format(new Date(visibleDate), "MMM d")}
@@ -150,7 +150,7 @@ export function TaskRow({
           )}
 
           {blocked && (
-            <Badge variant="warning" className="shrink-0 px-1.5 py-0 text-xxs sm:order-4">
+            <Badge variant="warning" className="shrink-0 px-1.5 py-0 text-2xs sm:order-4">
               <span title={`Blocked by ${task.blockedBy!.map((b) => `${b.ref} ${b.title}`).join(", ")}`}>
                 blocked
               </span>
@@ -172,7 +172,7 @@ export function TaskRow({
             ))}
 
           {showProject && project && compact && (
-            <span className="font-mono text-xxs text-kumo-subtle shrink-0 sm:order-3">{project.key}</span>
+            <span className="font-mono text-2xs text-kumo-subtle shrink-0 sm:order-3">{project.key}</span>
           )}
 
           {!compact && <AssigneeButton task={task} size={16} className="ml-auto sm:order-5 sm:ml-0" />}

@@ -1,5 +1,5 @@
 import { Button } from "@cloudflare/kumo/components/button";
-import { CheckCircleIcon, ProhibitIcon, WarningIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, ProhibitIcon, WarningIcon } from "../icons";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AuthHeader } from "../components/BrandLink";
@@ -75,7 +75,7 @@ function Fact({ label, value, note }: { label: string; value: string; note?: str
         <dt className="shrink-0 text-xs text-kumo-subtle">{label}</dt>
         <dd className="min-w-0 break-all text-right text-xs font-medium text-kumo-default">{value}</dd>
       </div>
-      {note && <p className="mt-1 text-right text-xxs leading-relaxed text-kumo-subtle">{note}</p>}
+      {note && <p className="mt-1 text-right text-2xs leading-relaxed text-kumo-subtle">{note}</p>}
     </div>
   );
 }

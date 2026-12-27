@@ -1,11 +1,11 @@
 import { Button } from "@cloudflare/kumo/components/button";
-import { PlusIcon, TrayIcon } from "@phosphor-icons/react";
+import { PlusIcon, TrayIcon } from "../icons";
 import { useMemo } from "react";
 import type { Entity, Project } from "../api/types";
 import { useProjects, useTasksRange } from "../api/hooks";
 import { EmptyState } from "../components/EmptyState";
 import { ListSkeleton } from "../components/Skeleton";
-import { ProjectIcon, ProjectKey } from "../components/ProjectIcon";
+import { ProjectGroupHeader } from "../components/ProjectGroupHeader";
 import { AssigneeFilter } from "../components/tasks/AssigneeFilter";
 import { TaskRow } from "../components/tasks/TaskRow";
 import { projectLookup } from "../components/tasks/utils";
@@ -69,18 +69,7 @@ export function BacklogPage() {
                 key={projectId ?? "_none"}
                 className="panel"
               >
-                <div className="flex h-7 items-center gap-1.5 px-2 text-xxs">
-                  {project ? (
-                    <>
-                      <ProjectIcon color={project.color} icon={project.icon} size={10} />
-                      <ProjectKey project={project} className="shrink-0" />
-                      <span className="text-kumo-subtle truncate">{project.name}</span>
-                    </>
-                  ) : (
-                    <span className="text-kumo-placeholder">no project</span>
-                  )}
-                  <span className="text-kumo-placeholder ml-auto tabular-nums">{tasks.length}</span>
-                </div>
+                <ProjectGroupHeader project={project} count={tasks.length} />
                 {tasks.map((task) => (
                   <TaskRow
                     key={task.id}

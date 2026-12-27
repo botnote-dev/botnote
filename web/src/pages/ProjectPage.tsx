@@ -9,7 +9,7 @@ import {
   LockIcon,
   SlidersHorizontalIcon,
   UsersIcon
-} from "@phosphor-icons/react";
+} from "../icons";
 import { useMemo } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useMe, useProjectByKey, useProjectTasks } from "../api/hooks";

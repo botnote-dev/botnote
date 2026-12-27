@@ -8,7 +8,7 @@ import {
   SquaresFourIcon,
   KanbanIcon,
   XIcon
-} from "@phosphor-icons/react";
+} from "../icons";
 import { useState, type ComponentProps } from "react";
 import { Link } from "react-router-dom";
 import { useFeedback, useProjects, useRecent, useTasksRange, useUpdateEntity } from "../api/hooks";
@@ -79,7 +79,7 @@ export function OverviewPage() {
         <section className="space-y-5">
           <div className="mb-3 flex items-baseline gap-2">
             <h2 className="text-lg font-semibold text-kumo-default">Projects</h2>
-            <span className="text-xxs tabular-nums text-kumo-placeholder">{projects?.length ?? 0}</span>
+            <span className="text-2xs tabular-nums text-kumo-placeholder">{projects?.length ?? 0}</span>
           </div>
           {projects && projects.length === 0 ? (
             <EmptyState icon={KanbanIcon} title="No projects yet.">
@@ -129,7 +129,7 @@ export function OverviewPage() {
                       >
                         {displayTitle(e)}
                       </div>
-                      <div className="text-xxs text-kumo-subtle mt-0.5">
+                      <div className="text-2xs text-kumo-subtle mt-0.5">
                         {project ? project.key : "—"} · <Timestamp value={e.createdAt} /> ·{" "}
                         <span>{actorText(e)}</span>
                       </div>
@@ -196,7 +196,7 @@ function FeedbackSection() {
             <button
               type="button"
               aria-pressed={!category}
-              className={`h-6 px-2.5 text-xxs rounded-full border transition-colors ${
+              className={`h-6 px-2.5 text-2xs rounded-full border transition-colors ${
                 !category
                   ? "bg-kumo-brand-tint text-kumo-link border-kumo-brand/30"
                   : "bg-kumo-base text-kumo-subtle border-kumo-line hover:text-kumo-default"
@@ -210,7 +210,7 @@ function FeedbackSection() {
                 key={c}
                 type="button"
                 aria-pressed={category === c}
-                className={`h-6 px-2.5 text-xxs rounded-full border capitalize transition-colors ${
+                className={`h-6 px-2.5 text-2xs rounded-full border capitalize transition-colors ${
                   category === c
                     ? CATEGORY_STYLE[c].chip
                     : "bg-kumo-base text-kumo-subtle border-kumo-line hover:text-kumo-default"
@@ -240,7 +240,7 @@ function FeedbackSection() {
                   >
                     <Badge
                       variant={CATEGORY_STYLE[cat].badge}
-                      className="mt-0.5 h-5 shrink-0 px-1.5 py-0 text-xxs capitalize"
+                      className="mt-0.5 h-5 shrink-0 px-1.5 py-0 text-2xs capitalize"
                     >
                       {cat}
                     </Badge>
@@ -250,7 +250,7 @@ function FeedbackSection() {
                       >
                         {displayTitle(f)}
                       </div>
-                      <div className="text-xxs text-kumo-subtle mt-0.5">
+                      <div className="text-2xs text-kumo-subtle mt-0.5">
                         {tool && <span className="font-mono">{tool} · </span>}
                         {actorText(f)} · <Timestamp value={f.createdAt} />
                       </div>
@@ -314,7 +314,7 @@ function ProjectGroup({
         title={`${collapsed ? "Expand" : "Collapse"} ${PROJECT_STATUS_LABEL[status]}`}
       >
         {collapsed ? <CaretRightIcon size={12} /> : <CaretDownIcon size={12} />}
-        <span className="text-xxs font-medium tabular-nums">
+        <span className="text-2xs font-medium tabular-nums">
           {PROJECT_STATUS_LABEL[status]} <span className="text-kumo-placeholder">{projects.length}</span>
         </span>
       </button>
@@ -340,7 +340,7 @@ function ProjectCard({ project, counts }: { project: Project; counts?: { open: n
         <span className="truncate text-sm font-semibold" title={project.name}>
           {project.name}
         </span>
-        <span className="ml-auto max-w-[30%] shrink-0 truncate font-mono text-xxs text-kumo-subtle" title={project.key}>
+        <span className="ml-auto max-w-[30%] shrink-0 truncate font-mono text-2xs text-kumo-subtle" title={project.key}>
           {project.key}
         </span>
       </div>
@@ -354,7 +354,7 @@ function ProjectCard({ project, counts }: { project: Project; counts?: { open: n
             <span className="text-kumo-danger font-medium">{counts.overdue} overdue</span>
           )}
         </div>
-        <Timestamp value={project.updatedAt} className="shrink-0 text-xxs text-kumo-subtle" />
+        <Timestamp value={project.updatedAt} className="shrink-0 text-2xs text-kumo-subtle" />
       </div>
     </Link>
   );

@@ -9,8 +9,10 @@
   --text-color-kumo-brand: light-dark(#0a7e83, #3ebfc6);
   --text-color-kumo-link: light-dark(#00686c, #3ebfc6);
 
-  --text-xxs: 12px;
-  --text-xxs--line-height: 16px;
+  /* Named 2xs and not xxs so tailwind-merge (Kumo's cn) reads it as a size; it took
+     text-xxs for a colour and dropped it next to text-kumo-subtle. */
+  --text-2xs: 12px;
+  --text-2xs--line-height: 16px;
   --text-xs: 13px;
   --text-xs--line-height: 18px;
   --text-sm: 14px;
@@ -214,7 +216,7 @@
     @apply font-mono;
   }
   kbd {
-    @apply inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-xxs text-kumo-subtle border border-kumo-line bg-kumo-base rounded-sm;
+    @apply inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-2xs text-kumo-subtle border border-kumo-line bg-kumo-base rounded-sm;
     font-size: 11px;
     line-height: 1;
   }

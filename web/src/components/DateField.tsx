@@ -2,7 +2,7 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { DatePicker } from "@cloudflare/kumo/components/date-picker";
 import { Popover } from "@cloudflare/kumo/components/popover";
 import { cn } from "@cloudflare/kumo/utils";
-import { CalendarBlankIcon } from "@phosphor-icons/react";
+import { CalendarBlankIcon } from "../icons";
 import { format } from "date-fns";
 import { useId, useState, type ReactNode } from "react";
 import { detailDate } from "../lib/time";

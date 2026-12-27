@@ -1,7 +1,7 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Input } from "@cloudflare/kumo/components/input";
-import { CaretDownIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, MagnifyingGlassIcon } from "../icons";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useProjects, useSearch } from "../api/hooks";
@@ -157,7 +157,7 @@ export function SearchPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline gap-2 min-w-0">
                       {idLabel && (
-                        <span className="font-mono text-xxs text-kumo-placeholder tabular-nums shrink-0">
+                        <span className="font-mono text-2xs text-kumo-placeholder tabular-nums shrink-0">
                           {idLabel}
                         </span>
                       )}
@@ -166,7 +166,7 @@ export function SearchPage() {
                       </span>
                     </div>
                     <Snippet body={h.entity.body} query={q} />
-                    <div className="text-xxs text-kumo-placeholder mt-1 flex items-center gap-2">
+                    <div className="text-2xs text-kumo-placeholder mt-1 flex items-center gap-2">
                       {project && <span>{project.name}</span>}
                       <Timestamp value={h.entity.updatedAt} />
                     </div>

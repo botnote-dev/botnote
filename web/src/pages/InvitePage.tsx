@@ -1,6 +1,6 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { Input } from "@cloudflare/kumo/components/input";
-import { UserPlusIcon } from "@phosphor-icons/react";
+import { UserPlusIcon } from "../icons";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, type InviteInfo } from "../api/client";

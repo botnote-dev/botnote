@@ -1,7 +1,7 @@
 import { exactTime } from "../../lib/time";
 import { AssigneeButton } from "../tasks/Assignee";
 import { Button } from "@cloudflare/kumo/components/button";
-import { CaretLeftIcon, CaretRightIcon, PlusIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, PlusIcon } from "../../icons";
 import { format } from "date-fns";
 import { useState } from "react";
 import { useUpdateEntity } from "../../api/hooks";
@@ -114,8 +114,8 @@ function KanbanColumn({
         className={`group w-11 shrink-0 flex flex-col items-center gap-2 rounded-2xl border py-3 transition-colors hover:border-kumo-brand ${surface}`}
         {...dropProps}
       >
-        <StatusCircle status={status} size={12} />
-        <span className="text-xxs tabular-nums text-kumo-subtle">{tasks.length}</span>
+        <StatusCircle status={status} />
+        <span className="text-2xs tabular-nums text-kumo-subtle">{tasks.length}</span>
         <span className="text-xs font-semibold text-kumo-subtle [writing-mode:vertical-rl] group-hover:text-kumo-default">
           {label}
         </span>
@@ -130,12 +130,12 @@ function KanbanColumn({
       className={`w-72 shrink-0 md:w-auto md:min-w-64 md:max-w-[30rem] md:flex-1 md:shrink flex flex-col rounded-2xl border ${surface} transition-colors`}
       {...dropProps}
     >
-      <div className="flex h-10 shrink-0 items-center justify-between pl-4 pr-3">
-        <div className="flex items-center gap-2">
-          <StatusCircle status={status} size={12} />
+      <div className="flex h-10 shrink-0 items-center justify-between pl-[21px] pr-[18px]">
+        <div className="flex items-center gap-1.5">
+          <StatusCircle status={status} />
           <span className="text-xs font-semibold text-kumo-default">{label}</span>
           <span
-            className="text-xxs text-kumo-subtle tabular-nums"
+            className="text-xs text-kumo-subtle tabular-nums"
             title={`${tasks.length} ${label.toLowerCase()}`}
           >
             {tasks.length}
@@ -169,7 +169,7 @@ function KanbanColumn({
       </div>
       <div className="flex-1 overflow-y-auto scrollbar-thin space-y-2 px-2 pb-2 pt-0.5">
         {tasks.length === 0 ? (
-          <div className="text-xxs text-kumo-placeholder text-center py-4">No tasks</div>
+          <div className="text-2xs text-kumo-placeholder text-center py-4">No tasks</div>
         ) : (
           <>
             {limited.map((t) => (
@@ -217,13 +217,13 @@ function KanbanCard({ task, project }: { task: Entity; project: Project }) {
         e.dataTransfer.effectAllowed = "move";
       }}
       onClick={() => drawer.open(task.id)}
-      className="group bg-kumo-base border border-kumo-line rounded-lg p-3 shadow-xs cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow"
+      className="group rounded-lg border border-kumo-line bg-kumo-base p-3 shadow-xs cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow"
     >
       {task.parent && <ParentChip parent={task.parent} variant="line" className="mb-1" />}
       <div className="flex items-start gap-1.5">
-        <StatusPickerButton task={task} size={13} className="mt-0.5" />
+        <StatusPickerButton task={task} size={14} className="mt-px" />
         <span
-          className={`flex-1 min-w-0 text-sm leading-snug ${
+          className={`flex-1 min-w-0 text-sm ${
             // No strikethrough here: the Done column already says it, and a
             // whole column of struck text is unreadable.
             task.status === "done" || task.status === "rejected"
@@ -236,12 +236,14 @@ function KanbanCard({ task, project }: { task: Entity; project: Project }) {
           {displayTitle(task)}
         </span>
         {isRecurring(task) && (
-          <RecurrenceIcon size={11} className="text-kumo-subtle mt-0.5" />
+          <RecurrenceIcon size={14} className="mt-[3px] text-kumo-subtle" />
         )}
-        <PriorityIcon priority={task.priority} size={11} />
+        <span className="mt-[3px]">
+          <PriorityIcon priority={task.priority} />
+        </span>
       </div>
       {/* Key and date never wrap or shrink; long tags ellipsize instead. */}
-      <div className="mt-1.5 flex items-center gap-2 overflow-hidden text-xxs text-kumo-subtle">
+      <div className="mt-1.5 flex items-center gap-2 overflow-hidden text-2xs text-kumo-subtle">
         {idLabel && (
           <span className="font-mono tabular-nums shrink-0 whitespace-nowrap">{idLabel}</span>
         )}

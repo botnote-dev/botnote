@@ -11,7 +11,7 @@ import {
   TrayArrowDownIcon,
   UserPlusIcon,
   type Icon
-} from "@phosphor-icons/react";
+} from "../icons";
 import { useMemo, useState } from "react";
 import {
   useAddWorklogEntry,
@@ -113,7 +113,7 @@ export function InboxPage() {
           <div className="enter-rise space-y-4">
             {decisions.length > 0 && (
               <section aria-label="Needs your decision" className="space-y-2">
-                <h2 className="text-xxs font-medium uppercase tracking-wider text-kumo-warning">
+                <h2 className="text-2xs font-medium uppercase tracking-wider text-kumo-warning">
                   Needs your decision
                   <span className="ml-1.5 tabular-nums">{decisions.length}</span>
                 </h2>
@@ -124,7 +124,7 @@ export function InboxPage() {
             )}
             {days.map((day) => (
               <section key={day.label} aria-label={day.label}>
-                <h2 className="mb-1.5 text-xxs font-medium uppercase tracking-wider text-kumo-subtle">
+                <h2 className="mb-1.5 text-2xs font-medium uppercase tracking-wider text-kumo-subtle">
                   {day.label}
                 </h2>
                 <ul className="panel">
@@ -161,7 +161,7 @@ export function InboxPage() {
 function TaskLine({ item }: { item: NotificationItem }) {
   return (
     <div className="flex min-w-0 items-baseline gap-2">
-      <span className="shrink-0 font-mono text-xxs tabular-nums text-kumo-subtle">{item.entity.ref}</span>
+      <span className="shrink-0 font-mono text-2xs tabular-nums text-kumo-subtle">{item.entity.ref}</span>
       <span
         className={cn(
           "min-w-0 text-sm line-clamp-2 sm:line-clamp-1",
@@ -234,20 +234,20 @@ function InboxRow({
           )}
         </div>
         <div className="flex min-w-0 items-baseline gap-1.5 text-xs text-kumo-subtle">
-          <span className="shrink-0 font-mono text-xxs tabular-nums">{item.entity.ref}</span>
+          <span className="shrink-0 font-mono text-2xs tabular-nums">{item.entity.ref}</span>
           <span className="min-w-0 line-clamp-2 wrap-anywhere">{item.entity.title || "Untitled task"}</span>
         </div>
-        <Timestamp value={item.lastEventAt} className="mt-1 block text-xxs text-kumo-subtle sm:hidden" />
+        <Timestamp value={item.lastEventAt} className="mt-1 block text-2xs text-kumo-subtle sm:hidden" />
         {item.excerpt && (
           <div className="mt-1 line-clamp-2 text-xs text-kumo-placeholder">{item.excerpt}</div>
         )}
       </button>
       <div className="relative z-10 flex shrink-0 flex-col items-end gap-1 max-sm:empty:hidden">
-        <Timestamp value={item.lastEventAt} className="hidden text-xxs tabular-nums text-kumo-subtle sm:block" />
+        <Timestamp value={item.lastEventAt} className="hidden text-2xs tabular-nums text-kumo-subtle sm:block" />
         {!item.read && (
           <button
             type="button"
-            className="grid size-8 place-items-center rounded text-xxs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default sm:h-auto sm:w-auto sm:px-1 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+            className="grid size-8 place-items-center rounded text-2xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default sm:h-auto sm:w-auto sm:px-1 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
             title="Mark read"
             onClick={onMarkRead}
           >
@@ -323,7 +323,7 @@ function DecisionCard({ item, onOpen }: { item: NotificationItem; onOpen: () => 
             >
               Dismiss
             </Button>
-            <span className="ml-auto hidden text-xxs text-kumo-placeholder sm:inline">
+            <span className="ml-auto hidden text-2xs text-kumo-placeholder sm:inline">
               <kbd>{MOD_KEY}</kbd>+<kbd>Enter</kbd> to answer
             </span>
           </div>

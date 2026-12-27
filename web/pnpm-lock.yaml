@@ -35,6 +35,9 @@ importers:
       date-fns:
         specifier: ^4.4.0
         version: 4.4.0
+      kubai-icons-react:
+        specifier: 0.35.2
+        version: 0.35.2(react@18.3.1)
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -1258,6 +1261,14 @@ packages:
     resolution: {integrity: sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==}
     engines: {node: '>=6'}
     hasBin: true
+
+  kubai-icons-react@0.35.2:
+    resolution: {integrity: sha512-rS4jFcJ183crVOycJCsdyJ8gQ3Ta/ZW0pJ+YWcCWJP9ukAcRG+m2NwNHGAWAXeetwWPfmuxvRtKJQkOSQxOvKA==}
+    peerDependencies:
+      react: '>=18'
+
+  kubai-icons@0.35.2:
+    resolution: {integrity: sha512-6SY32qTrjiL23cJmdC+SXVR1Cq/c8C8OCcQ0H+TrWFeNsfz4eQJvjCIc3yMslaZrrcw+13erqymg9znnvyn01w==}
 
   lightningcss-android-arm64@1.32.0:
     resolution: {integrity: sha512-YK7/ClTt4kAK0vo6w3X+Pnm0D2cf2vPHbhOXdoNti1Ga0al1P4TBZhwjATvjNwLEBCnKvjJc2jQgHXH0NEwlAg==}
@@ -3043,6 +3054,13 @@ snapshots:
   jsesc@3.1.0: {}
 
   json5@2.2.3: {}
+
+  kubai-icons-react@0.35.2(react@18.3.1):
+    dependencies:
+      kubai-icons: 0.35.2
+      react: 18.3.1
+
+  kubai-icons@0.35.2: {}
 
   lightningcss-android-arm64@1.32.0:
     optional: true

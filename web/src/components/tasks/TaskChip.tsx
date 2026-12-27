@@ -1,10 +1,10 @@
-import { CaretDownIcon, CheckCircleIcon } from "@phosphor-icons/react";
+import { CaretDownIcon } from "../../icons";
 import { format } from "date-fns";
 import type { Entity, Project, VirtualOccurrence } from "../../api/types";
 import { useDrawer } from "../../hooks/useDrawer";
 import { displayTitle, isUntitled } from "../../lib/entityTitle";
 import { ParentChip, SubtaskProgress } from "./hierarchy";
-import { PriorityIcon, RecurrenceIcon } from "./icons";
+import { PriorityIcon, RecurrenceIcon, StatusCircle } from "./icons";
 import { StatusPickerButton } from "./StatusPickerButton";
 import { isRecurring, isTaskOverdue } from "./utils";
 
@@ -140,19 +140,19 @@ export function TaskChip({
       ) : (
         <div className="flex-1 min-w-0">
           <div className="flex items-start gap-1">
-            <StatusPickerButton task={task} size={11} className="mt-[2.5px]" />
+            <StatusPickerButton task={task} size={12} className="mt-0" />
             <span className={`flex-1 min-w-0 line-clamp-2 break-words leading-4 ${tone}`}>
               {displayTitle(task)}
             </span>
             {(task.subtasks || isRecurring(task) || task.priority !== "none") && (
-              <span className="mt-[2.5px] flex shrink-0 items-center gap-1">
+              <span className="mt-0.5 flex shrink-0 items-center gap-1">
                 {task.subtasks && <SubtaskProgress counts={task.subtasks} ringOnly />}
                 {isRecurring(task) && (
                   <span className="text-kumo-subtle" title="Repeats" role="img" aria-label="Repeats">
-                    <RecurrenceIcon size={11} />
+                    <RecurrenceIcon size={12} />
                   </span>
                 )}
-                {task.priority !== "none" && <PriorityIcon priority={task.priority} size={11} />}
+                {task.priority !== "none" && <PriorityIcon priority={task.priority} size={12} />}
               </span>
             )}
           </div>
@@ -191,9 +191,9 @@ export function ClosedTasksToggle({
       onClick={onToggle}
       aria-expanded={expanded}
       title={detail}
-      className="w-full flex items-center gap-1.5 px-1.5 py-1 rounded text-xxs text-kumo-subtle hover:bg-kumo-fill hover:text-kumo-default transition-colors"
+      className="w-full flex items-center gap-1.5 px-1.5 py-1 rounded text-2xs text-kumo-subtle hover:bg-kumo-fill hover:text-kumo-default transition-colors"
     >
-      <CheckCircleIcon size={12} weight="fill" className="shrink-0 text-kumo-success" />
+      <StatusCircle status="done" size={12} />
       <span className="flex-1 text-left tabular-nums">
         {rejected > 0 ? `${tasks.length} closed` : `${done} done`}
       </span>

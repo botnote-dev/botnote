@@ -7,7 +7,7 @@ import {
   MegaphoneIcon,
   TargetIcon,
   type Icon
-} from "@phosphor-icons/react";
+} from "../../icons";
 import { useEffect, useMemo, useState } from "react";
 import { useProjects, useSearch } from "../../api/hooks";
 import type { EntityKind, SearchHit } from "../../api/types";
@@ -95,7 +95,7 @@ export function SearchModal() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-baseline gap-2">
-                    <span className="shrink-0 text-xxs text-kumo-subtle">
+                    <span className="shrink-0 text-2xs text-kumo-subtle">
                       {kind.label} {idLabel ?? projectKey}
                     </span>
                     <span className="truncate text-sm text-kumo-default">

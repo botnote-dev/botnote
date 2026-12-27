@@ -1,5 +1,5 @@
 import { Button } from "@cloudflare/kumo/components/button";
-import { ArrowCounterClockwiseIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, TrashIcon, XIcon } from "../icons";
 import { useProjects, usePurgeEntity, useRestoreEntity, useTrash } from "../api/hooks";
 import { EmptyState } from "../components/EmptyState";
 import { KindBadge } from "../components/KindBadge";
@@ -69,7 +69,7 @@ export function TrashPage() {
                     >
                       {displayTitle(e)}
                     </div>
-                    <div className="text-xxs text-kumo-subtle mt-0.5">
+                    <div className="text-2xs text-kumo-subtle mt-0.5">
                       {project ? project.key : "—"} · deleted{" "}
                       {e.deletedAt ? <Timestamp value={e.deletedAt} /> : "—"} ·{" "}
                       <span className="opacity-70">{actorText(e)}</span>

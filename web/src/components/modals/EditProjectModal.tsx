@@ -123,7 +123,7 @@ export function EditProjectModal({ projectId }: { projectId: string }) {
               disabled={!canShare}
             />
             {!canShare && (
-              <div className="text-xxs text-kumo-subtle">
+              <div className="text-2xs text-kumo-subtle">
                 Only the person who owns this project can change who sees it.
               </div>
             )}

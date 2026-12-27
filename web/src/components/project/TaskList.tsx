@@ -1,5 +1,5 @@
 import { Button } from "@cloudflare/kumo/components/button";
-import { CaretDownIcon, PlusIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, PlusIcon } from "../../icons";
 import type { Entity, Project } from "../../api/types";
 import { useModals } from "../../state/modals";
 import { StatusCircle } from "../tasks/icons";
@@ -48,14 +48,17 @@ export function TaskList({
                   onClick={() => onToggleGroup(col.status)}
                   className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-kumo-tint"
                 >
-                  <CaretDownIcon
-                    size={10}
-                    className={`shrink-0 text-kumo-subtle transition-transform ${folded ? "-rotate-90" : ""}`}
-                  />
-                  <StatusCircle status={col.status} size={12} />
+                  {/* The chevron and the circle stand over the circle and key columns of the rows. */}
+                  <span className="grid size-3.5 shrink-0 place-items-center">
+                    <CaretDownIcon
+                      size={12}
+                      className={`text-kumo-subtle transition-transform ${folded ? "-rotate-90" : ""}`}
+                    />
+                  </span>
+                  <StatusCircle status={col.status} />
                   <span className="text-xs font-semibold text-kumo-default">{col.label}</span>
                   <span
-                    className="text-xxs tabular-nums text-kumo-subtle"
+                    className="text-xs tabular-nums text-kumo-subtle"
                     title={`${rows.length} ${col.label.toLowerCase()}`}
                   >
                     {rows.length}

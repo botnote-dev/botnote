@@ -132,8 +132,8 @@ export function ConnectSection() {
 
   return (
     <>
-      <section className="space-y-4 rounded-lg border border-kumo-line bg-kumo-base p-5">
-        <h2 className="text-lg font-semibold">Connect an agent</h2>
+      <section className="space-y-4 rounded-xl border border-kumo-line bg-kumo-base p-5">
+        <h2 className="text-base font-semibold">Connect an agent</h2>
         <AgentPrompt status={status} />
         <Link to="/setup" className="inline-block text-sm text-kumo-link hover:underline">
           Open setup guide
@@ -149,7 +149,7 @@ export function ConnectSection() {
           onChange={(value) => setParams({ client: value }, { replace: true })}
         />
         {client && (
-          <div className="space-y-5 rounded-lg border border-kumo-line bg-kumo-base p-5">
+          <div className="space-y-5 rounded-xl border border-kumo-line bg-kumo-base p-5">
             {client === "apps" && !reachableFromApps && (
               <p className="text-sm text-kumo-subtle">
                 The apps connect from their vendor's servers, which cannot reach this address. Give the instance a

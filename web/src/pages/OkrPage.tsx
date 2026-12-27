@@ -11,20 +11,17 @@ import {
   CaretDownIcon,
   CaretLeftIcon,
   CaretRightIcon,
-  CheckCircleIcon,
-  CircleHalfIcon,
   CircleIcon,
   DotsThreeIcon,
   FileTextIcon,
   NotebookIcon,
   PencilSimpleIcon,
   PlusIcon,
-  ProhibitIcon,
   TargetIcon,
   TrashIcon,
   WarningCircleIcon,
   XIcon
-} from "@phosphor-icons/react";
+} from "../icons";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { useSearchParams } from "react-router-dom";
@@ -56,6 +53,7 @@ import { ListSkeleton } from "../components/Skeleton";
 import { DateField } from "../components/DateField";
 import { ProjectIcon, ProjectKey } from "../components/ProjectIcon";
 import { SelectField } from "../components/SelectField";
+import { StatusCircle } from "../components/tasks/icons";
 import { useDrawer } from "../hooks/useDrawer";
 import { useIsMobile } from "../hooks/useIsMobile";
 import {
@@ -355,7 +353,7 @@ export function OkrPage() {
             {!isLoading && okr && objectives.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 <div
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-kumo-line bg-kumo-base p-0.5"
+                  className="inline-flex h-8 max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-kumo-line bg-kumo-base p-0.5"
                   role="group"
                   aria-label="Filter by month"
                 >
@@ -390,8 +388,9 @@ export function OkrPage() {
                 {projectsWithObjectives.length > 1 && (
                   <div className="w-40">
                     <SelectField
+                      size="sm"
                       aria-label="Filter by project"
-                      className="w-full"
+                      className="w-full [&_button]:h-8"
                       value={projectFilter}
                       onChange={setProjectFilter}
                       options={[
@@ -411,7 +410,7 @@ export function OkrPage() {
                   onClick={() => setHideClosed((v) => !v)}
                   aria-pressed={hideClosed}
                   className={cn(
-                    "ml-auto rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                    "ml-auto h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors",
                     hideClosed
                       ? "border-kumo-brand/40 bg-kumo-brand-tint text-kumo-link"
                       : "border-kumo-line bg-kumo-base text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
@@ -459,7 +458,7 @@ export function OkrPage() {
                 )}
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {visibleObjectives.map((objective) => (
                   <ObjectiveCard
                     key={`${objective.id}-${effectiveMonthView}`}
@@ -559,7 +558,7 @@ function FilterPill({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+        "h-6.5 shrink-0 whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors",
         active
           ? "bg-kumo-brand-tint text-kumo-link"
           : "text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
@@ -713,293 +712,179 @@ function ObjectiveCard({
   const hasNotes = Boolean(objective.body.trim());
   const specificMonth = viewMode !== "focus" && viewMode !== "all" ? viewMode : null;
 
+  const rowsOf = (krs: KeyResult[], showMonthBadge = false) =>
+    krs.map((kr) => (
+      <KeyResultRow
+        key={kr.id}
+        keyResult={kr}
+        quarterYear={quarterYear}
+        showMonthBadge={showMonthBadge}
+        showHistory={historyFor === kr.id}
+        onToggleHistory={() => onToggleHistory(kr.id)}
+        onEdit={() => onEdit({ kind: "key-result", objective, keyResult: kr })}
+      />
+    ));
+
   return (
-    <section
-      className={cn(
-        "overflow-hidden rounded-xl border border-kumo-line bg-kumo-base",
-        closed && "opacity-75"
-      )}
-    >
-      <div className="px-5 py-4 space-y-1.5">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setCollapsed((v) => !v)}
-            aria-label={collapsed ? "Expand objective" : "Collapse objective"}
-            aria-expanded={!collapsed}
-            className="-ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
-          >
-            {collapsed ? <CaretRightIcon size={13} /> : <CaretDownIcon size={13} />}
-          </button>
+    <section className={cn("panel", closed && "opacity-75")}>
+      <div className="group flex items-start gap-2 px-2 py-2">
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          aria-label={collapsed ? "Expand objective" : "Collapse objective"}
+          aria-expanded={!collapsed}
+          className={cn(KR_MARK, "rounded text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default")}
+        >
+          <CaretRightIcon size={14} className={cn("transition-transform", !collapsed && "rotate-90")} />
+        </button>
 
-          <span
-            className={cn(
-              "rounded px-1.5 py-0.5 text-xxs font-semibold tracking-wide",
-              objective.tierRank < 10
-                ? "bg-kumo-brand-tint text-kumo-link"
-                : "bg-kumo-tint text-kumo-subtle"
-            )}
-          >
-            {objective.tier}
-          </span>
-
-          {project && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-kumo-subtle">
-              <ProjectIcon color={project.color} icon={project.icon} size={11} />
-              <ProjectKey project={project} />
-            </span>
-          )}
-
-          {objective.status !== "open" && (
-            <span className="rounded bg-kumo-tint px-1.5 py-0.5 text-xxs text-kumo-subtle">
-              {STATUS_LABEL[objective.status as OkrStatus]}
-            </span>
-          )}
-
-          {collapsed && focusBuckets && !hasCurrentFocus && summary.total > 0 && (
-            <span className="hidden text-xxs text-kumo-placeholder sm:inline">
-              No {formatShortMonth(currentMonth ?? "")} KRs
-            </span>
-          )}
-
-          <div className="ml-auto flex shrink-0 items-center gap-3">
-            {summary.total > 0 && (
-              <div
-                className="flex items-center gap-2.5 tabular-nums"
-                title={`${summary.scored} of ${summary.total} KRs scored · quarter average`}
-              >
-                <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-kumo-tint sm:block">
-                  <div
-                    className={`h-full rounded-full ${scoreBarTone(summary.average)}`}
-                    style={{ width: `${summary.average ?? 0}%` }}
-                  />
-                </div>
-                <span className={cn("text-sm font-semibold", scoreTextTone(summary.average))}>
-                  {formatPercent(summary.average)}
-                </span>
-                <span className="hidden text-xxs text-kumo-placeholder sm:inline">
-                  {summary.scored}/{summary.total}
-                </span>
-              </div>
-            )}
-
-            <DropdownMenu>
-              <DropdownMenu.Trigger
-                render={
-                  <Button
-                    size="sm"
-                    shape="square"
-                    variant="ghost"
-                    icon={<DotsThreeIcon size={18} />}
-                    aria-label="Objective options"
-                  />
-                }
-              />
-              <DropdownMenu.Content align="end">
-                <DropdownMenu.Item onClick={() => onEdit({ kind: "key-result", objective })}>
-                  Add key result
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onClick={() => onEdit({ kind: "objective", objective })}>
-                  Edit objective
-                </DropdownMenu.Item>
-                {hasNotes && (
-                  <DropdownMenu.Item onClick={() => setNotesOpen((v) => !v)}>
-                    {notesOpen ? "Hide notes" : "Show notes"}
-                  </DropdownMenu.Item>
-                )}
-                <DropdownMenu.Item onClick={() => onToggleHistory(objective.id)}>
-                  {historyFor === objective.id ? "Hide history" : "Change history"}
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu>
-          </div>
-        </div>
-
-        <div className="flex items-baseline gap-2 pl-7">
-          <h2 className="text-base font-semibold leading-snug text-kumo-default wrap-anywhere">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-pretty text-sm font-semibold text-kumo-default wrap-anywhere">
             {objective.title}
           </h2>
-          {hasNotes && (
-            <button
-              type="button"
-              onClick={() => setNotesOpen((v) => !v)}
-              aria-label={notesOpen ? "Hide objective notes" : "Show objective notes"}
-              title={notesOpen ? "Hide notes" : "Show notes"}
+          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-2xs text-kumo-subtle">
+            <span
               className={cn(
-                "inline-flex shrink-0 items-center rounded p-1 transition-colors",
-                notesOpen
-                  ? "bg-kumo-brand-tint text-kumo-link"
-                  : "text-kumo-placeholder hover:bg-kumo-tint hover:text-kumo-default"
+                "rounded px-1.5 font-medium",
+                objective.tierRank < 10 ? "bg-kumo-brand-tint text-kumo-link" : "bg-kumo-tint"
               )}
             >
-              <FileTextIcon size={13} />
-            </button>
-          )}
-        </div>
+              {objective.tier}
+            </span>
+            {project && (
+              <span className="inline-flex items-center gap-1.5">
+                <ProjectIcon color={project.color} icon={project.icon} size={12} />
+                <ProjectKey project={project} />
+              </span>
+            )}
+            {objective.status !== "open" && <span>{STATUS_LABEL[objective.status as OkrStatus]}</span>}
+            {summary.total > 0 && (
+              <span className="tabular-nums">
+                {summary.scored} of {summary.total} scored
+              </span>
+            )}
+            {collapsed && focusBuckets && !hasCurrentFocus && summary.total > 0 && (
+              <span className="hidden sm:inline">No {formatShortMonth(currentMonth ?? "")} KRs</span>
+            )}
+            {hasNotes && (
+              <button
+                type="button"
+                onClick={() => setNotesOpen((v) => !v)}
+                aria-label={notesOpen ? "Hide objective notes" : "Show objective notes"}
+                className="inline-flex items-center gap-1 rounded hover:text-kumo-link"
+              >
+                <FileTextIcon size={12} />
+                {notesOpen ? "Hide notes" : "Notes"}
+              </button>
+            )}
+          </div>
 
-        {hasNotes && notesOpen && (
-          <div className="pl-7 pt-1">
-            <div className="rounded-lg border border-kumo-hairline bg-kumo-canvas/70 px-3.5 py-2.5">
+          {hasNotes && notesOpen && (
+            <div className="mt-2.5 rounded-md bg-kumo-canvas px-3 py-2.5">
               <Markdown>{objective.body}</Markdown>
             </div>
-          </div>
-        )}
+          )}
+          {historyFor === objective.id && <History entityId={objective.id} />}
+        </div>
 
-        {historyFor === objective.id && (
-          <div className="pl-7">
-            <History entityId={objective.id} />
-          </div>
-        )}
+        <div className="flex h-5 shrink-0 items-center gap-1">
+          {summary.total > 0 && (
+            <span
+              className="px-1.5"
+              title={`${summary.scored} of ${summary.total} KRs scored · quarter average`}
+            >
+              <ScoreMeter pct={summary.average} strong />
+            </span>
+          )}
+          <DropdownMenu>
+            <DropdownMenu.Trigger
+              render={
+                <Button
+                  size="sm"
+                  shape="square"
+                  variant="ghost"
+                  icon={<DotsThreeIcon size={16} />}
+                  aria-label="Objective options"
+                  className={KR_MENU}
+                />
+              }
+            />
+            <DropdownMenu.Content align="end">
+              <DropdownMenu.Item onClick={() => onEdit({ kind: "key-result", objective })}>
+                Add key result
+              </DropdownMenu.Item>
+              <DropdownMenu.Item onClick={() => onEdit({ kind: "objective", objective })}>
+                Edit objective
+              </DropdownMenu.Item>
+              {hasNotes && (
+                <DropdownMenu.Item onClick={() => setNotesOpen((v) => !v)}>
+                  {notesOpen ? "Hide notes" : "Show notes"}
+                </DropdownMenu.Item>
+              )}
+              <DropdownMenu.Item onClick={() => onToggleHistory(objective.id)}>
+                {historyFor === objective.id ? "Hide history" : "Change history"}
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu>
+        </div>
       </div>
 
       {!collapsed && (
-        <div className="border-t border-kumo-hairline">
+        <div className="mt-1">
           {objective.keyResults.length === 0 ? (
-            <div className="flex items-center justify-between px-5 py-3 text-xs text-kumo-placeholder">
-              <span>No key results yet.</span>
+            <div className="flex items-center gap-2 px-2 pb-2 text-xs text-kumo-subtle">
+              <span className="pl-7">No key results yet.</span>
               <button
                 type="button"
-                className="font-medium text-kumo-brand hover:underline"
+                className="font-medium text-kumo-link hover:underline"
                 onClick={() => onEdit({ kind: "key-result", objective })}
               >
-                + Add key result
+                Add key result
               </button>
             </div>
           ) : focusBuckets ? (
-            <div>
-              {focusBuckets.current.length > 0 && (
-                <div className="divide-y divide-kumo-hairline">
-                  {focusBuckets.current.map((kr) => (
-                    <KeyResultRow
-                      key={kr.id}
-                      keyResult={kr}
-                      quarterYear={quarterYear}
-                      showHistory={historyFor === kr.id}
-                      onToggleHistory={() => onToggleHistory(kr.id)}
-                      onEdit={() => onEdit({ kind: "key-result", objective, keyResult: kr })}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {focusBuckets.carryOver.length > 0 && (
-                <div className={focusBuckets.current.length > 0 ? "border-t border-kumo-hairline" : undefined}>
-                  <button
-                    type="button"
-                    onClick={() => setCarryOverOpen((v) => !v)}
-                    aria-expanded={carryOverOpen}
-                    className="flex w-full items-center gap-1.5 px-5 py-2 text-xs text-kumo-warning hover:bg-kumo-tint/40"
-                  >
-                    {carryOverOpen ? <CaretDownIcon size={12} /> : <CaretRightIcon size={12} />}
-                    <span className="font-medium">
-                      Carry-over · {focusBuckets.carryOver.length} open
-                    </span>
-                    <span className="text-kumo-placeholder">from earlier months</span>
-                  </button>
-                  {carryOverOpen && (
-                    <div className="divide-y divide-kumo-hairline border-t border-kumo-hairline">
-                      {focusBuckets.carryOver.map((kr) => (
-                        <KeyResultRow
-                          key={kr.id}
-                          keyResult={kr}
-                          quarterYear={quarterYear}
-                          showMonthBadge
-                          showHistory={historyFor === kr.id}
-                          onToggleHistory={() => onToggleHistory(kr.id)}
-                          onEdit={() => onEdit({ kind: "key-result", objective, keyResult: kr })}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {focusBuckets.upcoming.length > 0 && (
-                <div className="border-t border-kumo-hairline">
-                  <button
-                    type="button"
-                    onClick={() => setUpcomingOpen((v) => !v)}
-                    aria-expanded={upcomingOpen}
-                    className="flex w-full items-center gap-1.5 px-5 py-2 text-xs text-kumo-subtle hover:bg-kumo-tint/40 hover:text-kumo-default"
-                  >
-                    {upcomingOpen ? <CaretDownIcon size={12} /> : <CaretRightIcon size={12} />}
-                    Upcoming · {focusBuckets.upcoming.length}{" "}
-                    {focusBuckets.upcoming.length === 1 ? "KR" : "KRs"}
-                  </button>
-                  {upcomingOpen && (
-                    <div className="divide-y divide-kumo-hairline border-t border-kumo-hairline">
-                      {focusBuckets.upcoming.map((kr) => (
-                        <KeyResultRow
-                          key={kr.id}
-                          keyResult={kr}
-                          quarterYear={quarterYear}
-                          showMonthBadge
-                          showHistory={historyFor === kr.id}
-                          onToggleHistory={() => onToggleHistory(kr.id)}
-                          onEdit={() => onEdit({ kind: "key-result", objective, keyResult: kr })}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {focusBuckets.earlierDone.length > 0 && (
-                <div className="border-t border-kumo-hairline">
-                  <button
-                    type="button"
-                    onClick={() => setEarlierOpen((v) => !v)}
-                    aria-expanded={earlierOpen}
-                    className="flex w-full items-center gap-1.5 px-5 py-2 text-xs text-kumo-subtle hover:bg-kumo-tint/40 hover:text-kumo-default"
-                  >
-                    {earlierOpen ? <CaretDownIcon size={12} /> : <CaretRightIcon size={12} />}
-                    Earlier months · {focusBuckets.earlierDone.length}{" "}
-                    {focusBuckets.earlierDone.length === 1 ? "KR" : "KRs"}
-                  </button>
-                  {earlierOpen && (
-                    <div className="divide-y divide-kumo-hairline border-t border-kumo-hairline">
-                      {focusBuckets.earlierDone.map((kr) => (
-                        <KeyResultRow
-                          key={kr.id}
-                          keyResult={kr}
-                          quarterYear={quarterYear}
-                          showMonthBadge
-                          showHistory={historyFor === kr.id}
-                          onToggleHistory={() => onToggleHistory(kr.id)}
-                          onEdit={() => onEdit({ kind: "key-result", objective, keyResult: kr })}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            <>
+              {rowsOf(focusBuckets.current)}
+              <KrGroup
+                label="Carry-over"
+                hint="from earlier months"
+                count={focusBuckets.carryOver.length}
+                tone="text-kumo-warning"
+                open={carryOverOpen}
+                onToggle={() => setCarryOverOpen((v) => !v)}
+              >
+                {rowsOf(focusBuckets.carryOver, true)}
+              </KrGroup>
+              <KrGroup
+                label="Upcoming"
+                count={focusBuckets.upcoming.length}
+                open={upcomingOpen}
+                onToggle={() => setUpcomingOpen((v) => !v)}
+              >
+                {rowsOf(focusBuckets.upcoming, true)}
+              </KrGroup>
+              <KrGroup
+                label="Earlier months"
+                count={focusBuckets.earlierDone.length}
+                open={earlierOpen}
+                onToggle={() => setEarlierOpen((v) => !v)}
+              >
+                {rowsOf(focusBuckets.earlierDone, true)}
+              </KrGroup>
+            </>
           ) : (
             (specificMonth ? [specificMonth] : months).map((month) => {
               const krs = objective.keyResults.filter((kr) => kr.month === month);
               if (!krs.length) return null;
               return (
-                <div key={month}>
+                <div key={month} className="pb-1.5 last:pb-0">
                   {!specificMonth && (
-                    <div className="flex items-center gap-2 bg-kumo-tint/30 px-5 py-1 text-xxs font-medium uppercase tracking-wide text-kumo-placeholder">
-                      <span>{formatMonth(month)}</span>
-                      {month === currentMonth && (
-                        <span className="normal-case tracking-normal text-kumo-brand">· this month</span>
-                      )}
+                    <div className="px-2 pb-0.5 pl-9 text-2xs font-medium text-kumo-subtle">
+                      {formatMonth(month)}
+                      {month === currentMonth && <span className="font-normal text-kumo-link"> · this month</span>}
                     </div>
                   )}
-                  <div className="divide-y divide-kumo-hairline">
-                    {krs.map((kr) => (
-                      <KeyResultRow
-                        key={kr.id}
-                        keyResult={kr}
-                        quarterYear={quarterYear}
-                        showHistory={historyFor === kr.id}
-                        onToggleHistory={() => onToggleHistory(kr.id)}
-                        onEdit={() => onEdit({ kind: "key-result", objective, keyResult: kr })}
-                      />
-                    ))}
-                  </div>
+                  {rowsOf(krs)}
                 </div>
               );
             })
@@ -1010,17 +895,70 @@ function ObjectiveCard({
   );
 }
 
-function KrStatusIcon({ status }: { status: string }) {
-  if (status === "done") {
-    return <CheckCircleIcon size={15} weight="fill" className="mt-0.5 shrink-0 text-kumo-success/80" />;
-  }
-  if (status === "in_progress") {
-    return <CircleHalfIcon size={15} weight="fill" className="mt-0.5 shrink-0 text-kumo-brand" />;
-  }
-  if (status === "rejected") {
-    return <ProhibitIcon size={15} className="mt-0.5 shrink-0 text-kumo-placeholder" />;
-  }
-  return <CircleIcon size={15} className="mt-0.5 shrink-0 text-kumo-placeholder" />;
+/*
+ * The objective line, its key results and the group toggles share two edges: a
+ * 20px mark on the left and the score plus menu on the right.
+ */
+const KR_MARK = "grid size-5 shrink-0 place-items-center";
+const KR_MENU = "-my-1 text-kumo-subtle";
+
+/** A fold of key results outside the current month; nothing when it is empty. */
+function KrGroup({
+  label,
+  hint,
+  count,
+  tone = "text-kumo-subtle",
+  open,
+  onToggle,
+  children
+}: {
+  label: string;
+  hint?: string;
+  count: number;
+  tone?: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  if (count === 0) return null;
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-xs text-kumo-subtle transition-colors hover:bg-kumo-tint"
+      >
+        <span className={KR_MARK}>
+          <CaretRightIcon size={12} className={cn("transition-transform", open && "rotate-90")} />
+        </span>
+        <span>
+          <span className={cn("font-medium", tone)}>{label}</span> · {count} {count === 1 ? "KR" : "KRs"}
+          {hint && ` ${hint}`}
+        </span>
+      </button>
+      {open && children}
+    </div>
+  );
+}
+
+function ScoreMeter({ pct, strong = false }: { pct: number | null; strong?: boolean }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-kumo-fill sm:block">
+        <span className={`block h-full rounded-full ${scoreBarTone(pct)}`} style={{ width: `${pct ?? 0}%` }} />
+      </span>
+      <span
+        className={cn(
+          "w-9 text-right text-xs tabular-nums",
+          strong ? "font-semibold" : "font-medium",
+          scoreTextTone(pct)
+        )}
+      >
+        {formatPercent(pct)}
+      </span>
+    </span>
+  );
 }
 
 function KeyResultRow({
@@ -1048,9 +986,11 @@ function KeyResultRow({
   const hasDetails = hasNotes || refs.length > 0 || (keyResult.title?.length ?? 0) > 85;
 
   return (
-    <div className="group px-5 py-2.5 transition-colors hover:bg-kumo-tint/25">
-      <div className="flex items-start gap-3">
-        <KrStatusIcon status={keyResult.status} />
+    <div className="group rounded-md px-2 py-2 transition-colors hover:bg-kumo-tint">
+      <div className="flex items-start gap-2">
+        <span className={KR_MARK} title={STATUS_LABEL[keyResult.status as OkrStatus]}>
+          <StatusCircle status={keyResult.status} />
+        </span>
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -1058,7 +998,7 @@ function KeyResultRow({
               type="button"
               onClick={() => hasDetails && setExpanded((v) => !v)}
               className={cn(
-                "min-w-0 text-left text-sm leading-snug wrap-anywhere",
+                "min-w-0 text-left text-sm wrap-anywhere",
                 hasDetails ? "cursor-pointer" : "cursor-default",
                 !expanded && "line-clamp-2",
                 done
@@ -1072,7 +1012,7 @@ function KeyResultRow({
             </button>
 
             {showMonthBadge && (
-              <span className="shrink-0 rounded bg-kumo-tint px-1.5 py-0.5 text-xxs text-kumo-subtle">
+              <span className="shrink-0 text-2xs text-kumo-subtle">
                 {formatShortMonth(keyResult.month)}
               </span>
             )}
@@ -1081,7 +1021,7 @@ function KeyResultRow({
               <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
-                className="shrink-0 rounded bg-kumo-tint/80 px-1.5 py-0.5 text-xxs font-medium text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
+                className="shrink-0 rounded text-2xs text-kumo-subtle hover:text-kumo-link"
               >
                 {refs.length} {refs.length === 1 ? "task" : "tasks"}
               </button>
@@ -1092,7 +1032,7 @@ function KeyResultRow({
                 type="button"
                 onClick={() => setExpanded(true)}
                 aria-label="Notes"
-                className="shrink-0 rounded px-1.5 py-0.5 text-xxs text-kumo-placeholder hover:bg-kumo-tint hover:text-kumo-default"
+                className="shrink-0 rounded text-2xs text-kumo-subtle hover:text-kumo-link"
               >
                 Notes
               </button>
@@ -1101,7 +1041,7 @@ function KeyResultRow({
 
           {expanded && (
             <div className="mt-2 space-y-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2 text-xxs text-kumo-placeholder">
+              <div className="flex flex-wrap items-center gap-2 text-2xs text-kumo-placeholder">
                 {keyResult.key && <span className="font-mono">{keyResult.key}</span>}
                 <span>{formatMonth(keyResult.month)}</span>
                 {keyResult.status !== "open" && (
@@ -1118,7 +1058,7 @@ function KeyResultRow({
               )}
 
               {hasNotes && (
-                <div className="rounded-lg border border-kumo-hairline bg-kumo-canvas/70 px-3 py-2">
+                <div className="rounded-md bg-kumo-canvas px-3 py-2">
                   <Markdown>{keyResult.body}</Markdown>
                 </div>
               )}
@@ -1128,9 +1068,9 @@ function KeyResultRow({
           {showHistory && <History entityId={keyResult.id} />}
         </div>
 
-        <div className="flex shrink-0 items-center gap-3 pt-0.5">
+        <div className="flex h-5 shrink-0 items-center gap-1">
           {keyResult.dueAt && (
-            <span className="hidden w-14 text-right text-xs tabular-nums text-kumo-subtle sm:inline">
+            <span className="mr-2 hidden w-14 text-right text-2xs tabular-nums text-kumo-subtle sm:inline">
               {formatShortDate(keyResult.dueAt, quarterYear)}
             </span>
           )}
@@ -1146,7 +1086,7 @@ function KeyResultRow({
                   variant="ghost"
                   icon={<DotsThreeIcon size={16} />}
                   aria-label="Key result options"
-                  className="sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
+                  className={cn(KR_MENU, "sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100")}
                 />
               }
             />
@@ -1202,17 +1142,9 @@ function ScorePopover({ keyResult, pct }: { keyResult: KeyResult; pct: number | 
         <button
           type="button"
           title="Score this key result (0–100%)"
-          className="inline-flex items-center gap-2 rounded-md px-1.5 py-0.5 transition-colors hover:bg-kumo-tint"
+          className="rounded-md px-1.5 py-0.5 transition-colors hover:bg-kumo-fill"
         >
-          <span className="hidden h-1 w-14 overflow-hidden rounded-full bg-kumo-tint sm:inline-block">
-            <span
-              className={`block h-full rounded-full ${scoreBarTone(pct)}`}
-              style={{ width: `${pct ?? 0}%` }}
-            />
-          </span>
-          <span className={cn("w-9 text-right font-mono text-xs font-medium tabular-nums", scoreTextTone(pct))}>
-            {formatPercent(pct)}
-          </span>
+          <ScoreMeter pct={pct} />
         </button>
       </Popover.Trigger>
 
@@ -1263,7 +1195,7 @@ function ScorePopover({ keyResult, pct }: { keyResult: KeyResult; pct: number | 
                 type="button"
                 onClick={() => setDraft(String(preset))}
                 className={cn(
-                  "rounded py-1 font-mono text-xxs font-medium tabular-nums transition-colors",
+                  "rounded py-1 font-mono text-2xs font-medium tabular-nums transition-colors",
                   parsed === preset
                     ? "bg-kumo-brand-tint text-kumo-link"
                     : "bg-kumo-tint/70 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
@@ -1274,7 +1206,7 @@ function ScorePopover({ keyResult, pct }: { keyResult: KeyResult; pct: number | 
             ))}
           </div>
 
-          <div className={cn("text-xxs font-medium", scoreTextTone(parsed))}>
+          <div className={cn("text-2xs font-medium", scoreTextTone(parsed))}>
             {scoreStatusLabel(parsed)} · Target ≥ 70%
           </div>
 
@@ -1330,7 +1262,7 @@ function EntityRefChip({
       title={refText ? `${refText} · ${entityRef.title}` : entityRef.title}
       onClick={() => onOpen(entityRef.id)}
       className={cn(
-        "inline-flex max-w-52 items-center gap-1 rounded border border-kumo-line bg-kumo-canvas px-2 py-0.5 text-xxs transition-colors hover:border-kumo-brand/50 hover:bg-kumo-brand-tint/40",
+        "inline-flex max-w-52 items-center gap-1 rounded border border-kumo-line bg-kumo-canvas px-2 py-0.5 text-2xs transition-colors hover:border-kumo-brand/50 hover:bg-kumo-brand-tint/40",
         done ? "text-kumo-subtle line-through" : "text-kumo-link"
       )}
     >
@@ -1407,7 +1339,11 @@ function ReviewsView({
   }, [selected?.id]);
 
   if (isLoading) {
-    return <div className="page-frame max-w-4xl text-sm text-kumo-subtle">Loading reviews…</div>;
+    return (
+      <div className="page-frame w-full max-w-4xl">
+        <ListSkeleton label="Loading reviews" />
+      </div>
+    );
   }
 
   if (reviews.length === 0) {
@@ -1465,10 +1401,10 @@ function ReviewsView({
             ) : (
               groupedByMonth.map(({ month, items }) => (
                 <div key={month}>
-                  <div className="bg-kumo-tint/30 px-3.5 py-1.5 text-xxs font-semibold uppercase tracking-wide text-kumo-placeholder">
+                  <div className="px-3.5 pb-1 pt-3 text-2xs font-medium text-kumo-subtle">
                     {month}
                   </div>
-                  <div className="divide-y divide-kumo-hairline">
+                  <div className="space-y-0.5 px-1.5">
                     {items.map((review) => {
                       const meta = parseReviewMeta(review);
                       const active = selected?.id === review.id;
@@ -1481,7 +1417,7 @@ function ReviewsView({
                           onClick={() => setSelectedId(review.id)}
                           aria-current={active ? "true" : undefined}
                           className={cn(
-                            "w-full px-3.5 py-2.5 text-left transition-colors",
+                            "w-full rounded-md px-2 py-2 text-left transition-colors",
                             active ? "bg-kumo-brand-tint/70" : "hover:bg-kumo-tint/50"
                           )}
                         >
@@ -1495,13 +1431,13 @@ function ReviewsView({
                               {formatReviewShortPeriod(meta.type, meta.period)}
                             </span>
                             {range && (
-                              <span className="text-xxs tabular-nums text-kumo-placeholder">
+                              <span className="text-2xs tabular-nums text-kumo-placeholder">
                                 {range}
                               </span>
                             )}
                           </div>
                           {subtitle && (
-                            <div className="mt-0.5 truncate text-xxs text-kumo-subtle">
+                            <div className="mt-0.5 truncate text-2xs text-kumo-subtle">
                               {subtitle}
                             </div>
                           )}
@@ -1569,7 +1505,7 @@ function ReviewsView({
 
               {selectedMeta.top5.length > 0 && (
                 <section className="rounded-xl border border-kumo-line bg-kumo-base p-5 space-y-3">
-                  <h3 className="text-xxs font-semibold uppercase tracking-wide text-kumo-placeholder">
+                  <h3 className="text-2xs font-semibold uppercase tracking-wide text-kumo-placeholder">
                     {selectedMeta.type === "weekly"
                       ? `This week · ${formatReviewShortPeriod("weekly", selectedMeta.period)}`
                       : "Top focus"}
@@ -1592,7 +1528,7 @@ function ReviewsView({
                 <div className="grid gap-4 sm:grid-cols-2">
                   {selectedMeta.blockers.length > 0 && (
                     <section className="rounded-xl border border-kumo-line bg-kumo-base p-4 space-y-2">
-                      <h3 className="flex items-center gap-1.5 text-xxs font-semibold uppercase tracking-wide text-kumo-warning">
+                      <h3 className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wide text-kumo-warning">
                         <WarningCircleIcon size={13} />
                         Blockers
                       </h3>
@@ -1608,7 +1544,7 @@ function ReviewsView({
 
                   {selectedMeta.decisions.length > 0 && (
                     <section className="rounded-xl border border-kumo-line bg-kumo-base p-4 space-y-2">
-                      <h3 className="text-xxs font-semibold uppercase tracking-wide text-kumo-placeholder">
+                      <h3 className="text-2xs font-semibold uppercase tracking-wide text-kumo-placeholder">
                         Decisions
                       </h3>
                       <ul className="space-y-1.5 text-sm text-kumo-default">
@@ -1626,7 +1562,7 @@ function ReviewsView({
               {!isStructured && selected.body.trim() && (
                 <section className="rounded-xl border border-kumo-line bg-kumo-base p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xxs font-semibold uppercase tracking-wide text-kumo-placeholder">
+                    <span className="text-2xs font-semibold uppercase tracking-wide text-kumo-placeholder">
                       Legacy review notes
                     </span>
                     <button
@@ -1698,7 +1634,7 @@ function OutcomesCard({
   return (
     <section className="rounded-xl border border-kumo-line bg-kumo-base p-5 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xxs font-semibold uppercase tracking-wide text-kumo-placeholder">
+        <h3 className="text-2xs font-semibold uppercase tracking-wide text-kumo-placeholder">
           {outcomePeriod
             ? `Outcomes · ${formatReviewShortPeriod(outcomePeriod.includes("-W") ? "weekly" : "monthly", outcomePeriod)}`
             : "Outcomes"}
@@ -1750,15 +1686,15 @@ function OutcomeRow({
 
   const tone =
     item.status === "hit"
-      ? { icon: <CheckCircleIcon size={15} weight="fill" className="text-kumo-success" />, label: "Hit", cls: "text-kumo-success" }
+      ? { icon: <StatusCircle status="done" />, label: "Hit", cls: "text-kumo-success" }
       : item.status === "partial"
-        ? { icon: <CircleHalfIcon size={15} weight="fill" className="text-kumo-warning" />, label: "Partial", cls: "text-kumo-warning" }
-        : { icon: <CircleIcon size={15} className="text-kumo-danger" />, label: "Missed", cls: "text-kumo-danger" };
+        ? { icon: <StatusCircle status="in_progress" />, label: "Partial", cls: "text-kumo-warning" }
+        : { icon: <CircleIcon size={14} className="text-kumo-danger" />, label: "Missed", cls: "text-kumo-danger" };
 
   return (
     <li className="py-2.5 first:pt-1 last:pb-0">
       <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 shrink-0">{tone.icon}</span>
+        <span className="flex h-5 shrink-0 items-center">{tone.icon}</span>
         <div className="min-w-0 flex-1">
           <button
             type="button"
@@ -1826,7 +1762,7 @@ function Top5ItemRow({
                 onClick={() => setOpen((v) => !v)}
                 aria-expanded={open}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-xxs font-medium transition-colors",
+                  "inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-2xs font-medium transition-colors",
                   open
                     ? "bg-kumo-brand-tint text-kumo-link"
                     : "text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
@@ -1852,12 +1788,12 @@ function Top5ItemRow({
 
 function History({ entityId }: { entityId: string }) {
   const { data, isLoading } = useWorklog(entityId);
-  if (isLoading) return <div className="py-1 text-xxs text-kumo-subtle">Loading history…</div>;
-  if (!data?.length) return <div className="py-1 text-xxs text-kumo-subtle">No changes recorded.</div>;
+  if (isLoading) return <div className="py-1 text-2xs text-kumo-subtle">Loading history…</div>;
+  if (!data?.length) return <div className="py-1 text-2xs text-kumo-subtle">No changes recorded.</div>;
   return (
     <ol className="my-2 space-y-1.5 border-l-2 border-kumo-line pl-3">
       {data.map((entry) => (
-        <li key={entry.id} className="text-xxs">
+        <li key={entry.id} className="text-2xs">
           <span className="font-mono text-kumo-placeholder">
             {entry.createdAt.slice(0, 16).replace("T", " ")}
           </span>
@@ -2288,7 +2224,7 @@ function ReviewForm({
                       setOutcomes(outcomes.map((it, j) => (j === i ? { ...it, status: st } : it)))
                     }
                     className={cn(
-                      "rounded px-2 py-1 text-xxs font-medium capitalize",
+                      "rounded px-2 py-1 text-2xs font-medium capitalize",
                       o.status === st
                         ? st === "hit"
                           ? "bg-kumo-success-tint text-kumo-success"

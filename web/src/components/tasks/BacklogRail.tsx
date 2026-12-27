@@ -1,10 +1,10 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Button } from "@cloudflare/kumo/components/button";
-import { ArrowLineRightIcon, TrayIcon } from "@phosphor-icons/react";
+import { ArrowLineRightIcon, TrayIcon } from "../../icons";
 import { useMemo, useState } from "react";
 import { useProjects, useTasksRange, useUpdateEntity } from "../../api/hooks";
 import type { Entity, Project } from "../../api/types";
-import { ProjectKey } from "../ProjectIcon";
+import { ProjectGroupHeader } from "../ProjectGroupHeader";
 import { TaskRow } from "./TaskRow";
 import { sortTasks, type TaskSort } from "./sorting";
 import { projectLookup } from "./utils";
@@ -84,7 +84,7 @@ export function BacklogRail({
       >
         <TrayIcon size={16} className="text-kumo-subtle group-hover:text-kumo-default" />
         {backlogTasks.length > 0 && (
-          <Badge variant="outline" className="px-1.5 py-0 text-xxs tabular-nums">
+          <Badge variant="outline" className="px-1.5 py-0 text-2xs tabular-nums">
             {backlogTasks.length}
           </Badge>
         )}
@@ -105,7 +105,7 @@ export function BacklogRail({
           <TrayIcon size={14} />
           <h2 className="text-sm font-semibold text-kumo-default">Backlog</h2>
           <span
-            className="text-xxs text-kumo-subtle tabular-nums"
+            className="text-2xs text-kumo-subtle tabular-nums"
             title={`${backlogTasks.length} tasks without a due date`}
           >
             {backlogTasks.length}
@@ -130,13 +130,12 @@ export function BacklogRail({
           groups.map(({ id, project, tasks }) => (
             // Keyed by id: projects can load after the tasks, and until then every group lacks one.
             <div key={id ?? "none"} className="px-1.5 pb-2">
-              <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-kumo-base px-2 pb-1 pt-2">
-                {project && <ProjectKey project={project} className="shrink-0 text-xxs font-medium" />}
-                <span className="text-xxs text-kumo-subtle truncate">
-                  {project?.name ?? "No project"}
-                </span>
-                <span className="ml-auto text-xxs text-kumo-placeholder tabular-nums" title={`${tasks.length} tasks`}>{tasks.length}</span>
-              </div>
+              <ProjectGroupHeader
+                project={project}
+                count={tasks.length}
+                compact
+                className="sticky top-0 z-10 bg-kumo-base"
+              />
               {tasks.map((t) => (
                 <TaskRow key={t.id} task={t} project={project} showProject={false} compact draggable />
               ))}

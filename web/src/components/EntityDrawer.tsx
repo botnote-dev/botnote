@@ -26,7 +26,7 @@ import {
   WarningCircleIcon,
   XIcon,
   type Icon
-} from "@phosphor-icons/react";
+} from "../icons";
 import CodeMirror from "@uiw/react-codemirror";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -611,7 +611,7 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
           </div>
 
           {isEditing && body && (
-            <details className="text-xxs text-kumo-subtle">
+            <details className="text-2xs text-kumo-subtle">
               <summary className="cursor-pointer hover:text-kumo-default">Preview rendered Markdown</summary>
               <div className="mt-2 rounded-lg border border-kumo-line bg-kumo-recessed p-3">
                 <MarkdownView body={body} />
@@ -741,7 +741,7 @@ function RevisionRow({
 
   return (
     <div className="px-3 py-2 text-xs">
-      <div className="flex items-baseline gap-2 text-xxs text-kumo-subtle">
+      <div className="flex items-baseline gap-2 text-2xs text-kumo-subtle">
         <span className="font-mono tabular-nums text-kumo-placeholder">#{before.revision}</span>
         <Timestamp value={before.createdAt} variant="detail" />
         <span>
@@ -751,7 +751,7 @@ function RevisionRow({
       {fieldChanges.length > 0 && (
         <ul className="mt-1 space-y-0.5">
           {fieldChanges.map(([field, from, to]) => (
-            <li key={field} className="text-xxs">
+            <li key={field} className="text-2xs">
               <span className="text-kumo-subtle">{field}:</span>{" "}
               <span className="text-kumo-danger line-through">{from}</span>{" "}
               <span className="text-kumo-placeholder">→</span>{" "}
@@ -761,7 +761,7 @@ function RevisionRow({
         </ul>
       )}
       {bodyChanged && (
-        <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-md bg-kumo-recessed p-2 font-mono text-xxs leading-relaxed">
+        <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-md bg-kumo-recessed p-2 font-mono text-2xs leading-relaxed">
           {diff.map((op, i) =>
             op.type === "skip" ? (
               <div key={i} className="italic text-kumo-placeholder">
@@ -788,7 +788,7 @@ function RevisionRow({
         </pre>
       )}
       {!bodyChanged && fieldChanges.length === 0 && (
-        <div className="mt-1 text-xxs text-kumo-placeholder">No visible difference.</div>
+        <div className="mt-1 text-2xs text-kumo-placeholder">No visible difference.</div>
       )}
     </div>
   );
@@ -1090,9 +1090,9 @@ function RepeatMetaValue({
             </Button>
           )}
           {repeatEnabled && !dueDate && (
-            <span className="text-xxs text-kumo-placeholder">Set due date first</span>
+            <span className="text-2xs text-kumo-placeholder">Set due date first</span>
           )}
-          {error && <span className="truncate text-xxs text-kumo-danger">{error}</span>}
+          {error && <span className="truncate text-2xs text-kumo-danger">{error}</span>}
         </span>
       )}
     </span>
@@ -1407,7 +1407,7 @@ function ClearButton({ label, onClick }: { label: string; onClick: () => void })
 function SaveIndicator({ state, dirty }: { state: SaveState; dirty: boolean }) {
   if (state === "saving") {
     return (
-      <span className="flex items-center gap-1 text-xxs text-kumo-subtle">
+      <span className="flex items-center gap-1 text-2xs text-kumo-subtle">
         <Loader size={11} />
         Saving…
       </span>
@@ -1415,18 +1415,18 @@ function SaveIndicator({ state, dirty }: { state: SaveState; dirty: boolean }) {
   }
   if (state === "saved" && !dirty) {
     return (
-      <span className="flex items-center gap-1 text-xxs text-kumo-placeholder">
+      <span className="flex items-center gap-1 text-2xs text-kumo-placeholder">
         <CloudCheckIcon size={12} />
         Saved
       </span>
     );
   }
   if (state === "error") {
-    return <span className="text-xxs text-kumo-danger">Save failed</span>;
+    return <span className="text-2xs text-kumo-danger">Save failed</span>;
   }
   if (dirty) {
     return (
-      <span className="flex items-center gap-1 text-xxs text-kumo-placeholder">
+      <span className="flex items-center gap-1 text-2xs text-kumo-placeholder">
         <CloudArrowUpIcon size={12} />
         Unsaved
       </span>
@@ -1593,8 +1593,8 @@ function SubtasksSection({
             <button
               type="button"
               aria-expanded={showClosed}
-              // Plain string: tailwind-merge reads text-xxs as a color and drops it.
-              className={`flex w-full items-center gap-1.5 bg-kumo-recessed/60 px-3 py-1.5 text-xxs text-kumo-subtle transition-colors hover:text-kumo-default ${
+              // Plain string: tailwind-merge reads text-2xs as a color and drops it.
+              className={`flex w-full items-center gap-1.5 bg-kumo-recessed/60 px-3 py-1.5 text-2xs text-kumo-subtle transition-colors hover:text-kumo-default ${
                 visible.length > 0 ? "border-t border-kumo-hairline" : ""
               }`}
               onClick={() => setShowClosed((v) => !v)}
@@ -1664,7 +1664,7 @@ function SubtaskRow({
     >
       <StatusPickerButton task={task} size={14} />
       {idLabel && (
-        <span className="shrink-0 font-mono text-xxs tabular-nums text-kumo-subtle">{idLabel}</span>
+        <span className="shrink-0 font-mono text-2xs tabular-nums text-kumo-subtle">{idLabel}</span>
       )}
       <span
         className={cn(
@@ -1676,7 +1676,7 @@ function SubtaskRow({
       </span>
       {due && !closed && (
         <span
-          className={`shrink-0 text-xxs tabular-nums ${overdue ? "text-kumo-danger" : "text-kumo-subtle"}`}
+          className={`shrink-0 text-2xs tabular-nums ${overdue ? "text-kumo-danger" : "text-kumo-subtle"}`}
         >
           {shortDate(due)}
         </span>
@@ -1732,7 +1732,7 @@ function MemorySection({
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm text-kumo-default">{displayTitle(n)}</div>
                 {bodyPreview(n, 140) && (
-                  <div className="mt-0.5 truncate text-xxs text-kumo-subtle">
+                  <div className="mt-0.5 truncate text-2xs text-kumo-subtle">
                     {bodyPreview(n, 140)}
                   </div>
                 )}
@@ -1779,7 +1779,7 @@ function WorklogSection({ entity, canWrite }: { entity: Entity; canWrite: boolea
         meta={entries.length > 0 ? <SectionCount n={entries.length} /> : null}
         action={
           latest && (
-            <span className="text-xxs text-kumo-placeholder">
+            <span className="text-2xs text-kumo-placeholder">
               Last entry <Timestamp value={latest.createdAt} />
             </span>
           )
@@ -1794,7 +1794,7 @@ function WorklogSection({ entity, canWrite }: { entity: Entity; canWrite: boolea
           {hidden > 0 && (
             <li className="relative flex gap-3 pb-5">
               <TimelineRail />
-              <span className="relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full border border-dashed border-kumo-line bg-kumo-base text-xxs tabular-nums text-kumo-subtle">
+              <span className="relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full border border-dashed border-kumo-line bg-kumo-base text-2xs tabular-nums text-kumo-subtle">
                 {hidden}
               </span>
               <button
@@ -1894,14 +1894,14 @@ function WorklogEntry({
           </span>
           {waiting ? (
             <span
-              className="shrink-0 rounded-full bg-kumo-warning-tint px-1.5 text-xxs font-medium leading-4 text-kumo-warning"
+              className="shrink-0 rounded-full bg-kumo-warning-tint px-1.5 text-2xs font-medium leading-4 text-kumo-warning"
               title="Your agent is waiting. Write an entry below to answer."
             >
               Needs decision
             </span>
           ) : (
             entry.metadata?.needsDecision === true && (
-              <span className="shrink-0 text-xxs text-kumo-placeholder" title="This entry asked for a decision">
+              <span className="shrink-0 text-2xs text-kumo-placeholder" title="This entry asked for a decision">
                 asked for a decision
               </span>
             )
@@ -1937,7 +1937,7 @@ function WorklogBody({ body }: { body: string }) {
       {long && (
         <button
           type="button"
-          className="mt-1 text-xxs font-medium text-kumo-link hover:underline"
+          className="mt-1 text-2xs font-medium text-kumo-link hover:underline"
           onClick={() => setExpanded((v) => !v)}
         >
           {expanded ? "Show less" : "Show more"}
@@ -1990,7 +1990,7 @@ function WorklogComposer({ entityId, isFirst }: { entityId: string; isFirst: boo
         />
         {draft.trim() && (
           <div className="mt-1.5 flex items-center justify-between gap-2">
-            <span className="text-xxs text-kumo-placeholder">
+            <span className="text-2xs text-kumo-placeholder">
               Markdown · <kbd>{MOD_KEY}</kbd>+<kbd>Enter</kbd> to log
             </span>
             <Button size="sm" variant="primary" disabled={!canSubmit} onClick={submit}>
