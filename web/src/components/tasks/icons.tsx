@@ -37,7 +37,16 @@ function Mark({
 
 const Ring = () => <circle cx="7" cy="7" r="6" stroke="currentColor" strokeWidth="1.5" />;
 
-export function StatusCircle({ status, size = 14 }: { status: string; size?: number }) {
+/** `overdue` turns an unfinished mark red; finished ones are never late. */
+export function StatusCircle({
+  status,
+  size = 14,
+  overdue = false
+}: {
+  status: string;
+  size?: number;
+  overdue?: boolean;
+}) {
   if (status === "done") {
     return (
       <Mark size={size} tone="text-(--color-kumo-success)">
@@ -48,7 +57,7 @@ export function StatusCircle({ status, size = 14 }: { status: string; size?: num
   }
   if (status === "in_progress") {
     return (
-      <Mark size={size} tone="text-(--color-kumo-warning)">
+      <Mark size={size} tone={overdue ? "text-(--color-kumo-danger)" : "text-(--color-kumo-warning)"}>
         <Ring />
         <path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" />
       </Mark>
@@ -63,7 +72,7 @@ export function StatusCircle({ status, size = 14 }: { status: string; size?: num
     );
   }
   return (
-    <Mark size={size} tone="text-kumo-placeholder">
+    <Mark size={size} tone={overdue ? "text-(--color-kumo-danger)" : "text-kumo-placeholder"}>
       <Ring />
     </Mark>
   );
