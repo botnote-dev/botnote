@@ -345,7 +345,8 @@ export interface EntityDTO {
   /** Resolved author: label is the person's name; on a server without accounts
    *  the token name, else actorKind. */
   actor?: { kind: string; label: string; user?: string; token?: string };
-  /** Tasks only: whose task it is. Absent on servers without assignees. */
+  /** Tasks only: whose task it is, null for nobody. Absent on an instance
+   *  without accounts. */
   assignee?: { id: string; name: string; me: boolean } | null;
   metadata: Record<string, unknown>;
   dueAt: string | null;

@@ -379,6 +379,10 @@ describe("CLI formatting", () => {
     const now = new Date("2021-01-01T00:00:00Z");
     expect(formatRows([row], makePaint(false), now)).toEqual(["[open]        X-1 Late (due 2020-01-01)"]);
     expect(formatRows([row], makePaint(true), now)[0]).toContain("\u001b[31mdue 2020-01-01\u001b[39m");
+    const tail = (assignee: { name: string } | null) =>
+      formatRows([{ ...row, entity: { ...row.entity, assignee } }], makePaint(false), now)[0];
+    expect(tail({ name: "Ben" })).toBe("[open]        X-1 Late (due 2020-01-01 · Ben)");
+    expect(tail(null)).toBe("[open]        X-1 Late (due 2020-01-01 · unassigned)");
   });
 
   it("maps status words both ways", () => {

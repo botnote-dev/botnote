@@ -62,6 +62,8 @@ export interface RowEntity {
   status: string;
   dueAt: string | null;
   priority: string;
+  /** Null for nobody; absent on an instance without accounts. */
+  assignee?: { name: string } | null;
 }
 
 export function displayTitle(e: { title: string | null; body: string }): string {
@@ -96,7 +98,7 @@ export interface Row {
   ref: string;
 }
 
-/** The one row shape every list prints: status marker, KEY, title, then due / priority. */
+/** The one row shape every list prints: status marker, KEY, title, then due / priority / assignee. */
 export function formatRows(rows: Row[], paint: Paint, now = new Date()): string[] {
   const refWidth = Math.max(0, ...rows.map((r) => r.ref.length));
   return rows.map(({ entity: e, ref }) => {
@@ -109,6 +111,7 @@ export function formatRows(rows: Row[], paint: Paint, now = new Date()): string[
       if (e.priority && e.priority !== "none") {
         meta.push(e.priority === "urgent" || e.priority === "high" ? paint.yellow(e.priority) : e.priority);
       }
+      if (e.assignee !== undefined) meta.push(e.assignee ? e.assignee.name : "unassigned");
     }
     const tail = meta.length ? ` ${paint.dim("(")}${meta.join(paint.dim(" · "))}${paint.dim(")")}` : "";
     const title = isFinished(e.status) && e.kind === "task" ? paint.dim(displayTitle(e)) : displayTitle(e);

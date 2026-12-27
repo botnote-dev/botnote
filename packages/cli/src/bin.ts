@@ -577,7 +577,7 @@ async function cmdShow(args: Args): Promise<void> {
     field("status", statusWord(entity.status));
     field("due", entity.dueAt ? entity.dueAt.slice(0, 10) : "no date");
     field("priority", entity.priority);
-    if (entity.assignee) field("assignee", entity.assignee.name);
+    if (entity.assignee !== undefined) field("assignee", assigneeWord(entity));
   }
   if (entity.pinned) field("pinned", "yes");
   if (entity.tags.length) field("tags", entity.tags.join(", "));

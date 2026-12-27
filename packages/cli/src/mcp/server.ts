@@ -145,6 +145,14 @@ function shortStamp(iso: string): string {
   return iso.replace(/(:00)?\.\d{3}Z$/, "Z");
 }
 
+/** Every task says whose it is: a silent default made the caller's own tasks
+ *  read the same as unassigned ones. Null on an instance without accounts. */
+function assigneeLabel(e: EntityDTO): string | null {
+  if (e.assignee === undefined) return null;
+  if (e.assignee === null) return "unassigned";
+  return `assigned to ${e.assignee.name}${e.assignee.me ? " (you)" : ""}`;
+}
+
 /** `exactTimes` prints timestamps instead of dates, for the one-entity view. */
 function summarizeEntity(e: EntityDTO, projectKey: string | null, exactTimes = false): string {
   const when = (iso: string) => (exactTimes ? shortStamp(iso) : iso.slice(0, 10));
@@ -165,8 +173,8 @@ function summarizeEntity(e: EntityDTO, projectKey: string | null, exactTimes = f
   if (e.blockedBy?.length) {
     parts.push(`BLOCKED by ${e.blockedBy.map((b) => b.ref).join(", ")}`);
   }
-  // Only someone else's task is labelled; the caller's own is the default.
-  if (e.assignee && !e.assignee.me) parts.push(`assigned to ${e.assignee.name}`);
+  const assigned = assigneeLabel(e);
+  if (assigned) parts.push(assigned);
   return `${base} (${parts.join(", ")})`;
 }
 
