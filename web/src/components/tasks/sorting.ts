@@ -1,4 +1,5 @@
 import type { Entity, Project } from "../../api/types";
+import { isTaskOverdue } from "./utils";
 
 export type TaskSort = "status" | "priority" | "project" | "due";
 export type TaskGroup = "project" | "status" | "priority" | "none";
@@ -17,10 +18,11 @@ export const TASK_GROUP_LABEL: Record<TaskGroup, string> = {
   none: "No grouping"
 };
 
-const STATUS_RANK: Record<string, number> = { in_progress: 0, open: 1, done: 2, rejected: 3 };
+const STATUS_RANK: Record<string, number> = { overdue: 0, in_progress: 1, open: 2, done: 3, rejected: 4 };
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
 
 export const STATUS_GROUP_LABEL: Record<string, string> = {
+  overdue: "Overdue",
   in_progress: "In progress",
   open: "Open",
   done: "Done",
@@ -35,7 +37,10 @@ export const PRIORITY_GROUP_LABEL: Record<string, string> = {
   none: "No priority"
 };
 
-const statusRank = (t: Entity) => STATUS_RANK[t.status] ?? 4;
+/** Late work comes before everything else, whether or not it has been started. */
+const statusGroup = (t: Entity) => (isTaskOverdue(t) ? "overdue" : t.status);
+const statusRank = (t: Entity) => STATUS_RANK[t.status] ?? 9;
+const overdueRank = (t: Entity) => (isTaskOverdue(t) ? 0 : 1);
 const priorityRank = (t: Entity) => PRIORITY_RANK[t.priority] ?? 4;
 const closedRank = (t: Entity) => (t.status === "done" || t.status === "rejected" ? 1 : 0);
 const dueTime = (t: Entity) => (t.dueAt ? new Date(t.dueAt).getTime() : Number.POSITIVE_INFINITY);
@@ -46,7 +51,7 @@ type Compare = (a: Entity, b: Entity) => number;
 export function taskComparator(sort: TaskSort, projectMap: Map<string, Project>): Compare {
   const projectKey = (t: Entity) =>
     (t.projectId ? projectMap.get(t.projectId)?.key : undefined) ?? "￿";
-  const byStatus: Compare = (a, b) => statusRank(a) - statusRank(b);
+  const byStatus: Compare = (a, b) => overdueRank(a) - overdueRank(b) || statusRank(a) - statusRank(b);
   const byPriority: Compare = (a, b) => priorityRank(a) - priorityRank(b);
   const byProject: Compare = (a, b) => projectKey(a).localeCompare(projectKey(b));
   const byDue: Compare = (a, b) => {
@@ -100,8 +105,8 @@ export function groupTasks(
       key = project?.id ?? "_none";
       label = project?.name ?? "No project";
     } else if (group === "status") {
-      key = t.status;
-      label = STATUS_GROUP_LABEL[t.status] ?? t.status;
+      key = statusGroup(t);
+      label = STATUS_GROUP_LABEL[key] ?? key;
     } else {
       key = t.priority;
       label = PRIORITY_GROUP_LABEL[t.priority] ?? t.priority;

@@ -96,7 +96,7 @@ it("counts a late task that has started only once in the Today breakdown", async
   const bar = await screen.findByRole("progressbar", { name: "Tasks done today" });
   expect(bar).toHaveAttribute("aria-valuenow", "1");
   expect(bar).toHaveAttribute("aria-valuemax", "4");
-  expect(bar).toHaveAttribute("aria-valuetext", "1 of 4 done · 2 in progress · 1 to do");
+  expect(bar).toHaveAttribute("aria-valuetext", "1 of 4 done · 1 overdue · 1 in progress · 1 open");
 });
 
 describe("settings sections", () => {
