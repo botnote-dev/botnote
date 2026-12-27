@@ -53,7 +53,17 @@ Check that it is responding:
 curl -fsS http://127.0.0.1:4280/health
 ```
 
-## 3. Keep it running
+## 3. Create the owner account
+
+Open `http://127.0.0.1:4280` in a browser and create the owner account with an email and a password. Until it exists, the daemon refuses every other request. If the server has no browser, create it from another computer through the public address you set as `BOTNOTE_PUBLIC_URL`, or through an SSH tunnel:
+
+```bash
+ssh -L 4280:127.0.0.1:4280 you@your-server
+```
+
+Agents and the CLI on the daemon's own machine then connect without a token, as the owner; see [Loopback trust](./security.mdx#loopback-trust-and-containers).
+
+## 4. Keep it running
 
 ### Linux (systemd)
 

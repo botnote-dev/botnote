@@ -68,8 +68,11 @@ duplicated on purpose and pinned equal by a test.
   `src/service/scope.ts` next to the workspace filter. Never filter by
   `workspace_id` alone.
 - A new read route MUST be added to the sweep in `tests/members.test.ts`.
-- NEVER build a request `Scope` without `userId` once accounts exist. Only
-  background jobs run unrestricted.
+- NEVER build a request `Scope` without `userId`. Only background jobs run
+  unrestricted.
+- An instance without an owner account serves only `PUBLIC_ROUTES` and the web
+  app; everything else answers `403 setup_required`. NEVER add a mode that
+  serves data without an account.
 
 ## Search rules
 

@@ -45,26 +45,6 @@ afterEach(() => {
 });
 
 describe("Settings · Account", () => {
-  it("says an instance without accounts has none and offers to create the owner", async () => {
-    instance({ accounts: false, via: "auth_disabled" });
-    renderApp("/settings/account");
-
-    expect(await screen.findByText(/This instance has no accounts yet\./)).toBeTruthy();
-    expect(screen.getByText(/Anyone who can reach this address/)).toBeTruthy();
-    expect(screen.queryByText(/You sign in to the web UI/)).toBeNull();
-    expect(logOut()).toBeNull();
-
-    await userEvent.click(screen.getByRole("button", { name: "Create the owner account" }));
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/login"));
-  });
-
-  it("keeps Log out for someone who came in with the instance password", async () => {
-    instance({ accounts: false, via: "cookie" });
-    renderApp("/settings/account");
-    expect(await screen.findByText(/You got in with the instance password\./)).toBeTruthy();
-    expect(logOut()).toBeTruthy();
-  });
-
   it("keeps password fields out of the profile until requested", async () => {
     instance({ accounts: true, via: "cookie" });
     renderApp("/settings/account");

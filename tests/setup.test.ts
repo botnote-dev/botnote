@@ -761,6 +761,36 @@ describe("botnote setup approved in the browser", () => {
     expect(snapshot()).toEqual(before);
   });
 
+  it("sends the person to create the owner account first, then goes on by itself", async () => {
+    let asked = 0;
+    const fresh = (async (input: string | URL | Request, init?: RequestInit) =>
+      String(input).endsWith("/v1/auth/status")
+        ? Response.json({ setupRequired: ++asked < 4 })
+        : deviceDaemon([[200, { token: TOKEN }]])(input, init)) as typeof fetch;
+    const { code, text } = await setup(["--yes", "--url", REMOTE, "--agent", "cursor"], {
+      fetch: fresh,
+      sleep: async () => {}
+    });
+    expect(code, text).toBe(0);
+    expect(text).toContain(`${REMOTE}/login`);
+    expect(text.indexOf("Account created.")).toBeLessThan(text.indexOf("Approve this machine"));
+    expect(asked).toBe(4);
+  });
+
+  it("changes nothing when nobody creates the account", async () => {
+    const before = snapshot();
+    const { code, text } = await setup(["--yes", "--url", REMOTE], {
+      fetch: (async (input: string | URL | Request, init?: RequestInit) =>
+        String(input).endsWith("/v1/auth/status")
+          ? Response.json({ setupRequired: true })
+          : daemon("remote")(input, init)) as typeof fetch,
+      sleep: async () => {}
+    });
+    expect(code).toBe(1);
+    expect(text).toContain("No account was created in time");
+    expect(snapshot()).toEqual(before);
+  });
+
   it("falls back to a pasted token when the daemon has no accounts to approve with", async () => {
     const noAccounts = (async (input: string | URL | Request, init?: RequestInit) =>
       String(input).endsWith("/v1/auth/device")

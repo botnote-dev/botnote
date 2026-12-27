@@ -1,23 +1,17 @@
 ---
 title: Authentication and security
-description: Understand when botnote enforces authentication, how loopback trust, proxies, rate limits, tokens, apps that sign in, and password resets work, and how to report vulnerabilities.
+description: How botnote authenticates every request, and how the owner account, loopback trust, proxies, rate limits, tokens, apps that sign in, and password resets work, and how to report vulnerabilities.
 ---
 
 This page covers server-side authentication and security controls. For managing accounts, invite links, roles, and project visibility in the web app, see [Members and accounts](../teams/index.mdx) and [Sharing and visibility](../teams/sharing.mdx).
 
-## When authentication is enforced
+## Every request is authenticated
 
 The auth gate protects `/v1/*` and `/mcp`. Requests must present either a browser session cookie (`botnote_session`) or an API token (`Authorization: Bearer bn_...`). `/mcp` also accepts the access token of an [app that signed in](#apps-that-sign-in-oauth).
 
-Whether authentication is enforced depends on two things:
+There is no mode without sign-in. A new instance has no account, and until its owner account is created it answers every other request with `403 setup_required` and the address where the account is created. In that state only the web app itself and the public endpoints below answer.
 
-1. **Accounts exist in the database:** Once the first (owner) account is created, authentication is **always** enforced, regardless of `BOTNOTE_REQUIRE_AUTH`.
-2. **No accounts exist yet:**
-   - `BOTNOTE_REQUIRE_AUTH=1` enforces authentication.
-   - `BOTNOTE_REQUIRE_AUTH=0` disables authentication until an account is created (useful on a private network such as a tailnet).
-   - When `BOTNOTE_REQUIRE_AUTH` is unset, authentication is automatically enforced if `BOTNOTE_PASSWORD` is set **or** `BOTNOTE_PUBLIC_URL` names a non-loopback host (`localhost`, `*.localhost`, `127.*`, and `::1` are treated as loopback).
-
-If the daemon starts listening on a non-loopback interface (`BOTNOTE_HOST=0.0.0.0`) with authentication disabled, it logs a warning on startup.
+`BOTNOTE_REQUIRE_AUTH`, which older releases used to turn authentication on or off before the first account, no longer has any effect.
 
 Public endpoints that stay reachable without credentials are `/health`, `/setup.md`, `/v1/auth/status`, `/v1/auth/setup`, `/v1/auth/login`, `/v1/auth/logout`, `/v1/auth/invite/*`, `POST /v1/auth/device`, and `POST /v1/auth/device/token`. Where apps can sign in, so are `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/token`, and `/oauth/revoke`.
 
@@ -26,11 +20,11 @@ Public endpoints that stay reachable without credentials are `/health`, `/setup.
 The first person to open a new instance creates the owner account. Setting `BOTNOTE_PASSWORD` requires that value in the **Instance password** field during owner creation so a stranger who discovers the URL first cannot claim the instance.
 
 - Once the owner account exists, `POST /v1/auth/setup` returns `409 setup_done` permanently and `BOTNOTE_PASSWORD` is never used again.
-- If you upgrade an older instance that ran on `BOTNOTE_PASSWORD` without user accounts, `BOTNOTE_PASSWORD` continues to sign in until you create the owner account. Creating the owner assigns all existing projects, entities, and API tokens to the owner and invalidates old password-mode browser sessions.
+- An older instance that was used without accounts keeps all its data when it is upgraded, but refuses requests until the owner account is created. Creating it assigns all existing projects, entities, and API tokens to the owner, and existing tokens work again from then on. Browser sessions from a `BOTNOTE_PASSWORD` sign-in end.
 
 ## Loopback trust and containers
 
-By default (`BOTNOTE_TRUST_LOCALHOST=1`), a direct connection from the daemon's own host needs no credential. Once accounts exist, a trusted loopback request acts as the workspace owner.
+By default (`BOTNOTE_TRUST_LOCALHOST=1`), a direct connection from the daemon's own host needs no credential once the owner account exists: it acts as the workspace owner.
 
 When `BOTNOTE_PUBLIC_URL` names a non-loopback host, the default becomes `BOTNOTE_TRUST_LOCALHOST=0`. On such an instance a loopback peer is usually a reverse proxy on the same machine, and one that adds no forwarded header would otherwise pass every visitor through as the owner. Set `BOTNOTE_TRUST_LOCALHOST=1` to keep loopback trust, for example to run the `botnote` CLI on the server without a token.
 
@@ -44,7 +38,7 @@ The `Host` rule stops DNS rebinding: a web page that points its own domain at `1
 
 - Binding `BOTNOTE_HOST=0.0.0.0` on a LAN or VPS does not grant loopback trust to remote callers.
 - Forging `x-forwarded-for` from an untrusted peer does not grant trust or spoof the rate-limit IP.
-- **Inside Docker containers**, even requests sent to `127.0.0.1:4280` on the host arrive inside the container from a private Docker bridge address, never from loopback. Loopback trust therefore never applies to proxied or host-forwarded container traffic once auth is enabled.
+- **Inside Docker containers**, even requests sent to `127.0.0.1:4280` on the host arrive inside the container from a private Docker bridge address, never from loopback. Loopback trust therefore never applies to proxied or host-forwarded container traffic: each client there signs in or sends an API token, which `botnote setup` obtains with one approval in the browser.
 - On a shared machine where local processes should not share owner access, set `BOTNOTE_TRUST_LOCALHOST=0`.
 
 ## Apps that sign in (OAuth)

@@ -46,7 +46,17 @@ the user follows along in the web UI at ${origin}.
 Do the steps in order. Stop and tell the user when a step fails; the last
 section says what to check.
 
-## 1. Connect
+## 1. Check that the owner account exists
+
+    curl ${origin}/v1/auth/status
+
+If the answer has \`"setupRequired": true\`, nobody has claimed this instance
+yet and it refuses every other request. Ask the user to open
+${origin}/login in a browser and create the owner account (email and
+password), and wait until they say it is done. Never ask for the password and
+never create the account for them.
+
+## 2. Connect
 
 Run this in a terminal on the user's machine (needs Node 20 or later):
 
@@ -61,14 +71,16 @@ for them. Options:
 - \`--check\` changes nothing and reports whether each agent is connected.
 - \`--remove\` undoes the setup.
 
-If the instance requires sign-in, the command prints a link for the user to
-approve in their browser, or asks for an API token in the terminal. That is
-the user's part: tell them what the terminal is waiting for and wait.
+On the machine that runs the instance the command may need nothing more. An
+instance in Docker, or on another machine, asks for approval: the command
+prints a link for the user to approve in their browser, or asks for an API
+token in the terminal. That is the user's part: tell them what the terminal is
+waiting for and wait.
 
 Never ask the user to paste a token or password into this conversation, and
 never write one into a file in the repository.
 
-## 2. Verify
+## 3. Verify
 
 Call the \`opening_brief\` MCP tool. When it answers with the workspace brief,
 you are connected.
@@ -78,7 +90,7 @@ ran. Ask the user to start a new session (or reload MCP servers) and to say:
 "Use botnote to manage work in this repository". You can confirm the setup
 itself with \`npx botnote setup --check\`.
 
-## 3. Start tracking
+## 4. Start tracking
 
 1. Ask the user which repository or project botnote should track. Offer the
    repository you are working in as the default.
@@ -103,6 +115,8 @@ again with \`remember\`.
   (\`curl ${origin}/health\` answers \`{"ok":true,...}\`) and that this machine can
   reach that address. An instance on another machine needs its public URL,
   not a loopback address.
+- The command or a tool answers 403 \`setup_required\`: the owner account does
+  not exist yet; go back to step 1.
 - The command or a tool answers 401 \`unauthenticated\`: run the setup command
   again and let the user approve it in the browser.
 - The setup succeeded but the tools are still missing: the session is older

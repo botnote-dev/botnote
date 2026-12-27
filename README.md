@@ -63,7 +63,7 @@ Paste this into Claude Code, Codex, or Cursor:
 Read https://botnote.net/install.md and install botnote
 ```
 
-### Option B: 3-step Docker Compose setup
+### Option B: Docker Compose setup
 
 Requires **Docker Compose v2.20+**. Runs the daemon, web UI, REST API, Streamable HTTP MCP server, and Postgres (`pgvector`) on `http://127.0.0.1:4280`.
 
@@ -74,15 +74,17 @@ Requires **Docker Compose v2.20+**. Runs the daemon, web UI, REST API, Streamabl
    docker compose up -d
    ```
 
-2. **Connect your coding agent** — open <http://127.0.0.1:4280>, then send this in any repository you work on:
+2. **Create your account** — open <http://127.0.0.1:4280> and choose an email and password. They stay on your instance.
+
+3. **Connect your coding agent** — send this in any repository you work on:
 
    ```text
    Read http://127.0.0.1:4280/setup.md and set up botnote
    ```
 
-   The agent runs `npx botnote setup --url http://127.0.0.1:4280`, wiring the MCP server, workflow skills, and session hooks for the agents on your machine.
+   The agent runs `npx botnote setup --url http://127.0.0.1:4280`, wiring the MCP server, workflow skills, and session hooks for the agents on your machine. Approve it once in the browser when it asks.
 
-3. **Track your first project**:
+4. **Track your first project**:
 
    ```text
    Use botnote to manage work in this repository

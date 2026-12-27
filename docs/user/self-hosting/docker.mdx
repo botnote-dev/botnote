@@ -1,6 +1,6 @@
 ---
 title: Run on one machine
-description: Run botnote locally on one machine with Docker Compose bound to 127.0.0.1, with no domain, password, or API token required.
+description: Run botnote locally on one machine with Docker Compose bound to 127.0.0.1, with no domain or public address required.
 ---
 
 The default Docker Compose stack runs the botnote daemon and a bundled Postgres 17 database with `pgvector`, bound to `127.0.0.1:4280` so only processes on your machine can reach it.
@@ -23,15 +23,19 @@ curl -fsS http://127.0.0.1:4280/health
 
 You should get a JSON response with `"ok":true` and the running `version`.
 
-## 2. Connect your coding agent
+## 2. Create the owner account
 
-Open `http://127.0.0.1:4280` in your browser. An empty instance shows the first-run guide with one sentence to paste into Claude Code, Codex, or Cursor:
+Open `http://127.0.0.1:4280` in your browser and create the owner account with an email and a password. Nothing is sent to that address; it is only your sign-in name on this instance. Until the account exists, the instance refuses every request from agents.
+
+## 3. Connect your coding agent
+
+An empty instance then shows the first-run guide with one sentence to paste into Claude Code, Codex, or Cursor:
 
 ```text
 Read http://127.0.0.1:4280/setup.md and set up botnote
 ```
 
-The agent reads `/setup.md` from your instance and runs `npx botnote setup --url http://127.0.0.1:4280`, which registers the MCP server and plugin for the agents installed on your machine. You can run that command yourself instead.
+The agent reads `/setup.md` from your instance and runs `npx botnote setup --url http://127.0.0.1:4280`, which registers the MCP server and plugin for the agents installed on your machine. The command prints a link; open it in the same browser and click **Approve** to give this machine its API token. You can run that command yourself instead.
 
 Once connected, tell your agent:
 
@@ -50,10 +54,10 @@ ports:
   - "${BOTNOTE_BIND:-127.0.0.1}:${BOTNOTE_PORT:-4280}:4280"
 ```
 
-Nothing outside your machine can reach it. Because there are no accounts yet and `BOTNOTE_PUBLIC_URL` is unset, auth is not enforced and agents on the same machine connect with no API token.
+Nothing outside your machine can reach it, and every request needs a browser session or an API token. That includes agents on the same machine: inside the container their connections arrive from a Docker address, not from loopback.
 
 > [!CAUTION]
-> Do not set `BOTNOTE_BIND=0.0.0.0` without also enabling authentication and putting HTTPS in front. Anyone on your network would be able to read and modify everything in your instance. To access botnote from other devices, follow [Your own domain with HTTPS](./domain.mdx) or [Behind an existing proxy](./reverse-proxy.mdx).
+> Do not set `BOTNOTE_BIND=0.0.0.0` without putting HTTPS in front. Passwords and API tokens would cross your network unencrypted, and until you create the owner account anyone who can reach the port could claim the instance. To access botnote from other devices, follow [Your own domain with HTTPS](./domain.mdx) or [Behind an existing proxy](./reverse-proxy.mdx).
 
 ## Before you keep data in it
 

@@ -47,7 +47,7 @@ import {
 } from "./oauth.js";
 import { decodedPath, matchedRoute } from "./route_match.js";
 import { registerRoutes } from "./routes.js";
-import { registerSetupRoutes } from "./setup.js";
+import { publicOrigin, registerSetupRoutes } from "./setup.js";
 
 export interface ServerContext {
   db: Database["db"];
@@ -473,6 +473,20 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
       return;
     }
 
+    // An instance starts with its owner. Until that account exists nothing is
+    // served, not even to this machine or to a token from before accounts, so
+    // everything stored has a person behind it. Asked of the database while
+    // the answer is no: another daemon on it may have created the account.
+    if (!accounts.hasUsers) accounts.hasUsers = await hasUsers(opts.db);
+    if (!accounts.hasUsers) {
+      const setupUrl = `${publicOrigin(req) ?? ""}/login`;
+      return reply.code(403).send({
+        error: "setup_required",
+        message: `This botnote instance has no account yet. Open ${setupUrl} in a browser and create the owner account, then try again. Anything already stored here is kept and becomes the owner's.`,
+        setupUrl
+      });
+    }
+
     // CLI / MCP path: bearer token. A page on another site cannot read one,
     // so the origin check below does not apply to it.
     const authHeader = req.headers.authorization;
@@ -509,13 +523,8 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
 
     if (bearer !== null) {
       const tok = await consumeToken(opts.db, bearer);
-      if (tok && !accounts.hasUsers) {
-        req.scope = scopeFor(tok.workspaceId);
-        req.actorTokenId = tok.id;
-        return;
-      }
-      // Once accounts exist a token acts for its person. One whose person
-      // was removed no longer works.
+      // A token acts for its person. One whose person was removed no longer
+      // works.
       const member = tok?.userId ? await resolveMember(opts.db, tok.workspaceId, tok.userId) : null;
       if (tok && member) {
         req.scope = scopeFor(tok.workspaceId, member);
@@ -529,16 +538,11 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
 
     // Browser path: session cookie set by /v1/auth/login. Read before the
     // early returns so a signed-in person is known even on a trusted
-    // connection. Once accounts exist, a session with no user is a leftover
-    // from password mode and no longer counts.
+    // connection. A session with no user is a leftover from password mode
+    // and does not count.
     const cookieToken = req.cookies?.botnote_session;
     if (cookieToken) {
       const session = await consumeSession(opts.db, cookieToken);
-      if (session && !session.userId && !accounts.hasUsers) {
-        req.scope = scopeFor(session.workspaceId);
-        req.sessionId = session.id;
-        return;
-      }
       const member = session?.userId
         ? await resolveMember(opts.db, session.workspaceId, session.userId)
         : null;
@@ -550,14 +554,7 @@ export async function buildServer(opts: BuildServerOpts): Promise<FastifyInstanc
       }
     }
 
-    if (!accounts.hasUsers) {
-      // No account yet: the instance is open unless auth is enforced, and
-      // then only to its own machine.
-      if (!auth.required || isTrustedWithoutCredential(req, auth)) {
-        req.scope = defaultScope;
-        return;
-      }
-    } else if (isTrustedWithoutCredential(req, auth)) {
+    if (isTrustedWithoutCredential(req, auth)) {
       // A direct connection from the daemon's own machine acts as the owner.
       const owner = await ownerMember(opts.db, defaultScope.workspaceId);
       if (owner) {

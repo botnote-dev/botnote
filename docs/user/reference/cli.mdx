@@ -157,6 +157,9 @@ npx botnote setup --url https://notes.example.com
 | `--remove` | Undo what setup wrote. The token saved by `botnote login` is kept. |
 | `--token-stdin` | Read the API token from stdin instead of asking for browser approval. |
 
+On a new instance without an owner account, setup prints the address where you
+create it and waits for up to 10 minutes.
+
 For an instance that needs a token, setup uses `BOTNOTE_TOKEN` or a token saved
 for the same URL. `BOTNOTE_TOKEN` counts as belonging to the instance the
 environment already points at (`BOTNOTE_URL`, else the saved URL, else the

@@ -74,7 +74,8 @@ without `npx`.
    saved by `botnote login` in `~/.config/botnote/config.json`, then
    `http://127.0.0.1:4280`.
 2. **Detects installed agents** on your machine (Claude Code, Codex and Cursor)
-   and checks that `<url>/health` responds.
+   and checks that `<url>/health` responds. If the instance has no owner account
+   yet, prints the address where you create it and waits for up to 10 minutes.
 3. **Gets a token when the daemon requires one.**
    - Reuses `BOTNOTE_TOKEN` or a saved token from `~/.config/botnote/config.json`
      if it matches the same URL. A token saved or exported for one instance is

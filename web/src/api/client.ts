@@ -48,7 +48,7 @@ const LOGIN_PATH = "/login";
 export interface AuthStatus {
   setupRequired: boolean;
   setupCodeRequired: boolean;
-  login: "email" | "password" | "none";
+  login: "email" | "none";
 }
 
 export interface AccountUser {
@@ -145,6 +145,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       detail = await res.text();
     } catch {
       // ignore
+    }
+    // No owner account yet: the sign-in page is where it is created.
+    if (res.status === 403 && detail.includes('"setup_required"') && window.location.pathname !== LOGIN_PATH) {
+      window.location.href = LOGIN_PATH;
     }
     throw new ApiError(`${init?.method ?? "GET"} ${path} -> ${res.status} ${detail}`, res.status);
   }

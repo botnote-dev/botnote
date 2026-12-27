@@ -9,7 +9,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner } from "./test_db.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -26,6 +26,8 @@ beforeAll(async () => {
     TRUNCATE recurrence_exceptions, recurrence_rules, entities, edges, projects, tokens, sessions
     RESTART IDENTITY CASCADE
   `);
+
+  await ensureOwner(db);
 
   server = await buildServer({ db, embedding, logLevel: "warn" });
   await server.listen({ port: 0, host: "127.0.0.1" });

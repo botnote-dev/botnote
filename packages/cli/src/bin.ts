@@ -302,7 +302,7 @@ async function cmdWhoami(): Promise<void> {
       signal: AbortSignal.timeout(5000)
     });
     if (res.status === 401) problem = "the server rejected this token; run `botnote login`";
-    else if (!res.ok) problem = `the server answered ${res.status}`;
+    else if (!res.ok) problem = plainApiMessage(res.status, await res.text());
     else who = (await res.json()) as WhoamiResponse;
   } catch {
     problem = "the server is unreachable";

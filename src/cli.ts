@@ -13,7 +13,7 @@ import { pruneExpiredSessions } from "./service/sessions.js";
 import { DEFAULT_PORT, envValue, privateEmbeddingUrlsAllowed } from "./config.js";
 import { authConfigFromEnv, isLoopback } from "./rest/auth.js";
 import { buildServer } from "./rest/server.js";
-import { resetPassword } from "./service/users.js";
+import { hasUsers, resetPassword } from "./service/users.js";
 import { VERSION } from "./version.js";
 
 const DEFAULT_RECURRENCE_MATERIALIZE_INTERVAL_MS = 5 * 60 * 1000;
@@ -68,9 +68,12 @@ async function runRest(): Promise<void> {
       `embeddings are off: the saved local model "${embedding.runtimeStatus().model}" is not a valid Hugging Face org/model id.`
     );
   }
-  if (!auth.required && !isLoopback(host) && host !== "localhost") {
+  if (!(await hasUsers(db))) {
     app.log.warn(
-      `listening on ${host} with auth disabled: anyone who can reach port ${port} can read and write everything. Set BOTNOTE_PASSWORD (and create an API token) or BOTNOTE_REQUIRE_AUTH=1.`
+      `no account yet: open ${process.env.BOTNOTE_PUBLIC_URL || `http://localhost:${port}`} in a browser to create the owner account. The API and /mcp refuse requests until then.` +
+        (process.env.BOTNOTE_PASSWORD || isLoopback(host) || host === "localhost"
+          ? ""
+          : " Whoever opens it first becomes the owner; set BOTNOTE_PASSWORD to ask for a setup code.")
     );
   }
 

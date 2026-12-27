@@ -181,6 +181,24 @@ describe("first-run setup over REST", () => {
   it("offers setup to the first visitor and nothing else", async () => {
     const status = await get(server, "/v1/auth/status");
     expect(status.json()).toEqual({ setupRequired: true, setupCodeRequired: false, login: "none" });
+    // Not a token from before accounts, not the daemon's own machine, not /mcp.
+    const { plaintext } = await createToken(S, db, { name: "agent" });
+    const headers = { authorization: `Bearer ${plaintext}`, host: "localhost:4280" };
+    for (const [method, url] of [["GET", "/v1/projects"], ["POST", "/mcp"], ["GET", "/v1/no-such-route"]] as const) {
+      for (const remoteAddress of [CLIENT, "127.0.0.1"]) {
+        const res = await server.inject({ method, url, remoteAddress, headers });
+        expect(res.statusCode, url).toBe(403);
+        expect(res.json()).toMatchObject({ error: "setup_required", setupUrl: "http://localhost:4280/login" });
+        expect(res.json().message).toContain("http://localhost:4280/login");
+      }
+    }
+    expect((await get(server, "/health")).statusCode).toBe(200);
+    expect((await get(server, "/setup.md")).statusCode).toBe(200);
+  });
+
+  it("notices an account another daemon on the same database created", async () => {
+    expect((await get(server, "/v1/projects")).statusCode).toBe(403);
+    await createOwner(S, db, OWNER);
     expect((await get(server, "/v1/projects")).statusCode).toBe(401);
   });
 
@@ -290,16 +308,15 @@ describe("an instance that already runs on BOTNOTE_PASSWORD", () => {
     delete process.env.BOTNOTE_PASSWORD;
   });
 
-  it("still signs in with the instance password until an account exists", async () => {
+  it("no longer signs in with the instance password, only claims the instance with it", async () => {
     expect((await get(server, "/v1/auth/status")).json()).toEqual({
       setupRequired: true,
       setupCodeRequired: true,
-      login: "password"
+      login: "none"
     });
     const login = await post(server, "/v1/auth/login", { password: PASSWORD });
-    expect(login.statusCode).toBe(200);
-    const who = await get(server, "/v1/auth/whoami", sessionCookie(login));
-    expect(who.json()).toMatchObject({ authenticated: true, via: "cookie", user: null });
+    expect(login.statusCode).toBe(403);
+    expect(login.json().error).toBe("setup_required");
   });
 
   it("asks for the instance password before letting anyone claim it", async () => {
@@ -314,9 +331,9 @@ describe("an instance that already runs on BOTNOTE_PASSWORD", () => {
     expect(ok.statusCode).toBe(200);
   });
 
-  it("retires the instance password and its sessions once an account exists", async () => {
-    const legacy = sessionCookie(await post(server, "/v1/auth/login", { password: PASSWORD }));
-    expect((await get(server, "/v1/projects", legacy)).statusCode).toBe(200);
+  it("ignores the instance password and its old sessions once an account exists", async () => {
+    const legacy = (await createSession(S, db, {})).plaintext;
+    expect((await get(server, "/v1/projects", legacy)).statusCode).toBe(403);
 
     await post(server, "/v1/auth/setup", { ...OWNER, setupCode: PASSWORD });
 
@@ -326,7 +343,7 @@ describe("an instance that already runs on BOTNOTE_PASSWORD", () => {
   });
 });
 
-describe("a local install with auth not enforced", () => {
+describe("a local install with no auth settings", () => {
   let server: FastifyInstance;
 
   beforeEach(async () => {
@@ -340,8 +357,8 @@ describe("a local install with auth not enforced", () => {
     await server?.close();
   });
 
-  it("stays open until an account is created, then asks remote callers to sign in", async () => {
-    expect((await get(server, "/v1/projects")).statusCode).toBe(200);
+  it("asks remote callers to sign in once an account exists and trusts its own machine", async () => {
+    expect((await get(server, "/v1/projects")).statusCode).toBe(403);
     await post(server, "/v1/auth/setup", OWNER);
     expect((await get(server, "/v1/projects")).statusCode).toBe(401);
 

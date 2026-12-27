@@ -611,21 +611,19 @@ describe("the 401 from /mcp", () => {
     expect(off.json().message).toMatch(/^Send a botnote API token/);
 
     await boot({ withOwner: false });
-    const nobody = await tool("list_projects", {});
-    expect(nobody.statusCode, nobody.body).toBe(401);
-    expect(nobody.headers["www-authenticate"]).toBeUndefined();
-    expect(nobody.json().message).toMatch(/^Send a botnote API token/);
-
     // Nobody can have a connection yet, so what looks like an access token
-    // is an unknown token: the rest of the request decides.
+    // gets the same answer, from this machine too.
     const looksLikeOne = { bearer: `bno_${"0".repeat(48)}` };
-    const lan = await tool("list_projects", {}, looksLikeOne);
-    expect(lan.statusCode, lan.body).toBe(401);
-    expect(lan.json().error).toBe("unauthenticated");
-    expect(lan.headers["www-authenticate"]).toBeUndefined();
-    expect((await call("GET", "/v1/projects", looksLikeOne)).json()).toEqual({ error: "unauthenticated" });
-    toolText(await tool("list_projects", {}, { ...looksLikeOne, from: LOOPBACK }));
-    expect((await call("GET", "/v1/projects", { ...looksLikeOne, from: LOOPBACK })).statusCode).toBe(200);
+    for (const res of [
+      await tool("list_projects", {}),
+      await tool("list_projects", {}, looksLikeOne),
+      await tool("list_projects", {}, { ...looksLikeOne, from: LOOPBACK }),
+      await call("GET", "/v1/projects", looksLikeOne)
+    ]) {
+      expect(res.statusCode, res.body).toBe(403);
+      expect(res.json().error).toBe("setup_required");
+      expect(res.headers["www-authenticate"]).toBeUndefined();
+    }
   });
 });
 

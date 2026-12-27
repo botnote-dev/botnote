@@ -9,7 +9,7 @@ import { BotnoteHttpClient } from "../packages/cli/src/mcp/http-client.js";
 import { mentionsRemainingWork } from "../packages/cli/src/mcp/server.js";
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner } from "./test_db.js";
 
 
 const { db: rawDb, pool } = createTestDb();
@@ -25,6 +25,8 @@ beforeAll(async () => {
     TRUNCATE recurrence_exceptions, recurrence_rules, entities, edges, projects, tokens, sessions
     RESTART IDENTITY CASCADE
   `);
+
+  await ensureOwner(rawDb);
 
   server = await buildServer({ db: rawDb, embedding, logLevel: "warn", rateLimitMax: 100000 });
   await server.listen({ port: 0, host: "127.0.0.1" });
@@ -301,7 +303,12 @@ describe("botnote MCP", () => {
     // A query that fails inside the daemon surfaces as an unexpected (5xx) error.
     // Every query fails for the length of the call: failing only the next one
     // can hit an unrelated background query instead of the request's.
-    const brokenQuery = vi.spyOn(pool, "query").mockRejectedValue(new Error("connection lost") as never);
+    // Signing the caller in reads accounts first and has to succeed.
+    const query = pool.query.bind(pool) as (...args: unknown[]) => unknown;
+    const brokenQuery = vi.spyOn(pool, "query").mockImplementation(((...args: unknown[]) =>
+      /from "entities"/.test(JSON.stringify(args[0]).replace(/\\"/g, '"'))
+        ? Promise.reject(new Error("connection lost"))
+        : query(...args)) as never);
     const unexpectedResp = await client.callTool({
       name: "update_entity",
       arguments: { id: "00000000-0000-0000-0000-000000000000", title: "x" }
@@ -742,7 +749,7 @@ describe("botnote MCP", () => {
     await client.callTool({ name: "update_entity", arguments: { id: "RMC-1", status: "done" } });
     const afterDone = await describeTask("RMC-1");
     expect(afterDone.recurrence!.currentOccurrence).toBe("RMC-2");
-    const nextDue = /^RMC-2 · .*\(open, due (\S+)\)$/m.exec(await getEntityText("RMC-2"))?.[1];
+    const nextDue = /^RMC-2 · .*\(open, due (\S+), assigned to Owner \(you\)\)$/m.exec(await getEntityText("RMC-2"))?.[1];
     expect(new Date(nextDue!).getTime()).toBe(dueAt.getTime() + 24 * 60 * 60 * 1000);
 
     const plain = await client.callTool({
@@ -997,22 +1004,22 @@ describe("botnote MCP", () => {
     const parent = await getEntityText("CMP-1");
     const [head, ...rest] = parent.split("\n\n");
     expect(head!.split("\n")).toEqual([
-      "CMP-1 · Parent task [alpha, beta] (open, high, due 2031-03-04T09:30Z)",
+      "CMP-1 · Parent task [alpha, beta] (open, high, due 2031-03-04T09:30Z, assigned to Owner (you))",
       expect.stringMatching(/^by \S.* · created \d{4}-\d{2}-\d{2}$/)
     ]);
-    expect(rest.join("\n\n")).toBe(`${body}\n\n## Children (1/1 tasks closed)\n- CMP-2 · Child one (rejected)`);
+    expect(rest.join("\n\n")).toBe(`${body}\n\n## Children (1/1 tasks closed)\n- CMP-2 · Child one (rejected, assigned to Owner (you))`);
     expect(parent).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
     for (const field of ["workspaceId", "idempotencyKey", "accessCount", "metadata", "actorTokenId", "{"]) {
       expect(parent).not.toContain(field);
     }
 
     const child = await getEntityText("CMP-2");
-    expect(child).toMatch(/^CMP-2 · Child one \(rejected\)\nparent: CMP-1\nby /);
+    expect(child).toMatch(/^CMP-2 · Child one \(rejected, assigned to Owner \(you\)\)\nparent: CMP-1\nby /);
     expect(child).not.toContain("\n\n");
 
     await client.callTool({ name: "update_entity", arguments: { id: "CMP-1", status: "done" } });
     expect(await getEntityText("CMP-1")).toMatch(
-      /^CMP-1 · Parent task \[alpha, beta\] \(done, high, done \S+Z\)\ndue: 2031-03-04T09:30Z\nby /
+      /^CMP-1 · Parent task \[alpha, beta\] \(done, high, done \S+Z, assigned to Owner \(you\)\)\ndue: 2031-03-04T09:30Z\nby /
     );
 
     const remembered = await client.callTool({
@@ -1258,8 +1265,8 @@ describe("botnote MCP", () => {
       arguments: { projectId, includeBacklog: true, includeDone: false }
     });
     const text = (listResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(text).toMatch(/LTB-2 · Blocked task \(open, BLOCKED by LTB-1\)/);
-    expect(text).toMatch(/LTB-1 · Blocker task \(open\)/);
+    expect(text).toMatch(/LTB-2 · Blocked task \(open, BLOCKED by LTB-1, assigned to Owner \(you\)\)/);
+    expect(text).toMatch(/LTB-1 · Blocker task \(open, assigned to Owner \(you\)\)/);
     assertNoInternalFields(text, "list_tasks blocked");
   });
 

@@ -74,7 +74,7 @@ beforeAll(async () => {
   });
   await server.ready();
 
-  expect((await call("POST", "/v1/projects", {}, { key: "OLD", name: "x" })).statusCode).toBe(401);
+  expect((await call("POST", "/v1/projects", {}, { key: "OLD", name: "x" })).statusCode).toBe(403);
 
   const setup = await call("POST", "/v1/auth/setup", {}, {
     email: "ann@example.com",

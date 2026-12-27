@@ -39,6 +39,13 @@ curl -fsS http://127.0.0.1:4280/health
 
 If you keep an older copy of the file behind a proxy, set `BOTNOTE_TRUST_PROXY` in `.env` all the same: it replaces the wide default with the one address your proxy uses.
 
+### Instances used without an account
+
+Releases up to 0.6.9 could be used on one machine without creating an account. Later releases cannot: after the upgrade, agents and the API get `403 setup_required` until the owner account exists.
+
+1. Open your instance in a browser and create the owner account. All existing projects, tasks, memories and API tokens become the owner's; nothing is lost.
+2. If you run botnote in Docker, run `npx botnote setup --url http://127.0.0.1:4280` and approve it in the browser, so your agents get an API token. Without Docker, agents on the same machine keep working as they are.
+
 ### Rolling back
 
 botnote migrations only add to the schema (new tables, columns, indexes, and idempotent functions). To roll back to the previous release, change `BOTNOTE_VERSION` back to the older tag in `.env` and run `docker compose up -d` — no database rollback is needed.

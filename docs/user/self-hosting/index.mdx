@@ -5,13 +5,13 @@ description: Choose a self-hosting setup for botnote, check hardware and softwar
 
 botnote is self-hosted today. A hosted edition at botnote.net is planned, not launched yet.
 
-One daemon (`botnote-server`) and one Postgres database with `pgvector` run the whole product. You can run it locally on one machine with no accounts or domain, or expose it on your own domain over HTTPS for multiple devices and team members.
+One daemon (`botnote-server`) and one Postgres database with `pgvector` run the whole product. You can run it locally on one machine without a domain, or expose it on your own domain over HTTPS for multiple devices and team members.
 
 ## Choose a setup
 
 | If you want to | Read |
 |---|---|
-| Run botnote on one machine with Docker (no domain, no password) | [Run on one machine](./docker.mdx) |
+| Run botnote on one machine with Docker (no domain) | [Run on one machine](./docker.mdx) |
 | Expose botnote on your own domain with automatic HTTPS (bundled Caddy) | [Your own domain with HTTPS](./domain.mdx) |
 | Put botnote behind nginx, Caddy, Traefik, Cloudflare Tunnel, Coolify, or Dokploy | [Behind an existing proxy](./reverse-proxy.mdx) |
 | Use your own or a managed Postgres database | [External Postgres](./postgres.mdx) |
@@ -37,7 +37,7 @@ When you use the `caddy` Compose profile, a third container (Caddy 2) terminates
 
 | Path | What it is | Auth required |
 |---|---|---|
-| `/` | Web app (SPA) | Sign-in page when auth is enforced |
+| `/` | Web app (SPA) | Sign-in page; creates the owner account on a new instance |
 | `/v1/*` | [REST API](../reference/rest-api.mdx) | Session cookie or `Authorization: Bearer bn_...` (except auth entry points) |
 | `/mcp` | [MCP server](../reference/mcp.mdx) (Streamable HTTP, stateless) | Same gate as `/v1/*` |
 | `/setup.md` | Agent-readable setup instructions for this instance | Public |
@@ -47,7 +47,7 @@ When you use the `caddy` Compose profile, a third container (Caddy 2) terminates
 ## Operating your instance
 
 - [Configuration reference](./configuration.mdx) — every environment variable the daemon and Compose file read
-- [Authentication and security](./security.mdx) — when auth is enforced, loopback trust, trusted proxies, rate limits, and password resets
+- [Authentication and security](./security.mdx) — the owner account, loopback trust, trusted proxies, rate limits, and password resets
 - [Semantic search](./embeddings.mdx) — configuring the built-in local ONNX model, OpenAI, Ollama, or OpenAI-compatible embeddings and running backfills
 - [Upgrading](./upgrading.mdx) — updating Docker images, migrations, rollbacks, and CI redeploys
 - [Backups and moving data](./backups.mdx) — Postgres dumps, S3/R2 uploads, and JSON Lines export/import

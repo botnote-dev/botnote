@@ -28,7 +28,6 @@ import {
   SignOutIcon,
   TrashIcon,
   UserIcon,
-  UserPlusIcon,
   UsersIcon,
   WarningCircleIcon,
   WarningIcon,
@@ -232,9 +231,7 @@ function errorText(err: unknown): string {
 function AccountSection() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
-  const { data: auth } = useQuery({ queryKey: ["auth-status"], queryFn: api.authStatus });
   const { data: who } = useQuery({ queryKey: ["whoami"], queryFn: api.whoami });
-  const noAccounts = auth?.setupRequired === true;
   // Logging out ends a browser session; a request that got in without one has nothing to end.
   const hasSession = who?.via === "cookie";
 
@@ -252,31 +249,6 @@ function AccountSection() {
 
   return (
     <>
-      {noAccounts && (
-        <Notice tone="info">
-          This instance has no accounts yet. {NO_ACCOUNT_ACCESS[who?.via ?? "auth_disabled"]}
-        </Notice>
-      )}
-      {noAccounts && (
-        <div className={cn(CARD, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
-          <div className="min-w-0 flex-1 basis-64">
-            <p className="text-sm text-kumo-subtle">
-              Create an account to invite others and receive assignment and status updates in Inbox.
-              Signing in turns authentication on immediately — if you already connected agents (especially
-              with Docker), re-run <code className="font-mono text-xs">npx botnote setup</code> afterwards
-              to approve an API token.
-            </p>
-          </div>
-          <Button
-            variant="primary"
-            icon={<UserPlusIcon size={13} />}
-            onClick={() => navigate("/login")}
-            className="shrink-0"
-          >
-            Create the owner account
-          </Button>
-        </div>
-      )}
       {who?.user && <ProfileCard key={who.user.id} account={who.user} />}
       {hasSession && (
         <div className="border-t border-kumo-line pt-5">
@@ -294,13 +266,6 @@ function AccountSection() {
     </>
   );
 }
-
-const NO_ACCOUNT_ACCESS: Record<"cookie" | "bearer" | "trusted_origin" | "auth_disabled", string> = {
-  cookie: "You got in with the instance password.",
-  bearer: "You got in with an API token.",
-  trusted_origin: "Requests from this machine are trusted without signing in.",
-  auth_disabled: "Anyone who can reach this address can read and change everything in it."
-};
 
 function inviteUrl(token: string): string {
   return `${window.location.origin}/invite/${token}`;

@@ -9,7 +9,7 @@ import { parseArgs, UsageError } from "../packages/cli/src/args.js";
 import { colorEnabled, formatRows, makePaint, parseStatus, statusWord } from "../packages/cli/src/format.js";
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner } from "./test_db.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -70,6 +70,7 @@ beforeAll(async () => {
     TRUNCATE recurrence_exceptions, recurrence_rules, entities, edges, projects, tokens, sessions
     RESTART IDENTITY CASCADE
   `);
+  await ensureOwner(db);
   server = await buildServer({ db, embedding, logLevel: "warn" });
   await server.listen({ port: 0, host: "127.0.0.1" });
   const addr = server.server.address();
@@ -168,10 +169,10 @@ describe("botnote CLI", () => {
     ]);
     expect(plain.status).toBe(0);
     expect(plain.stdout.trimEnd().split("\n")).toEqual([
-      "[open]        BETA-2  Beta waiting (due 2020-01-02)",
-      "[in progress] BETA-1  Beta started",
-      "[open]        ALPHA-3 Write the report",
-      "[in progress] ALPHA-1 Ship the importer (due 2031-03-04 · high)"
+      "[open]        BETA-2  Beta waiting (due 2020-01-02 · Owner)",
+      "[in progress] BETA-1  Beta started (Owner)",
+      "[open]        ALPHA-3 Write the report (Owner)",
+      "[in progress] ALPHA-1 Ship the importer (due 2031-03-04 · high · Owner)"
     ]);
 
     expect(project.stdout).toContain("ALPHA-1");
@@ -184,12 +185,12 @@ describe("botnote CLI", () => {
     expect(all.stdout).toContain("[cancelled]   ALPHA-4 Dropped idea");
     expect(all.stdout).not.toContain("ALPHA-5");
 
-    expect(status.stdout.trim()).toBe("[in progress] BETA-1 Beta started");
-    expect(cancelled.stdout.trim()).toBe("[cancelled]   ALPHA-4 Dropped idea");
+    expect(status.stdout.trim()).toBe("[in progress] BETA-1 Beta started (Owner)");
+    expect(cancelled.stdout.trim()).toBe("[cancelled]   ALPHA-4 Dropped idea (Owner)");
 
     expect(limited.stdout.trimEnd().split("\n")).toEqual([
-      "[open]        BETA-2 Beta waiting (due 2020-01-02)",
-      "[in progress] BETA-1 Beta started",
+      "[open]        BETA-2 Beta waiting (due 2020-01-02 · Owner)",
+      "[in progress] BETA-1 Beta started (Owner)",
       "… more not shown — raise --limit or narrow with --project KEY"
     ]);
 
@@ -340,7 +341,7 @@ describe("botnote CLI", () => {
     const found = JSON.parse(searchJson.stdout) as { hits: Array<{ entity: { title: string | null } }> };
     expect(found.hits.map((h) => h.entity.title)).toContain("Ship the importer");
 
-    expect(search.stdout).toContain("[in progress] ALPHA-1 Ship the importer (due 2031-03-04 · high)");
+    expect(search.stdout).toContain("[in progress] ALPHA-1 Ship the importer (due 2031-03-04 · high · Owner)");
     expect(search.stdout).toContain("[memory]      ALPHA-5 Importer memory: ids are stable");
     expect(search.stdout).not.toMatch(/\[\d\.\d+\]/);
     expect(none.stdout.trim()).toBe('nothing matches "importer"');
@@ -349,7 +350,7 @@ describe("botnote CLI", () => {
   it("today prints overdue and in-progress work with the shared row format", async () => {
     await post("/v1/tasks", { projectId: alpha.id, title: "Long overdue", dueAt: "2020-02-03T12:00:00Z", priority: "urgent" });
     const [today, scoped] = await Promise.all([cli("today"), cli("today", "--project", "BETA")]);
-    expect(today.stdout).toContain("  [open]        ALPHA-7 Long overdue (due 2020-02-03 · urgent)");
+    expect(today.stdout).toContain("  [open]        ALPHA-7 Long overdue (due 2020-02-03 · urgent · Owner)");
     expect(today.stdout).toMatch(/## Overdue \(\d+\)/);
     expect(today.stdout).toMatch(/## Today \(\d+\)/);
     expect(scoped.stdout).not.toContain("ALPHA");

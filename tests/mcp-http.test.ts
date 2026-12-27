@@ -5,9 +5,8 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
-import { DEFAULT_SCOPE } from "../src/service/scope.js";
 import { createToken } from "../src/service/tokens.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner } from "./test_db.js";
 
 const { db, pool } = createTestDb();
 const embedding = new EmbeddingService(db);
@@ -24,6 +23,7 @@ beforeAll(async () => {
     TRUNCATE recurrence_exceptions, recurrence_rules, entities, edges, projects, tokens, sessions
     RESTART IDENTITY CASCADE
   `);
+  await ensureOwner(db);
   server = await buildServer({ db, embedding, logLevel: "warn" });
   await server.listen({ port: 0, host: "127.0.0.1" });
   const addr = server.server.address();
@@ -90,9 +90,9 @@ describe("MCP over Streamable HTTP served by the daemon", () => {
 
   it("tells a session which token it acts as, using the caller's own credential", async () => {
     const anonymous = textOf(await client.callTool({ name: "context", arguments: {} }));
-    expect(anonymous).not.toContain("acting as:");
+    expect(anonymous).toContain("acting as: Owner (owner)\n");
 
-    const { plaintext } = await createToken(DEFAULT_SCOPE, db, { name: "http-mcp-agent" });
+    const { plaintext } = await createToken(await ensureOwner(db), db, { name: "http-mcp-agent" });
     const addr = server.server.address() as { port: number };
     const withToken = new Client({ name: "botnote-http-token-test", version: "0.0.1" });
     await withToken.connect(
@@ -101,7 +101,7 @@ describe("MCP over Streamable HTTP served by the daemon", () => {
       })
     );
     try {
-      const line = "token: http-mcp-agent (not linked to a member)";
+      const line = "Owner (owner) · token: http-mcp-agent";
       expect(textOf(await withToken.callTool({ name: "context", arguments: {} }))).toContain(
         `acting as: ${line}`
       );

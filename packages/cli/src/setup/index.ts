@@ -248,6 +248,38 @@ async function requestDeviceToken(deps: SetupDeps, url: string): Promise<string 
   throw new SetupError("The request expired before it was approved. Run setup again. Nothing was changed.");
 }
 
+const ACCOUNT_WAIT_SECONDS = 600;
+const ACCOUNT_POLL_SECONDS = 3;
+
+/**
+ * A new instance refuses everything until its owner account exists. Send the
+ * person to create it and wait, so one run of setup is enough. A daemon that
+ * does not report its status is left to the steps after this one.
+ */
+async function waitForOwner(deps: SetupDeps, url: string): Promise<void> {
+  const setupRequired = async (): Promise<boolean | null> => {
+    try {
+      const res = await deps.fetch(`${url}/v1/auth/status`, { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) return null;
+      return ((await res.json()) as { setupRequired?: unknown } | null)?.setupRequired === true;
+    } catch {
+      return null;
+    }
+  };
+  if ((await setupRequired()) !== true) return;
+  deps.out("This botnote instance has no account yet. Create the owner account in a browser:");
+  deps.out(`  ${url}/login`);
+  deps.out(`Waiting up to ${ACCOUNT_WAIT_SECONDS / 60} minutes...`);
+  for (let waited = 0; waited < ACCOUNT_WAIT_SECONDS; waited += ACCOUNT_POLL_SECONDS) {
+    await deps.sleep(ACCOUNT_POLL_SECONDS * 1000);
+    if ((await setupRequired()) === false) {
+      deps.out("Account created.");
+      return;
+    }
+  }
+  throw new SetupError("No account was created in time. Create it, then run setup again. Nothing was changed.");
+}
+
 async function saveVerified(deps: SetupDeps, url: string, raw: string): Promise<{ token: string; note: string }> {
   const token = raw.trim();
   if (!token.startsWith("bn_")) throw new SetupError("a botnote token starts with 'bn_'. Nothing was changed.");
@@ -450,6 +482,7 @@ async function setup(argv: string[], deps: SetupDeps): Promise<number> {
     return 1;
   }
   await checkReachable(deps, url);
+  await waitForOwner(deps, url);
   const auth = await resolveToken(deps, opts, url);
   target.token = auth.token;
   out(`Daemon ${url}: reachable, ${auth.note}`);
