@@ -228,3 +228,20 @@ export function dayProgress(tasks: Entity[], now = new Date()): DayProgress {
 }
 
 export { format, isSameDay, isToday };
+
+export type TodaySections = { inProgress: Entity[]; overdue: Entity[]; todo: Entity[]; closed: Entity[] };
+
+/**
+ * Every task lands in exactly one section. A late task that is under way counts
+ * as in progress: it is being dealt with, and its red date still says it is late.
+ */
+export function splitToday(scheduled: Entity[], late: Entity[], now: Date): TodaySections {
+  const sections: TodaySections = { inProgress: [], overdue: [], todo: [], closed: [] };
+  for (const task of [...late.filter((t) => isTaskOverdue(t, now)), ...scheduled]) {
+    if (task.status === "done" || task.status === "rejected") sections.closed.push(task);
+    else if (task.status === "in_progress") sections.inProgress.push(task);
+    else if (isTaskOverdue(task, now)) sections.overdue.push(task);
+    else sections.todo.push(task);
+  }
+  return sections;
+}

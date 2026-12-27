@@ -1,18 +1,18 @@
-import { format, isToday } from "date-fns";
-import { PlusIcon, SunHorizonIcon } from "../icons";
+import { format } from "date-fns";
+import { CaretRightIcon, PlusIcon, SunHorizonIcon } from "../icons";
 import { useMemo, useState } from "react";
 import { useProjects, useTasksRange, useWriteEntity } from "../api/hooks";
 import type { Entity, Project } from "../api/types";
 import { ProjectGroupHeader } from "../components/ProjectGroupHeader";
 import { RollingNumber } from "../components/RollingNumber";
 import { ListSkeleton } from "../components/Skeleton";
+import { StatusCircle } from "../components/tasks/icons";
 import { TaskRow } from "../components/tasks/TaskRow";
 import { groupTasks, sortTasks, type TaskGroup, type TaskSort } from "../components/tasks/sorting";
-import { isTaskOverdue, projectLookup } from "../components/tasks/utils";
+import { isTaskOverdue, projectLookup, splitToday, type TodaySections } from "../components/tasks/utils";
 import { AssigneeFilter } from "../components/tasks/AssigneeFilter";
 import { ViewOptionsMenu } from "../components/tasks/ViewOptionsMenu";
 import { usePersistedState } from "../hooks/usePersistedState";
-import { useModals } from "../state/modals";
 import { usePageTitle } from "../lib/pageTitle";
 
 export function TodayPage() {
@@ -20,8 +20,10 @@ export function TodayPage() {
   const today = new Date();
   const { data: projects } = useProjects();
   const projectMap = useMemo(() => projectLookup(projects), [projects]);
-  const [sort, setSort] = usePersistedState<TaskSort>("botnote.today.sort", "status");
-  const [group, setGroup] = usePersistedState<TaskGroup>("botnote.today.group", "project");
+  // Named apart from the old "botnote.today.sort/group", which every visit had
+  // saved with the old defaults.
+  const [sort, setSort] = usePersistedState<TaskSort>("botnote.today.order", "priority");
+  const [group, setGroup] = usePersistedState<TaskGroup>("botnote.today.groupBy", "none");
 
   const todayRange = useMemo(() => {
     const from = new Date(today);
@@ -38,13 +40,9 @@ export function TodayPage() {
     includeDone: true
   });
 
-  const { open } = useModals();
-  const overdue = sortTasks(
-    (data?.overdue ?? []).filter((t) => isTaskOverdue(t, today)),
-    sort,
-    projectMap
-  );
-  const scheduled = sortTasks(data?.scheduled ?? [], sort, projectMap);
+  const sections = splitToday(data?.scheduled ?? [], data?.overdue ?? [], today);
+  const sorted = (tasks: Entity[]) => sortTasks(tasks, sort, projectMap);
+  const left = sections.inProgress.length + sections.overdue.length + sections.todo.length;
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
@@ -59,7 +57,7 @@ export function TodayPage() {
               <ViewOptionsMenu sort={sort} setSort={setSort} group={group} setGroup={setGroup} />
             </div>
           </div>
-          {!isLoading && <Progress scheduled={scheduled} overdue={overdue} />}
+          {!isLoading && <Progress {...sections} />}
         </header>
 
         {isLoading && <ListSkeleton />}
@@ -67,31 +65,31 @@ export function TodayPage() {
         {!isLoading && (
           <>
             <Section
+              title="In progress"
+              tasks={sorted(sections.inProgress)}
+              group={group}
+              projectMap={projectMap}
+              showDate={sections.inProgress.some((t) => isTaskOverdue(t, today))}
+            />
+            <Section
               title="Overdue"
-              count={overdue.length}
               accent="text-kumo-danger"
-              tasks={overdue}
+              tasks={sorted(sections.overdue)}
               group={group}
               projectMap={projectMap}
             />
             <Section
-              title={isToday(today) ? "Today" : format(today, "EEEE")}
-              count={scheduled.length}
-              accent="text-kumo-default"
-              tasks={scheduled}
+              title="To do"
+              tasks={sorted(sections.todo)}
               group={group}
               projectMap={projectMap}
               showDate={false}
-              emptyAction={
-                <button
-                  className="text-kumo-brand text-xs hover:underline"
-                  onClick={() => open({ kind: "quick-create" })}
-                >
-                  + add a task
-                </button>
-              }
             />
+            {left === 0 && sections.closed.length > 0 && (
+              <p className="text-sm text-kumo-subtle">Nothing left for today.</p>
+            )}
             <QuickAdd />
+            <ClosedSection tasks={sorted(sections.closed)} projectMap={projectMap} />
           </>
         )}
       </div>
@@ -99,25 +97,21 @@ export function TodayPage() {
   );
 }
 
-function Progress({ scheduled, overdue }: { scheduled: Entity[]; overdue: Entity[] }) {
-  const total = scheduled.length + overdue.length;
+function Progress({ inProgress, overdue, todo, closed }: TodaySections) {
+  // Cancelled tasks are no longer work, so they count on neither side.
+  const done = closed.filter((t) => t.status === "done").length;
+  const total = inProgress.length + overdue.length + todo.length + done;
   if (!total) return null;
 
-  // A late task can be in progress, but it belongs to the overdue segment only.
-  const done = scheduled.filter((t) => t.status === "done").length;
-  const inProgress = scheduled.filter((t) => t.status === "in_progress").length;
-  const open = scheduled.length - done - inProgress;
-  const overdueInProgress = overdue.filter((t) => t.status === "in_progress").length;
   const pct = done === total ? 100 : Math.min(99, Math.round((done / total) * 100));
   const remaining = [
-    { label: "in progress", count: inProgress, color: "bg-kumo-warning/80 dark:bg-(--text-color-kumo-warning)" },
-    { label: "open", count: open, color: "bg-(--text-color-kumo-subtle)/40 dark:bg-(--text-color-kumo-subtle)/60" },
+    { label: "in progress", count: inProgress.length, color: "bg-kumo-warning/80 dark:bg-(--text-color-kumo-warning)" },
     {
       label: "overdue",
       count: overdue.length,
-      color: "bg-kumo-danger/90 dark:bg-(--text-color-kumo-danger)",
-      detail: overdueInProgress ? `, including ${overdueInProgress} in progress` : ""
-    }
+      color: "bg-kumo-danger/90 dark:bg-(--text-color-kumo-danger)"
+    },
+    { label: "to do", count: todo.length, color: "bg-(--text-color-kumo-subtle)/40 dark:bg-(--text-color-kumo-subtle)/60" }
   ].filter((part) => part.count > 0);
   const segments = [
     { label: "done", count: done, color: "bg-(--text-color-kumo-brand)" },
@@ -125,7 +119,7 @@ function Progress({ scheduled, overdue }: { scheduled: Entity[]; overdue: Entity
   ];
   const summary = [
     `${done} of ${total} done`,
-    ...remaining.map(({ count, label, detail }) => `${count} ${label}${detail ?? ""}`)
+    ...remaining.map(({ count, label }) => `${count} ${label}`)
   ].join(" · ");
 
   return (
@@ -216,55 +210,84 @@ function QuickAdd() {
 
 function Section({
   title,
-  count,
-  accent,
+  accent = "text-kumo-default",
   tasks,
   group,
   projectMap,
-  showDate = true,
-  emptyAction
+  showDate = true
 }: {
   title: string;
-  count: number;
-  accent: string;
+  accent?: string;
   tasks: Entity[];
   group: TaskGroup;
   projectMap: Map<string, Project>;
   showDate?: boolean;
-  emptyAction?: React.ReactNode;
 }) {
-  if (tasks.length === 0 && !emptyAction) return null;
-  const buckets = groupTasks(tasks, group, projectMap);
+  if (tasks.length === 0) return null;
 
   return (
     <section className="enter-rise space-y-2">
       <div className="flex items-baseline gap-2">
-        <h2 className={`text-lg font-semibold ${accent}`}>{title}</h2>
-        <span className="text-2xs text-kumo-placeholder tabular-nums">{count}</span>
+        <h2 className={`text-base font-semibold ${accent}`}>{title}</h2>
+        <span className="text-xs tabular-nums text-kumo-subtle">{tasks.length}</span>
       </div>
-      {tasks.length === 0 ? (
-        <div className="text-xs text-kumo-subtle py-1">{emptyAction ?? "Nothing here."}</div>
-      ) : (
-        <div className="panel divide-y divide-kumo-hairline">
-          {buckets.map((bucket) => (
-            <div key={bucket.key} className="py-1.5 first:pt-0 last:pb-0">
-              {group !== "none" && (
-                <ProjectGroupHeader
-                  project={group === "project" ? bucket.project : undefined}
-                  label={bucket.label}
-                  count={bucket.tasks.length}
-                />
-              )}
-              {bucket.tasks.map((t) => (
-                <TaskRow
-                  key={t.id}
-                  task={t}
-                  project={t.projectId ? projectMap.get(t.projectId) : undefined}
-                  showProject={group !== "project"}
-                  showDate={showDate}
-                />
-              ))}
-            </div>
+      <div className="panel divide-y divide-kumo-hairline">
+        {groupTasks(tasks, group, projectMap).map((bucket) => (
+          <div key={bucket.key} className="py-1.5 first:pt-0 last:pb-0">
+            {group !== "none" && (
+              <ProjectGroupHeader
+                project={group === "project" ? bucket.project : undefined}
+                label={bucket.label}
+                count={bucket.tasks.length}
+              />
+            )}
+            {bucket.tasks.map((t) => (
+              <TaskRow
+                key={t.id}
+                task={t}
+                project={t.projectId ? projectMap.get(t.projectId) : undefined}
+                projectMark={group !== "project"}
+                showDate={showDate}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Finished work, folded: the count is the news, the list is there to check or reopen. */
+function ClosedSection({ tasks, projectMap }: { tasks: Entity[]; projectMap: Map<string, Project> }) {
+  const [open, setOpen] = useState(false);
+  if (tasks.length === 0) return null;
+  const cancelled = tasks.filter((t) => t.status === "rejected").length;
+  const done = tasks.length - cancelled;
+
+  return (
+    <section className="space-y-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="-mx-2 flex items-center gap-2 rounded-md px-2 py-1 text-sm text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default"
+      >
+        <StatusCircle status={done > 0 ? "done" : "rejected"} />
+        <span className="tabular-nums">
+          {[done > 0 && `${done} done`, cancelled > 0 && `${cancelled} cancelled`].filter(Boolean).join(" · ")}
+        </span>
+        <CaretRightIcon size={12} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open && (
+        <div className="panel enter-rise">
+          {tasks.map((t) => (
+            <TaskRow
+              key={t.id}
+              task={t}
+              project={t.projectId ? projectMap.get(t.projectId) : undefined}
+              projectMark
+              showDate={false}
+            />
           ))}
         </div>
       )}
