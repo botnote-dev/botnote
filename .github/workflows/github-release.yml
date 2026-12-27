@@ -1,0 +1,55 @@
+name: GitHub release
+
+# Runs after each publish workflow finishes. The first of the two to succeed
+# finds the other still missing and stops; the second creates the release.
+on:
+  workflow_run:
+    workflows: ["Publish npm", "Publish image"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Released tag that has no GitHub release yet, such as v0.6.12
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: github-release-${{ inputs.tag || github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Create the GitHub release
+    # The publish workflows can also be started by hand from a branch, which
+    # releases nothing. Only their tag pushes count.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the release once npm and the image are out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::not a release tag: $TAG"
+            exit 1
+          fi
+          for workflow in publish-npm.yml publish-image.yml; do
+            published="$(gh run list --workflow "$workflow" --branch "$TAG" --event push --status success --limit 1 --json databaseId --jq length)"
+            if [ "$published" != 1 ]; then
+              echo "$workflow has not succeeded for $TAG yet; its own run creates the release"
+              exit 0
+            fi
+          done
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG already has a release; left as it is"
+            exit 0
+          fi
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes

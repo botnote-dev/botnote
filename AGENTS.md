@@ -149,6 +149,8 @@ runs the full test suite against a throwaway Postgres, builds, and publishes
 `botnote` (packages/cli) and then `botnote-server` (repo root) to npm via
 **OIDC trusted publishing** — no npm token anywhere in the pipeline. A package
 whose version is already on npm is skipped, so a failed run can be re-run.
+When npm and the Docker image are both out, `github-release.yml` creates the
+GitHub release from the titles of the merged PRs. Do not create it by hand.
 
 - NEVER run `npm publish` locally. Dev machines hold no npm publish credential
   and must not acquire one.
