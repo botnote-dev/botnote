@@ -6,9 +6,9 @@ import type { AuthConfig } from "../src/rest/auth.js";
 import { buildServer } from "../src/rest/server.js";
 import { lastAgentActivity } from "../src/service/agent_activity.js";
 import { EmbeddingService } from "../src/service/embedding.js";
-import { DEFAULT_SCOPE as S, scopeFor } from "../src/service/scope.js";
+import { DEFAULT_SCOPE as S, scopeFor, type Scope } from "../src/service/scope.js";
 import { createToken } from "../src/service/tokens.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner } from "./test_db.js";
 
 const { db, pool } = createTestDb();
 const embedding = new EmbeddingService(db);
@@ -18,6 +18,7 @@ const PASSWORD = "setup-guide-instance-password";
 const enforcing: AuthConfig = { required: true, trustLocalhost: true, trustedProxies: ["loopback"] };
 
 let server: FastifyInstance;
+let owner: Scope;
 
 async function reset() {
   await db.execute(sql`TRUNCATE users, tokens, sessions, projects, entities RESTART IDENTITY CASCADE`);
@@ -31,6 +32,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await reset();
+  owner = await ensureOwner(db);
   server = await buildServer({ db, embedding, logLevel: "silent", auth: enforcing });
   await server.ready();
 });
@@ -122,7 +124,7 @@ describe("GET /setup.md", () => {
   it("carries no secret and nothing stored in the instance", async () => {
     const project = await local("POST", "/v1/projects", { key: "SECR", name: "Quokkaberry launch" });
     expect(project.statusCode).toBe(200);
-    const { plaintext, token } = await createToken(S, db, { name: "zebrafinch laptop" });
+    const { plaintext, token } = await createToken(owner, db, { name: "zebrafinch laptop" });
 
     const empty = await guide(LAN_PEER, { host: "notes.example.com" });
     const withBearer = await guide(LAN_PEER, {
@@ -144,6 +146,8 @@ describe("GET /setup.md", () => {
       "--yes",
       "--check",
       "--remove",
+      "/v1/auth/status",
+      "/login",
       "`opening_brief`",
       "`create_project`",
       "`create_task`",
@@ -197,7 +201,7 @@ describe("GET /v1/setup/status", () => {
   });
 
   it("sees a used API token after a restart forgot the MCP call", async () => {
-    const { plaintext } = await createToken(S, db, { name: "status-test" });
+    const { plaintext } = await createToken(owner, db, { name: "status-test" });
     expect((await local("GET", "/v1/setup/status")).json().via).toBeNull();
 
     const used = await server.inject({
@@ -228,7 +232,7 @@ describe("GET /v1/setup/status", () => {
   });
 
   it("counts only the caller's own tokens and writes once people have accounts", async () => {
-    const { plaintext } = await createToken(S, db, { name: "someone else" });
+    const { plaintext } = await createToken(owner, db, { name: "someone else" });
     await server.inject({
       method: "GET",
       url: "/v1/projects",

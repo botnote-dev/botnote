@@ -13,8 +13,7 @@ import {
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
 import { createToken } from "../src/service/tokens.js";
-import { DEFAULT_SCOPE as S } from "../src/service/scope.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner, TEST_OWNER } from "./test_db.js";
 
 const { db, pool } = createTestDb();
 const embedding = new EmbeddingService(db);
@@ -36,9 +35,10 @@ function fakeReq(remoteAddress: string, headers: Record<string, string> = {}) {
 beforeAll(async () => {
   await db.execute(sql`TRUNCATE users, tokens, sessions RESTART IDENTITY CASCADE`);
   process.env.BOTNOTE_PASSWORD = PASSWORD;
+  const owner = await ensureOwner(db);
   server = await buildServer({ db, embedding, logLevel: "silent", auth: enforcing });
   await server.ready();
-  const created = await createToken(S, db, { name: "auth-test" });
+  const created = await createToken(owner, db, { name: "auth-test" });
   bearer = created.plaintext;
   bearerTokenId = created.token.id;
 });
@@ -259,16 +259,16 @@ describe("auth gate on /v1 (enforcing, loopback trusted)", () => {
     }
   });
 
-  it("names a token that has no person behind it", async () => {
+  it("names the person and the token a request acts as", async () => {
     const who = await server.inject({
       method: "GET",
       url: "/v1/auth/whoami",
       remoteAddress: LAN_PEER,
       headers: { authorization: `Bearer ${bearer}` }
     });
-    expect(who.json().user).toBeNull();
+    expect(who.json().user).toMatchObject({ name: "Owner" });
     expect(who.json().identity).toEqual({
-      user: null,
+      user: { id: who.json().user.id, name: "Owner", role: "owner" },
       token: { name: "auth-test", prefix: bearer.slice(0, 11), kind: "api" }
     });
 
@@ -278,7 +278,7 @@ describe("auth gate on /v1 (enforcing, loopback trusted)", () => {
       remoteAddress: "127.0.0.1",
       headers: { authorization: "Bearer bn_not_a_real_token" }
     });
-    expect(unknown.json()).toMatchObject({ via: "trusted_origin", user: null, identity: null });
+    expect(unknown.json()).toMatchObject({ via: "trusted_origin", user: null, identity: { user: { name: "Owner" }, token: null } });
 
     const context = await server.inject({
       method: "GET",
@@ -286,7 +286,7 @@ describe("auth gate on /v1 (enforcing, loopback trusted)", () => {
       remoteAddress: LAN_PEER,
       headers: { authorization: `Bearer ${bearer}` }
     });
-    expect(context.json().identityLine).toBe("token: auth-test (not linked to a member)");
+    expect(context.json().identityLine).toBe("Owner (owner) · token: auth-test");
 
     const brief = await server.inject({
       method: "POST",
@@ -295,11 +295,10 @@ describe("auth gate on /v1 (enforcing, loopback trusted)", () => {
       headers: { authorization: `Bearer ${bearer}` },
       payload: {}
     });
-    expect(brief.json().markdown).toContain("_Acting as: token: auth-test (not linked to a member)_");
+    expect(brief.json().markdown).toContain("_Acting as: Owner (owner) · token: auth-test_");
 
     const anonymous = await server.inject({ method: "POST", url: "/v1/opening-brief", remoteAddress: "127.0.0.1", payload: {} });
-    expect(anonymous.json().identity).toBeNull();
-    expect(anonymous.json().markdown).not.toContain("Acting as");
+    expect(anonymous.json().markdown).toContain("_Acting as: Owner (owner)_");
   });
 
   it("rejects a bearer token it does not know", async () => {
@@ -312,12 +311,12 @@ describe("auth gate on /v1 (enforcing, loopback trusted)", () => {
     expect(bad.statusCode).toBe(401);
   });
 
-  it("accepts a session cookie obtained from the master-password login", async () => {
+  it("accepts a session cookie obtained from the sign-in", async () => {
     const login = await server.inject({
       method: "POST",
       url: "/v1/auth/login",
       remoteAddress: LAN_PEER,
-      payload: { password: PASSWORD }
+      payload: { email: TEST_OWNER.email, password: TEST_OWNER.password }
     });
     expect(login.statusCode).toBe(200);
     const cookie = login.cookies.find((c) => c.name === "botnote_session");
@@ -336,7 +335,7 @@ describe("auth gate on /v1 (enforcing, loopback trusted)", () => {
       method: "POST",
       url: "/v1/auth/login",
       remoteAddress: LAN_PEER,
-      payload: { password: "nope" }
+      payload: { email: TEST_OWNER.email, password: "nope" }
     });
     expect(wrong.statusCode).toBe(401);
   });
@@ -349,6 +348,7 @@ describe("auth gate on /v1 (enforcing, loopback trusted)", () => {
 
 describe("auth gate variants", () => {
   it("requires a credential from loopback when BOTNOTE_TRUST_LOCALHOST=0", async () => {
+    await ensureOwner(db);
     const strict = await buildServer({
       db,
       embedding,
@@ -370,7 +370,7 @@ describe("auth gate variants", () => {
     }
   });
 
-  it("reports auth_disabled and lets everything through when not required", async () => {
+  it("asks remote callers for a credential even with BOTNOTE_REQUIRE_AUTH=0", async () => {
     const open = await buildServer({
       db,
       embedding,
@@ -379,22 +379,7 @@ describe("auth gate variants", () => {
     });
     try {
       const res = await open.inject({ method: "GET", url: "/v1/auth/whoami", remoteAddress: LAN_PEER });
-      expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ authenticated: true, via: "auth_disabled", origin: "direct" });
-
-      // Attribution does not depend on enforcement: a presented token still names the author.
-      const task = await open.inject({
-        method: "POST",
-        url: "/v1/tasks",
-        remoteAddress: LAN_PEER,
-        headers: { authorization: `Bearer ${bearer}` },
-        payload: { title: "written with auth off", actorKind: "agent" }
-      });
-      expect(task.statusCode).toBe(200);
-      expect(task.json()).toMatchObject({
-        actorTokenId: bearerTokenId,
-        actor: { kind: "agent", label: "auth-test" }
-      });
+      expect(res.statusCode).toBe(401);
     } finally {
       await open.close();
     }
@@ -402,7 +387,7 @@ describe("auth gate variants", () => {
 });
 
 describe("write attribution", () => {
-  it("records the bearer token on tasks, worklog entries and feedback and labels them by token name", async () => {
+  it("records the bearer token on tasks, worklog entries and feedback and labels them by person", async () => {
     const headers = { authorization: `Bearer ${bearer}` };
     const task = await server.inject({
       method: "POST",
@@ -415,7 +400,7 @@ describe("write attribution", () => {
     expect(task.json()).toMatchObject({
       actorKind: "agent",
       actorTokenId: bearerTokenId,
-      actor: { kind: "agent", label: "auth-test" }
+      actor: { kind: "agent", label: "Owner", token: "auth-test" }
     });
     const taskId = task.json().id as string;
 
@@ -429,7 +414,7 @@ describe("write attribution", () => {
     expect(entry.statusCode).toBe(200);
     expect(entry.json()).toMatchObject({
       actorTokenId: bearerTokenId,
-      actor: { kind: "agent", label: "auth-test" }
+      actor: { kind: "agent", label: "Owner", token: "auth-test" }
     });
 
     const feedback = await server.inject({
@@ -442,7 +427,7 @@ describe("write attribution", () => {
     expect(feedback.statusCode).toBe(200);
     expect(feedback.json()).toMatchObject({
       actorTokenId: bearerTokenId,
-      actor: { label: "auth-test" }
+      actor: { label: "Owner", token: "auth-test" }
     });
 
     // Reads resolve the same label, including nested entities.
@@ -451,13 +436,13 @@ describe("write attribution", () => {
       url: `/v1/entities/${taskId}/worklog`,
       remoteAddress: "127.0.0.1"
     });
-    expect(listed.json()[0]).toMatchObject({ actor: { label: "auth-test" } });
+    expect(listed.json()[0]).toMatchObject({ actor: { label: "Owner", token: "auth-test" } });
     const fetched = await server.inject({
       method: "GET",
       url: `/v1/entities/${taskId}`,
       remoteAddress: "127.0.0.1"
     });
-    expect(fetched.json()).toMatchObject({ actor: { kind: "agent", label: "auth-test" } });
+    expect(fetched.json()).toMatchObject({ actor: { kind: "agent", label: "Owner", token: "auth-test" } });
   });
 
   it("attributes revisions to the bearer token and serves them with labels", async () => {
@@ -492,7 +477,7 @@ describe("write attribution", () => {
       body: "v1",
       actorKind: "agent",
       actorTokenId: bearerTokenId,
-      actor: { kind: "agent", label: "auth-test" }
+      actor: { kind: "agent", label: "Owner", token: "auth-test" }
     });
 
     const missing = await server.inject({
@@ -503,7 +488,7 @@ describe("write attribution", () => {
     expect(missing.statusCode).toBe(404);
   });
 
-  it("falls back to the actor kind for session and trusted-loopback writes and ignores a spoofed actorTokenId", async () => {
+  it("names the person for session and trusted-loopback writes and ignores a spoofed actorTokenId", async () => {
     const loopback = await server.inject({
       method: "POST",
       url: "/v1/tasks",
@@ -513,14 +498,14 @@ describe("write attribution", () => {
     expect(loopback.statusCode).toBe(200);
     expect(loopback.json()).toMatchObject({
       actorTokenId: null,
-      actor: { kind: "human", label: "human" }
+      actor: { kind: "human", label: "Owner" }
     });
 
     const login = await server.inject({
       method: "POST",
       url: "/v1/auth/login",
       remoteAddress: LAN_PEER,
-      payload: { password: PASSWORD }
+      payload: { email: TEST_OWNER.email, password: TEST_OWNER.password }
     });
     const cookie = login.cookies.find((c) => c.name === "botnote_session");
     const viaSession = await server.inject({
@@ -531,10 +516,10 @@ describe("write attribution", () => {
       payload: { title: "from the browser", actorKind: "human" }
     });
     expect(viaSession.statusCode).toBe(200);
-    expect(viaSession.json()).toMatchObject({ actorTokenId: null, actor: { label: "human" } });
+    expect(viaSession.json()).toMatchObject({ actorTokenId: null, actor: { label: "Owner" } });
   });
 
-  it("shows the token name on the opening brief worklog line", async () => {
+  it("shows who wrote it on the opening brief worklog line", async () => {
     const headers = { authorization: `Bearer ${bearer}` };
     const task = await server.inject({
       method: "POST",
@@ -559,8 +544,8 @@ describe("write attribution", () => {
       payload: {}
     });
     expect(brief.statusCode).toBe(200);
-    expect(brief.json().markdown).toContain("by auth-test: stopped at the migration");
-    expect(brief.json().latestWorklog[0]).toMatchObject({ actor: { label: "auth-test" } });
+    expect(brief.json().markdown).toContain("by Owner: stopped at the migration");
+    expect(brief.json().latestWorklog[0]).toMatchObject({ actor: { label: "Owner", token: "auth-test" } });
   });
 });
 
@@ -641,7 +626,7 @@ describe("auth gate on /mcp (enforcing, loopback trusted)", () => {
       url: "/v1/projects/by-key/MCPH/entities/by-seq/1",
       remoteAddress: "127.0.0.1"
     });
-    expect(task.json()).toMatchObject({ actorTokenId: bearerTokenId, actor: { label: "auth-test" } });
+    expect(task.json()).toMatchObject({ actorTokenId: bearerTokenId, actor: { label: "Owner", token: "auth-test" } });
   });
 
   it("lets a direct loopback caller through without a credential", async () => {

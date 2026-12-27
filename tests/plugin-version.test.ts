@@ -13,7 +13,7 @@ import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
 import { pluginUpdateNotice } from "../src/service/opening_brief.js";
 import { VERSION } from "../src/version.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner } from "./test_db.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const HEADER = "X-Botnote-Plugin-Version";
@@ -42,6 +42,7 @@ beforeAll(async () => {
     TRUNCATE recurrence_exceptions, recurrence_rules, entities, edges, projects, tokens, sessions
     RESTART IDENTITY CASCADE
   `);
+  await ensureOwner(db);
   server = await buildServer({ db, embedding: new EmbeddingService(db), logLevel: "warn" });
   await server.listen({ port: 0, host: "127.0.0.1" });
   const addr = server.server.address();

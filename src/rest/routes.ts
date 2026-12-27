@@ -1547,7 +1547,7 @@ export async function registerRoutes(
       return {
         setupRequired: !ctx.accounts.hasUsers,
         setupCodeRequired: !ctx.accounts.hasUsers && Boolean(process.env.BOTNOTE_PASSWORD),
-        login: ctx.accounts.hasUsers ? "email" : process.env.BOTNOTE_PASSWORD ? "password" : "none"
+        login: ctx.accounts.hasUsers ? "email" : "none"
       };
     }
   );
@@ -1587,27 +1587,25 @@ export async function registerRoutes(
       schema: {
         tags: ["auth"],
         summary:
-          "Sign in with email and password. Before the first account exists, the instance password alone. Sets httpOnly session cookie.",
+          "Sign in with email and password. Refused until the owner account exists. Sets httpOnly session cookie.",
         body: LoginBody
       }
     },
     async (req, reply) => {
       const { email, password } = LoginBody.parse(req.body);
       ctx.accounts.hasUsers = await hasUsers(ctx.db);
-      if (ctx.accounts.hasUsers) {
-        const user = email ? await authenticate(ctx.db, email, password) : null;
-        if (!user) {
-          await refusalDelay();
-          return reply.code(401).send({ error: "invalid_credentials" });
-        }
-        const expiresAt = await startSession(req, reply, user.id);
-        return { ok: true, expiresAt };
+      if (!ctx.accounts.hasUsers) {
+        return reply.code(403).send({
+          error: "setup_required",
+          message: "This instance has no account yet. Create the owner account first."
+        });
       }
-      if (!verifyMasterPassword(password)) {
+      const user = email ? await authenticate(ctx.db, email, password) : null;
+      if (!user) {
         await refusalDelay();
-        return reply.code(401).send({ error: "invalid_password" });
+        return reply.code(401).send({ error: "invalid_credentials" });
       }
-      const expiresAt = await startSession(req, reply, null);
+      const expiresAt = await startSession(req, reply, user.id);
       return { ok: true, expiresAt };
     }
   );
@@ -1854,7 +1852,7 @@ export async function registerRoutes(
         return reply.code(400).send({
           error: "device_auth_unavailable",
           message:
-            "This instance has no accounts, so there is nobody to approve a request. Use it without a token from its own machine, or paste a token from Settings -> API tokens."
+            "This instance has no accounts, so there is nobody to approve a request. Create the owner account in the web UI first."
         });
       }
       const started = await startDeviceAuthorization(ctx.db, {

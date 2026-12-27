@@ -27,7 +27,6 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgres://botnote:${POSTGRES_PASSWORD:-botnote}@postgres:5432/botnote}
       BOTNOTE_PUBLIC_URL: ${BOTNOTE_PUBLIC_URL:-}
       BOTNOTE_PASSWORD: ${BOTNOTE_PASSWORD:-}
-      BOTNOTE_REQUIRE_AUTH: ${BOTNOTE_REQUIRE_AUTH:-}
       BOTNOTE_OAUTH: ${BOTNOTE_OAUTH:-}
       BOTNOTE_OAUTH_CIMD: ${BOTNOTE_OAUTH_CIMD:-}
       # Whose X-Forwarded-* headers to believe. Inside a container the reverse

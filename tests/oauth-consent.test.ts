@@ -315,7 +315,8 @@ describe("describing a connection request", () => {
       await approve({ from: LOOPBACK }, { client_id: "bncl_x", account: "x", app: "x" }),
       await call("POST", OAUTH_CONSENT_ROUTES.deny, { from: LOOPBACK }, { client_id: "bncl_x" })
     ]) {
-      expect(res.statusCode, res.body).toBe(404);
+      expect(res.statusCode, res.body).toBe(403);
+      expect(res.json().error).toBe("setup_required");
     }
   });
 

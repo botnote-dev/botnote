@@ -5,9 +5,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { authConfigFromEnv, requestOrigin, type AuthConfig } from "../src/rest/auth.js";
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
-import { DEFAULT_SCOPE as S } from "../src/service/scope.js";
 import { createToken } from "../src/service/tokens.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner, TEST_OWNER } from "./test_db.js";
 
 const { db, pool } = createTestDb();
 const embedding = new EmbeddingService(db);
@@ -24,6 +23,7 @@ let bearer: string;
 const extra: FastifyInstance[] = [];
 
 async function build(opts: Partial<Parameters<typeof buildServer>[0]> = {}): Promise<FastifyInstance> {
+  await ensureOwner(db);
   const app = await buildServer({ db, embedding, logLevel: "silent", auth: enforcing, ...opts });
   extra.push(app);
   return app;
@@ -34,7 +34,7 @@ async function sessionCookie(app: FastifyInstance = server): Promise<string> {
     method: "POST",
     url: "/v1/auth/login",
     remoteAddress: LAN_PEER,
-    payload: { password: PASSWORD }
+    payload: { email: TEST_OWNER.email, password: TEST_OWNER.password }
   });
   const cookie = login.cookies.find((c) => c.name === "botnote_session");
   expect(cookie, login.body).toBeDefined();
@@ -44,9 +44,10 @@ async function sessionCookie(app: FastifyInstance = server): Promise<string> {
 beforeAll(async () => {
   await db.execute(sql`TRUNCATE users, tokens, sessions RESTART IDENTITY CASCADE`);
   process.env.BOTNOTE_PASSWORD = PASSWORD;
+  const owner = await ensureOwner(db);
   server = await buildServer({ db, embedding, logLevel: "silent", auth: enforcing });
   await server.ready();
-  bearer = (await createToken(S, db, { name: "hardening-test" })).plaintext;
+  bearer = (await createToken(owner, db, { name: "hardening-test" })).plaintext;
 });
 
 afterEach(async () => {
@@ -506,7 +507,7 @@ describe("I-3: a write that rides on the browser's own authority must come from 
       url: "/v1/auth/login",
       remoteAddress: LAN_PEER,
       headers: { host: HOST, origin: "https://evil.example" },
-      payload: { password: PASSWORD }
+      payload: { email: TEST_OWNER.email, password: TEST_OWNER.password }
     });
     expect(login.statusCode).toBe(403);
     expect(login.cookies).toHaveLength(0);

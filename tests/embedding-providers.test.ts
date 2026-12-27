@@ -35,7 +35,7 @@ import {
 import type { EmbeddingUrlPolicy } from "../src/service/embedding_url.js";
 import { get, setBodyVec, write } from "../src/service/entities.js";
 import { DEFAULT_SCOPE as S } from "../src/service/scope.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner } from "./test_db.js";
 
 /**
  * BOT-324: the built-in local model, keyless OpenAI-compatible endpoints,
@@ -748,6 +748,7 @@ describe("rebuilding the index", () => {
 
   it("is a POST for the owner that answers with the counts and the new settings, and refuses when search is off", async () => {
     const svc = new EmbeddingService(db, { embedBatchFn: async (texts) => texts.map(() => constant(0.05)) });
+    await ensureOwner(db);
     const app = await buildServer({ db, embedding: svc, logLevel: "silent", auth: open });
     apps.push(app);
     await app.ready();
@@ -772,6 +773,7 @@ describe("rebuilding the index", () => {
     const off = new EmbeddingService(db);
     await db.execute(sql`UPDATE embedding_settings SET enabled = false`);
     await off.reloadConfig();
+    await ensureOwner(db);
     const offApp = await buildServer({ db, embedding: off, logLevel: "silent", auth: open });
     apps.push(offApp);
     await offApp.ready();

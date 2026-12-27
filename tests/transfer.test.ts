@@ -19,7 +19,7 @@ import {
   type RecordType
 } from "../src/service/transfer.js";
 import { updateWorkspaceSettings } from "../src/service/workspace_settings.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner } from "./test_db.js";
 
 const { db, pool } = createTestDb();
 const embedding = new EmbeddingService(db);
@@ -165,6 +165,7 @@ async function seed() {
 }
 
 beforeAll(async () => {
+  await ensureOwner(db);
   server = await buildServer({
     db,
     embedding,
@@ -581,6 +582,11 @@ describe("workspace export/import", () => {
 
   it("streams over REST as application/x-ndjson in both directions", async () => {
     await seed();
+    // An import makes the caller the author, here the owner over loopback.
+    const { userId } = await ensureOwner(db);
+    await db.execute(sql`UPDATE entities SET author_user_id = ${userId}::uuid`);
+    await db.execute(sql`UPDATE entity_revisions SET author_user_id = ${userId}::uuid`);
+    await db.execute(sql`UPDATE projects SET owner_user_id = ${userId}::uuid`);
     const exported = await server.inject({ method: "GET", url: "/v1/export", remoteAddress: "127.0.0.1" });
     expect(exported.statusCode).toBe(200);
     expect(exported.headers["content-type"]).toContain("application/x-ndjson");

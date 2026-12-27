@@ -30,10 +30,14 @@ Every `/v1/*` and `/mcp` route runs through the same `onRequest` auth gate,
 except the sign-in and device-start endpoints marked **Open** in the tables
 below.
 
+A new instance has no account. Until `POST /v1/auth/setup` (or the web app's
+sign-in page) creates the owner, every route that is not **Open** answers `403`
+with `{ "error": "setup_required", "message": "...", "setupUrl": "..." }`,
+whatever credential the request carries.
+
 1. **Bearer token:** send `Authorization: Bearer bn_...`. Create tokens in
    **Settings → API tokens** (see [Settings](../app/settings.mdx)) or via
-   `POST /v1/tokens`. Once accounts exist, each token acts as the member who
-   created it.
+   `POST /v1/tokens`. Each token acts as the member who created it.
 2. **Session cookie:** `POST /v1/auth/login`, `POST /v1/auth/setup` and
    `POST /v1/auth/invite/accept` set an `httpOnly` `botnote_session` cookie
    valid for 30 days. Browser-only endpoints (changing your password, profile
@@ -42,7 +46,7 @@ below.
 3. **Trusted loopback (self-hosted):** a direct connection from the daemon's
    own machine, addressed as `localhost`, `127.0.0.1` or `[::1]`, needs no
    credential while `BOTNOTE_TRUST_LOCALHOST` is enabled.
-   Once accounts exist, trusted loopback requests act as the workspace owner.
+   It acts as the workspace owner.
    See [Authentication and security](../self-hosting/security.mdx).
 
 Every route is behind this gate unless the table below marks it **Open**. The
@@ -86,7 +90,7 @@ Errors return JSON without stack traces.
 | `204` | Success with no response body (delete and revoke routes). |
 | `400` | Validation or input error. Schema failures return `{ "error": "validation_error", "message": "...", "details": [{ "path", "message" }] }`. Domain input errors return `{ "error": "client_error", "message": "..." }` (or a specific code such as `device_auth_unavailable` or `authorization_pending`). |
 | `401` | `{ "error": "unauthenticated" }` (or `invalid_credentials` / `invalid_password` on login). |
-| `403` | Authenticated caller lacks permission (for example non-owner calling owner-only route, or bearer token calling a session-only route). |
+| `403` | Authenticated caller lacks permission (for example non-owner calling owner-only route, or bearer token calling a session-only route). `setup_required` means the instance has no owner account yet. |
 | `404` | Resource not found or not visible to the caller (`{ "error": "not_found" }`). |
 | `405` | Unsupported method (for example `GET` or `DELETE` on `/mcp`). |
 | `409` | State conflict (duplicate project key, editing a trashed entity, skipping a closed occurrence, setup already completed, email already registered). |
@@ -107,7 +111,7 @@ On every `/v1/*` response, the daemon attaches:
 
 - `actor: { kind, label, user?, token? }` — resolved from the author account,
   then the API token name, then `actorKind`.
-- `assignee: { id, name, me } | null` — on tasks: whose it is, or `null` when nobody has it. Left out while the instance has no accounts.
+- `assignee: { id, name, me } | null` — on tasks: whose it is, or `null` when nobody has it.
 
 Internal search columns (`bodyVec` and `bodyTsv`) are stripped from REST
 responses.
@@ -316,7 +320,7 @@ See [Inbox](../app/inbox.mdx) for which events notify you.
 |---|---|---|---|
 | `GET` | `/v1/auth/status` | Open | Sign-in state for the web app (`setupRequired`, `setupCodeRequired`, `login`). |
 | `POST` | `/v1/auth/setup` | Open | Create the first (owner) account and start a session. Refused once an account exists; requires `setupCode` when `BOTNOTE_PASSWORD` is set. |
-| `POST` | `/v1/auth/login` | Open | Sign in with `email` and `password` (or `password` alone before any account exists). Sets `botnote_session`. |
+| `POST` | `/v1/auth/login` | Open | Sign in with `email` and `password`. `403 setup_required` before the owner account exists. Sets `botnote_session`. |
 | `POST` | `/v1/auth/logout` | Open | Revoke the current session and clear `botnote_session`. |
 | `GET` | `/v1/auth/whoami` | Auth | Return `authenticated`, `via`, `origin`, `user` and `identity`. |
 | `POST` | `/v1/auth/password` | Session | Change your own password and sign out your other browsers. |

@@ -51,18 +51,17 @@ docker compose restart botnote
 
 Another process is already listening on port `4280`. Stop the conflicting process, or change `BOTNOTE_PORT` (for example `BOTNOTE_PORT=4281` in `.env`) and restart.
 
-### Warning: `listening on 0.0.0.0 with auth disabled`
+## Authentication and proxy issues
 
-The daemon logs:
+### `403 setup_required` from agents, the CLI or the API
 
 ```text
-listening on 0.0.0.0 with auth disabled: anyone who can reach port 4280 can read and write everything. Set BOTNOTE_PASSWORD (and create an API token) or BOTNOTE_REQUIRE_AUTH=1.
+This botnote instance has no account yet. Open http://127.0.0.1:4280/login in a browser and create the owner account, then try again.
 ```
 
-- **Harmless** in the default one-machine Docker Compose setup, because the container binds `0.0.0.0:4280` internally while Docker publishes it only on `127.0.0.1:4280` on the host.
-- **Action required** if port `4280` is reachable from your LAN or the internet: bind `127.0.0.1` behind HTTPS, set `BOTNOTE_PUBLIC_URL` and `BOTNOTE_PASSWORD`, and create the owner account.
+Nobody has created the owner account, and an instance without one serves nothing else. Open the address in the message and create it. On a server without a browser, open the address from another computer. If the address is not one you can open, set `BOTNOTE_PUBLIC_URL` to the one you use.
 
-## Authentication and proxy issues
+This also appears after upgrading an instance that was used without accounts. Its data is intact and becomes the owner's when you create the account; see [Upgrading](./upgrading.mdx#instances-used-without-an-account).
 
 ### `401 unauthenticated` from agents or CLI
 
@@ -81,8 +80,7 @@ The CLI prints:
 Common causes:
 
 - **Token missing, revoked, or member removed:** Generate a new token under **Settings → API tokens** and run `botnote login` or `npx botnote setup --url https://notes.example.com`.
-- **Expected loopback trust inside Docker:** Inside a container, connections arrive from a Docker bridge IP, not loopback, so once auth is enabled every client needs a token.
-- **Old password-mode session after creating accounts:** Creating the owner account invalidates pre-account password sessions; sign in again with email and password.
+- **Expected loopback trust inside Docker:** Inside a container, connections arrive from a Docker bridge IP, not loopback, so every client needs a token.
 
 ### `429 rate_limited` affecting all users behind a proxy
 

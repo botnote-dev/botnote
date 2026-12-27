@@ -5,10 +5,9 @@ import type { FastifyRequest } from "fastify";
  * Who the daemon trusts without a credential, and whose forwarded headers it
  * believes. Resolved once from the environment at boot; tests pass it in.
  *
- *   BOTNOTE_REQUIRE_AUTH   "1" enforce, "0" disable. Unset: enforce when
- *                          BOTNOTE_PASSWORD is set or BOTNOTE_PUBLIC_URL names
- *                          a host other than this machine. Whatever this says,
- *                          auth is enforced once the first account exists.
+ *   BOTNOTE_REQUIRE_AUTH   No longer has an effect: nothing is served before
+ *                          the first account exists, and auth is always
+ *                          enforced after. Still read so old settings boot.
  *   BOTNOTE_TRUST_LOCALHOST "0" to make loopback callers present a credential
  *                          too. Default "1": a direct connection from the daemon
  *                          host needs no token, which keeps the local install
@@ -308,7 +307,6 @@ export function isTrustedWithoutCredential(req: HeaderBag, cfg: AuthConfig): boo
 }
 
 export function describeAuthConfig(cfg: AuthConfig): string {
-  if (!cfg.required) return "auth: not enforced until the first account is created (set BOTNOTE_REQUIRE_AUTH=1 to enforce now)";
   const local = cfg.trustLocalhost ? "loopback trusted without credential" : "loopback requires credential";
   return `auth: required for /v1/* and /mcp (cookie or bearer); ${local}; trusted proxies: ${cfg.trustedProxies.join(", ") || "none"}; client ip from: ${cfg.clientIpHeader ?? "auto"}`;
 }

@@ -21,7 +21,7 @@ import {
 } from "../src/service/embedding_url.js";
 import { get, write } from "../src/service/entities.js";
 import { DEFAULT_SCOPE as S } from "../src/service/scope.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner } from "./test_db.js";
 
 /**
  * BOT-334: the embedding endpoint is typed into settings and receives every
@@ -473,6 +473,7 @@ describe("embedding runtime: timeouts fall back to BM25", () => {
     const svc = new EmbeddingService(db, { allowPrivateUrls: true, queryTimeoutMs: 150, requestTimeoutMs: 150 });
     await svc.reloadConfig();
     expect(svc.isEnabled()).toBe(true);
+    await ensureOwner(db);
     const app = await buildServer({ db, embedding: svc, logLevel: "silent", auth: open });
     apps.push(app);
     await app.ready();

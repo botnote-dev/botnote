@@ -133,6 +133,6 @@ To check the result, load the site again and rerun the `docker compose logs` com
 
 ## How auth behaves inside a container
 
-Inside Docker, every request — including traffic forwarded from `127.0.0.1:4280` on the host — arrives from a private Docker bridge address, never from loopback. The "no token on the daemon's own machine" shortcut never applies to proxied container traffic: once auth is enforced (via `BOTNOTE_PUBLIC_URL`, `BOTNOTE_PASSWORD`, `BOTNOTE_REQUIRE_AUTH=1`, or an existing account), every request needs a session cookie or an API token.
+Inside Docker, every request — including traffic forwarded from `127.0.0.1:4280` on the host — arrives from a private Docker bridge address, never from loopback. The "no token on the daemon's own machine" shortcut never applies to proxied container traffic: every request needs a session cookie or an API token.
 
 Open `https://notes.example.com` after starting the stack to create the owner account, just as in [Your own domain with HTTPS](./domain.mdx#3-create-the-owner-account).

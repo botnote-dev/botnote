@@ -52,10 +52,10 @@ Write paths look their target up through the same predicate, so a write to
 something invisible is a 404, not a 403.
 
 `Scope.userId` is the person a request acts for. It is null only for
-background jobs and for an instance that has no accounts yet, where everything
-is visible as before. Once accounts exist, the auth hook refuses any credential
-that does not resolve to an active member, so a request scope always carries a
-user. A direct connection from the daemon's own machine acts as the owner.
+background jobs. Until the owner account exists the auth hook refuses every
+request except health, the setup instructions and account creation (`403
+setup_required`), and after that any credential that does not resolve to an
+active member, so a request scope always carries a user. A direct connection from the daemon's own machine acts as the owner.
 
 `tests/members.test.ts` runs two people through every read route and searches
 the responses for a marker that exists only in the other person's private
@@ -89,8 +89,7 @@ user, or the owner of the token. `entity_revisions.author_user_id` records the
 same for each edit. Responses carry `actor`: `label` is the person's name,
 `kind` says whether they or their agent wrote it, and `token` names the API
 token it came through. A person may have many tokens, so the token name is a
-detail, never the author. An instance without accounts has no people, and
-`label` falls back to the token name.
+detail, never the author.
 
 ## Content language
 
@@ -122,7 +121,6 @@ A task has one assignee or none (`entities.assignee_user_id`).
   unless asked (`assignee: "mine"`).
 - Text for agents names the assignee on every task, the caller's own and
   unassigned ones included, and the brief counts the tasks it leaves out.
-  REST omits `assignee` while the instance has no accounts.
 - The web UI shows the assignee as an avatar on cards and rows, with a picker.
   One assignee filter (My tasks, Everyone, a member, Unassigned) applies to
   Today, Tasks, Backlog and shared project boards alike; it defaults to My tasks

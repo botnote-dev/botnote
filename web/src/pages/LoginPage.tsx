@@ -10,16 +10,13 @@ import { safeNextPath } from "../lib/safeNextPath";
 
 const PASSWORD_MIN_LENGTH = 8;
 
-type Mode = "loading" | "setup" | "email" | "password" | "offline";
+type Mode = "loading" | "setup" | "email" | "offline";
 
 function modeFor(status: AuthStatus): Mode {
-  if (status.login === "email") return "email";
-  // An instance with no account offers setup first. One that still runs on
-  // its instance password can also sign in the old way.
-  return "setup";
+  return status.login === "email" ? "email" : "setup";
 }
 
-function failureText(err: unknown, mode: Mode): string {
+function failureText(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes("rate_limited") || msg.includes("429")) {
     return "Too many attempts. Wait a minute and try again.";
@@ -28,7 +25,7 @@ function failureText(err: unknown, mode: Mode): string {
   if (msg.includes("setup_done")) return "This instance already has an owner. Reload to sign in.";
   if (msg.includes("400")) return "Check the email address and use a password of at least 8 characters.";
   if (msg.includes("401")) {
-    return mode === "password" ? "Wrong password." : "Wrong email or password.";
+    return "Wrong email or password.";
   }
   return "Could not reach the server.";
 }
@@ -72,9 +69,7 @@ export function LoginPage() {
         (!status?.setupCodeRequired || setupCode !== "")
       : mode === "email"
         ? email.trim() !== "" && password !== ""
-        : mode === "password"
-          ? password !== ""
-          : false;
+        : false;
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -89,23 +84,15 @@ export function LoginPage() {
           password,
           setupCode: status?.setupCodeRequired ? setupCode : undefined
         });
-      } else if (mode === "email") {
-        await api.login({ email: email.trim(), password });
       } else {
-        await api.login({ password });
+        await api.login({ email: email.trim(), password });
       }
       // Replace so the back button doesn't go to /login.
       navigate(next, { replace: true });
     } catch (err) {
-      setError(failureText(err, mode));
+      setError(failureText(err));
       setBusy(false);
     }
-  }
-
-  function switchMode(to: Mode) {
-    setMode(to);
-    setPassword("");
-    setError(null);
   }
 
   return (
@@ -128,9 +115,8 @@ export function LoginPage() {
           <>
             <p className="text-xs leading-relaxed text-kumo-subtle">
               This instance has no account yet. The first account owns it and can invite others
-              later. Creating it turns sign-in on immediately — if agents are already connected
-              (especially on Docker), re-run <code className="font-mono">npx botnote setup</code> to
-              approve an API token.
+              later. Agents can connect once it exists. If some were connected before, run{" "}
+              <code className="font-mono">npx botnote setup</code> again.
             </p>
           </>
         )}
@@ -148,11 +134,10 @@ export function LoginPage() {
           />
         )}
 
-        {(setup || mode === "email" || mode === "password") && (
+        {(setup || mode === "email") && (
           <Input
-            label={mode === "password" ? "Instance password" : "Password"}
+            label="Password"
             type="password"
-            autoFocus={mode === "password"}
             autoComplete={setup ? "new-password" : "current-password"}
             description={setup ? "At least 8 characters." : undefined}
             className="w-full"
@@ -196,7 +181,7 @@ export function LoginPage() {
           </div>
         )}
 
-        {(setup || mode === "email" || mode === "password") && (
+        {(setup || mode === "email") && (
           <Button
             type="submit"
             variant="primary"
@@ -209,26 +194,7 @@ export function LoginPage() {
           </Button>
         )}
 
-        {setup && status?.login === "password" && (
-          <button
-            type="button"
-            className="block w-full text-center text-xxs text-kumo-subtle underline"
-            onClick={() => switchMode("password")}
-          >
-            Sign in with the instance password instead
-          </button>
-        )}
-        {mode === "password" && (
-          <button
-            type="button"
-            className="block w-full text-center text-xxs text-kumo-subtle underline"
-            onClick={() => switchMode("setup")}
-          >
-            Create the owner account
-          </button>
-        )}
-
-        {(mode === "email" || mode === "password") && (
+        {mode === "email" && (
           <p className="text-xxs text-kumo-subtle text-center pt-1">
             You stay signed in on this browser for 30 days.
           </p>

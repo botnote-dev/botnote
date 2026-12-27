@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_WORKSPACE_ID } from "../src/db/schema.js";
+import { DEFAULT_WORKSPACE_ID, workspaceMembers } from "../src/db/schema.js";
 import { buildServer } from "../src/rest/server.js";
 import type { AuthConfig } from "../src/rest/auth.js";
 import { EmbeddingService } from "../src/service/embedding.js";
@@ -32,7 +32,7 @@ import { search } from "../src/service/search.js";
 import { tasksRange } from "../src/service/tasks.js";
 import { createToken, listTokens } from "../src/service/tokens.js";
 import { getWorkspaceSettings, updateWorkspaceSettings } from "../src/service/workspace_settings.js";
-import { createTestDb } from "./test_db.js";
+import { createTestDb, ensureOwner } from "./test_db.js";
 
 const { db, pool } = createTestDb();
 
@@ -211,14 +211,21 @@ describe("workspace scope: REST resolves it from the credential", () => {
   let tokenA: string;
   let tokenB: string;
 
+  let userId: string;
+
   beforeAll(async () => {
+    userId = (await ensureOwner(db)).userId!;
+    await db
+      .insert(workspaceMembers)
+      .values({ workspaceId: B.workspaceId, userId, role: "owner" })
+      .onConflictDoNothing();
     server = await buildServer({ db, embedding: new EmbeddingService(db), logLevel: "silent", auth: enforcing });
     await server.ready();
   });
 
   beforeEach(async () => {
-    tokenA = (await createToken(A, db, { name: "rest-a" })).plaintext;
-    tokenB = (await createToken(B, db, { name: "rest-b" })).plaintext;
+    tokenA = (await createToken({ ...A, userId, role: "owner" }, db, { name: "rest-a" })).plaintext;
+    tokenB = (await createToken({ ...B, userId, role: "owner" }, db, { name: "rest-b" })).plaintext;
   });
 
   afterAll(async () => {
