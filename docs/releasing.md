@@ -97,6 +97,13 @@ A high or critical advisory fails CI until the dependency is upgraded.
 Because publish runs the full test suite first, a broken commit fails CI and
 **does not publish** — a release is safe to retry after a fix + new tag.
 
+Once **Publish npm** and **Publish image** have both succeeded for the tag,
+`.github/workflows/github-release.yml` creates the GitHub release. Its notes
+list the pull requests merged since the previous release, by title, so write PR
+titles for the people who read them. To add an introduction, edit the release
+afterwards; an existing release is never overwritten. For a tag that has none,
+run **Actions → GitHub release → Run workflow** with the tag.
+
 ## Verify
 
 ```bash
@@ -104,6 +111,7 @@ gh run list  --repo botnote-dev/botnote --limit 5
 gh run watch <run-id> --repo botnote-dev/botnote --exit-status
 npm view botnote version          # should show the new version
 npm view botnote-server version   # same version
+gh release view --repo botnote-dev/botnote   # the new tag, a few minutes later
 ```
 
 Plugins resolve the MCP server via `npx -y botnote@<version> mcp` (or a matching
