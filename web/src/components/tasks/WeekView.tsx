@@ -138,7 +138,7 @@ function DayCell({
         dropTarget
           ? "bg-kumo-brand-tint ring-2 ring-inset ring-kumo-brand"
           : today
-            ? "bg-kumo-brand-tint/40"
+            ? "bg-kumo-brand-tint/25"
             : "bg-kumo-base"
       }`}
       onDragOver={(e) => {
@@ -203,7 +203,7 @@ function DayCell({
           )}
         </div>
       </header>
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-1 space-y-px">
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin space-y-0.5 p-1.5">
         {open.map((t) => (
           <TaskChip
             key={t.id}

@@ -67,6 +67,7 @@ import {
 } from "../api/types";
 import { useEditorTheme } from "../hooks/useEditorTheme";
 import { useDrawer } from "../hooks/useDrawer";
+import { useLingering } from "../hooks/useLingering";
 import { useUndoableDelete } from "../hooks/useUndoableDelete";
 import { bodyPreview, displayTitle, isUntitled } from "../lib/entityTitle";
 import { actorText } from "../lib/actor";
@@ -100,11 +101,14 @@ import {
   STATUS_LABEL,
   TASK_STATUS_OPTIONS
 } from "./tasks/icons";
+import { DetailSkeleton } from "./Skeleton";
 import { StatusPickerButton } from "./tasks/StatusPickerButton";
 import { TagChip } from "./TagChip";
 import { Timestamp } from "./Timestamp";
 
 const AUTOSAVE_DELAY_MS = 600;
+/** Matches the drawer-out animation in index.css. */
+const DRAWER_EXIT_MS = 150;
 export function EntityDrawer() {
   const { openId, close } = useDrawer();
   const { active: activeModal } = useModals();
@@ -125,16 +129,20 @@ export function EntityDrawer() {
     return () => window.removeEventListener("keydown", onEsc);
   }, [openId, activeModal, close]);
 
-  if (!openId) return null;
+  const shownId = useLingering(openId, DRAWER_EXIT_MS);
+  if (!shownId) return null;
+  const leaving = !openId;
 
   return (
-    <div className="fixed inset-0 z-30 flex">
+    <div className={`fixed inset-0 z-30 flex overflow-hidden ${leaving ? "pointer-events-none" : ""}`} aria-hidden={leaving || undefined}>
       <div
-        className="flex-1 cursor-pointer bg-kumo-recessed/60 backdrop-blur-[1px]"
+        className={`absolute inset-0 cursor-pointer bg-black/15 dark:bg-black/50 ${leaving ? "scrim-out" : "scrim-in"}`}
         onClick={close}
       />
-      <aside className="flex w-full flex-col border-l border-kumo-line bg-kumo-base shadow-lg sm:w-[min(680px,92vw)]">
-        <DrawerContent id={openId} onClose={close} />
+      <aside
+        className={`relative ml-auto flex w-full flex-col border-l border-kumo-line bg-kumo-base shadow-2xl sm:w-[min(680px,92vw)] ${leaving ? "drawer-out" : "drawer-in"}`}
+      >
+        <DrawerContent id={shownId} onClose={close} />
       </aside>
     </div>
   );
@@ -312,11 +320,8 @@ function DrawerContent({ id, onClose }: { id: string; onClose: () => void }) {
     );
     if (!loadError || isLoading) {
       return (
-        <div className="flex items-center justify-between p-6 text-sm text-kumo-subtle">
-          <span className="flex items-center gap-2">
-            <Loader size={14} />
-            Loading…
-          </span>
+        <div className="flex items-start justify-between p-6">
+          <DetailSkeleton />
           {closeButton}
         </div>
       );

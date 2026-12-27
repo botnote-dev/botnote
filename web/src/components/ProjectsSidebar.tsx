@@ -238,7 +238,7 @@ export function ProjectsSidebar() {
         </Sidebar.Group>
       </Sidebar.Content>
 
-      <div className="shrink-0 border-t border-kumo-line px-3.5 py-2">
+      <div className="shrink-0 px-3.5 py-2">
         <Sidebar.Menu>
           <NavItem to="/trash" icon={TrashIcon} label="Trash" active={isActive("/trash")}>
             {trashCount > 0 && (

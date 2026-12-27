@@ -1,6 +1,7 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { ArrowCounterClockwiseIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
 import { useProjects, usePurgeEntity, useRestoreEntity, useTrash } from "../api/hooks";
+import { EmptyState } from "../components/EmptyState";
 import { KindBadge } from "../components/KindBadge";
 import { Timestamp } from "../components/Timestamp";
 import { displayTitle, isUntitled } from "../lib/entityTitle";
@@ -52,15 +53,13 @@ export function TrashPage() {
         </header>
 
         {trash && trash.length === 0 ? (
-          <div className="border border-dashed border-kumo-line rounded-lg p-8 text-center text-sm text-kumo-subtle">
-            Trash is empty.
-          </div>
+          <EmptyState icon={TrashIcon} title="Trash is empty." />
         ) : (
-          <div className="bg-kumo-base border border-kumo-line rounded-lg overflow-hidden divide-y divide-kumo-hairline">
+          <div className="panel">
             {trash?.map((e) => {
               const project = projects?.find((p) => p.id === e.projectId);
               return (
-                <div key={e.id} className="flex items-center gap-3 px-3 py-2 hover:bg-kumo-tint transition-colors group">
+                <div key={e.id} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-kumo-tint transition-colors group">
                   <KindBadge kind={e.kind} />
                   <div className="flex-1 min-w-0">
                     <div

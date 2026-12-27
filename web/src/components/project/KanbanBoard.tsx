@@ -100,7 +100,7 @@ function KanbanColumn({
       if (id && !tasks.some((t) => t.id === id)) onDropTask(id);
     }
   };
-  const surface = over ? "border-kumo-brand bg-kumo-brand-tint/40" : "border-kumo-line bg-kumo-recessed";
+  const surface = over ? "border-kumo-brand bg-kumo-brand-tint/40" : "border-transparent bg-kumo-recessed";
 
   if (collapsed && onToggle) {
     return (
@@ -111,7 +111,7 @@ function KanbanColumn({
         aria-label={`Expand ${label} (${tasks.length})`}
         title={`${tasks.length} ${label.toLowerCase()} · click to expand, or drop a task here`}
         onClick={onToggle}
-        className={`group w-11 shrink-0 flex flex-col items-center gap-2 rounded-lg border py-2.5 transition-colors hover:border-kumo-brand ${surface}`}
+        className={`group w-11 shrink-0 flex flex-col items-center gap-2 rounded-2xl border py-3 transition-colors hover:border-kumo-brand ${surface}`}
         {...dropProps}
       >
         <StatusCircle status={status} size={12} />
@@ -127,10 +127,10 @@ function KanbanColumn({
   return (
     <div
       data-column={status}
-      className={`w-72 shrink-0 md:w-auto md:min-w-64 md:max-w-[30rem] md:flex-1 md:shrink flex flex-col rounded-lg border ${surface} transition-colors`}
+      className={`w-72 shrink-0 md:w-auto md:min-w-64 md:max-w-[30rem] md:flex-1 md:shrink flex flex-col rounded-2xl border ${surface} transition-colors`}
       {...dropProps}
     >
-      <div className="px-3 h-9 flex items-center justify-between border-b border-kumo-line">
+      <div className="flex h-10 shrink-0 items-center justify-between pl-4 pr-3">
         <div className="flex items-center gap-2">
           <StatusCircle status={status} size={12} />
           <span className="text-xs font-semibold text-kumo-default">{label}</span>
@@ -167,7 +167,7 @@ function KanbanColumn({
           )}
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1.5">
+      <div className="flex-1 overflow-y-auto scrollbar-thin space-y-2 px-2 pb-2 pt-0.5">
         {tasks.length === 0 ? (
           <div className="text-xxs text-kumo-placeholder text-center py-4">No tasks</div>
         ) : (
@@ -217,7 +217,7 @@ function KanbanCard({ task, project }: { task: Entity; project: Project }) {
         e.dataTransfer.effectAllowed = "move";
       }}
       onClick={() => drawer.open(task.id)}
-      className="group bg-kumo-base border border-kumo-line rounded-lg p-2.5 shadow-xs cursor-grab active:cursor-grabbing hover:border-kumo-brand transition-colors"
+      className="group bg-kumo-base border border-kumo-line rounded-lg p-3 shadow-xs cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow"
     >
       {task.parent && <ParentChip parent={task.parent} variant="line" className="mb-1" />}
       <div className="flex items-start gap-1.5">

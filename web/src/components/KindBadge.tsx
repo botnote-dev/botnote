@@ -36,7 +36,7 @@ export function KindBadge({ kind, compact = false }: { kind: EntityKind; compact
           <KindIcon size={12} weight="bold" />
         </span>
       }
-      className={cn("h-5 py-0 text-xxs", compact ? "px-1.5" : "capitalize")}
+      className={cn("h-5 bg-kumo-tint py-0 text-xxs font-normal text-kumo-subtle", compact ? "px-1.5" : "capitalize")}
     >
       {compact ? <span className="sr-only">{label}</span> : label}
     </Badge>

@@ -38,9 +38,9 @@ export function BacklogRail({
       if (list) list.push(t);
       else byProject.set(key, [t]);
     }
-    const entries: { project: Project | undefined; tasks: Entity[] }[] = [];
+    const entries: { id: string | null; project: Project | undefined; tasks: Entity[] }[] = [];
     for (const [pid, tasks] of byProject) {
-      entries.push({ project: pid ? projectMap.get(pid) : undefined, tasks: sortTasks(tasks, sort, projectMap) });
+      entries.push({ id: pid, project: pid ? projectMap.get(pid) : undefined, tasks: sortTasks(tasks, sort, projectMap) });
     }
     entries.sort((a, b) => {
       if (!a.project) return 1;
@@ -75,7 +75,7 @@ export function BacklogRail({
       <button
         type="button"
         className={`group flex w-9 shrink-0 flex-col items-center gap-2 border-l border-kumo-line pt-2.5 transition-colors hover:bg-kumo-fill ${
-          dropTarget ? "bg-kumo-brand-tint ring-2 ring-inset ring-kumo-brand" : "bg-kumo-tint"
+          dropTarget ? "bg-kumo-brand-tint ring-2 ring-inset ring-kumo-brand" : "bg-kumo-base"
         }`}
         onClick={onToggle}
         {...dropProps}
@@ -127,9 +127,10 @@ export function BacklogRail({
             No tasks without a due date.
           </div>
         ) : (
-          groups.map(({ project, tasks }) => (
-            <div key={project?.id ?? "none"}>
-              <div className="sticky top-0 z-10 flex items-center gap-1.5 px-3 py-1 bg-kumo-tint border-b border-kumo-hairline">
+          groups.map(({ id, project, tasks }) => (
+            // Keyed by id: projects can load after the tasks, and until then every group lacks one.
+            <div key={id ?? "none"} className="px-1.5 pb-2">
+              <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-kumo-base px-2 pb-1 pt-2">
                 {project && <ProjectKey project={project} className="shrink-0 text-xxs font-medium" />}
                 <span className="text-xxs text-kumo-subtle truncate">
                   {project?.name ?? "No project"}

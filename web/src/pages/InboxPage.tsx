@@ -20,6 +20,8 @@ import {
   useNotifications
 } from "../api/hooks";
 import type { NotificationItem, NotificationType } from "../api/types";
+import { EmptyState } from "../components/EmptyState";
+import { ListSkeleton } from "../components/Skeleton";
 import { Timestamp } from "../components/Timestamp";
 import { useDrawer } from "../hooks/useDrawer";
 import { StatusCircle, STATUS_LABEL } from "../components/tasks/icons";
@@ -97,20 +99,18 @@ export function InboxPage() {
         </header>
 
         {list.isLoading ? (
-          <div className="text-sm text-kumo-subtle">Loading…</div>
+          <ListSkeleton />
         ) : items.length === 0 ? (
-          <div className="rounded-md border border-dashed border-kumo-line p-8 text-center">
-            <div className="text-sm text-kumo-default">
-              {filter === "unread" ? "You're all caught up." : "Nothing here yet."}
-            </div>
-            <p className="mx-auto mt-1 max-w-sm text-xs text-kumo-subtle">
-              {filter === "unread"
-                ? "You’ll see updates when someone assigns you a task or changes its status."
-                : "Items are kept for 30 days after you read them."}
-            </p>
-          </div>
+          <EmptyState
+            icon={TrayArrowDownIcon}
+            title={filter === "unread" ? "You're all caught up." : "Nothing here yet."}
+          >
+            {filter === "unread"
+              ? "You’ll see updates when someone assigns you a task or changes its status."
+              : "Items are kept for 30 days after you read them."}
+          </EmptyState>
         ) : (
-          <div className="space-y-4">
+          <div className="enter-rise space-y-4">
             {decisions.length > 0 && (
               <section aria-label="Needs your decision" className="space-y-2">
                 <h2 className="text-xxs font-medium uppercase tracking-wider text-kumo-warning">
@@ -127,7 +127,7 @@ export function InboxPage() {
                 <h2 className="mb-1.5 text-xxs font-medium uppercase tracking-wider text-kumo-subtle">
                   {day.label}
                 </h2>
-                <ul className="divide-y divide-kumo-hairline overflow-hidden rounded-md border border-kumo-line bg-kumo-base">
+                <ul className="panel">
                   {day.items.map((item) => (
                     <InboxRow
                       key={item.id}
@@ -187,7 +187,7 @@ function InboxRow({
   const { actor, action } = describe(item);
   const statusLabel = (status?: string) => (status && STATUS_LABEL[status]) || status || "";
   return (
-    <li className="group relative flex gap-3 px-3 py-3 hover:bg-kumo-tint/50">
+    <li className="group relative flex gap-3 rounded-md px-2 py-3 transition-colors hover:bg-kumo-tint/60">
       <span
         aria-hidden
         className={cn(
@@ -280,7 +280,7 @@ function DecisionCard({ item, onOpen }: { item: NotificationItem; onOpen: () => 
   }
 
   return (
-    <div className="rounded-md border border-kumo-warning/40 bg-kumo-warning-tint/40 p-3">
+    <div className="rounded-xl border border-kumo-warning/40 bg-kumo-warning-tint/40 p-3">
       <div className="flex items-start gap-2">
         <ChatCircleDotsIcon size={16} className="mt-0.5 shrink-0 text-kumo-warning" />
         <div className="min-w-0 flex-1">

@@ -123,7 +123,7 @@ export function TaskChip({
         e.preventDefault();
         drawer.open(task.id);
       }}
-      className={`group w-full text-left flex gap-1 pl-0.5 pr-1 rounded-sm text-xs hover:bg-kumo-fill focus-visible:bg-kumo-fill transition-colors cursor-grab active:cursor-grabbing ${
+      className={`group w-full text-left flex gap-1 pl-0.5 pr-1 rounded-md text-xs hover:bg-kumo-fill focus-visible:bg-kumo-fill transition-colors cursor-grab active:cursor-grabbing ${
         compact ? "h-5 items-center" : "py-1"
       }`}
       title={chipTooltip(task, project)}

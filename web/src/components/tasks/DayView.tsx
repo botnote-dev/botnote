@@ -98,11 +98,11 @@ function Section({
         <span className="text-xxs text-kumo-subtle tabular-nums">{count}</span>
       </div>
       {tasks.length === 0 ? (
-        <div className="mx-4 flex min-h-12 items-center justify-center rounded-lg border border-dashed border-kumo-line px-3 py-2 text-xs text-kumo-subtle">
+        <div className="mx-4 flex min-h-12 items-center justify-center rounded-xl border border-kumo-line px-3 py-2 text-xs text-kumo-subtle">
           {emptyAction ?? "Nothing here."}
         </div>
       ) : (
-        <div className="mx-4 overflow-hidden rounded-lg border border-kumo-line bg-kumo-base [&>*:last-child]:border-b-0">
+        <div className="panel mx-4">
           {tasks.map((t) => (
             <TaskRow
               key={t.id}

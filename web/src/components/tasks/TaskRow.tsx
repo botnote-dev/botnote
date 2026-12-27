@@ -27,13 +27,16 @@ export function TaskRow({
   project,
   showProject = true,
   compact = false,
-  draggable = false
+  draggable = false,
+  showDate = true
 }: {
   task: Entity;
   project?: Project;
   showProject?: boolean;
   compact?: boolean;
   draggable?: boolean;
+  /** Off where the heading already says the day, so the column does not repeat it. */
+  showDate?: boolean;
 }) {
   const drawer = useDrawer();
   const update = useUpdateEntity();
@@ -66,10 +69,10 @@ export function TaskRow({
             }
           : undefined
       }
-      className={`group flex cursor-pointer gap-2 border-b border-kumo-hairline px-3 transition-colors hover:bg-kumo-tint ${
+      className={`group flex cursor-pointer gap-2 rounded-md px-2 transition-colors hover:bg-kumo-tint ${
         compact
           ? "h-7 items-center text-xs"
-          : "items-start py-2 text-sm sm:h-10 sm:items-center sm:py-0"
+          : "items-start py-2 text-sm sm:h-9 sm:items-center sm:py-0"
       } ${draggable ? "active:cursor-grabbing" : ""}`}
       onClick={() => drawer.open(task.id)}
     >
@@ -98,7 +101,7 @@ export function TaskRow({
             </span>
           )}
 
-          {visibleDate && (
+          {showDate && visibleDate && (
             <span
               className={`text-xxs tabular-nums shrink-0 sm:order-6 ${compact ? "" : "sm:w-12"} ${overdue ? "text-kumo-danger font-medium" : "text-kumo-subtle"}`}
               title={`${visibleDateLabel} ${exactTime(visibleDate)}`}
@@ -106,7 +109,7 @@ export function TaskRow({
               {format(new Date(visibleDate), "MMM d")}
             </span>
           )}
-          {!visibleDate && !compact && <span aria-hidden className="hidden w-12 shrink-0 sm:order-6 sm:block" />}
+          {showDate && !visibleDate && !compact && <span aria-hidden className="hidden w-12 shrink-0 sm:order-6 sm:block" />}
 
           <DropdownMenu>
             <DropdownMenu.Trigger
@@ -176,9 +179,11 @@ export function TaskRow({
         </div>
       </div>
 
+      {/* Ordered beside the title, so its hidden width reads as the title's own
+          slack and the last column stays flush with the edge of the list. */}
       <button
         type="button"
-        className={`shrink-0 p-1 -m-1 rounded text-kumo-subtle opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-kumo-danger-tint hover:text-kumo-danger sm:order-8 ${
+        className={`shrink-0 p-1 -m-1 rounded text-kumo-subtle opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-kumo-danger-tint hover:text-kumo-danger sm:order-2 ${
           // Touch screens have no hover, so the button would be an invisible
           // target eating title width; deleting stays available in the drawer.
           compact ? "" : "hidden sm:block"

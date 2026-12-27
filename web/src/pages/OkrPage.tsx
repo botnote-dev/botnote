@@ -51,6 +51,8 @@ import {
   type ReviewTopItem,
   type ReviewType
 } from "../api/types";
+import { EmptyState } from "../components/EmptyState";
+import { ListSkeleton } from "../components/Skeleton";
 import { DateField } from "../components/DateField";
 import { ProjectIcon, ProjectKey } from "../components/ProjectIcon";
 import { SelectField } from "../components/SelectField";
@@ -421,16 +423,12 @@ export function OkrPage() {
             )}
 
             {isLoading || !okr ? (
-              <div className="py-6 text-sm text-kumo-subtle">Loading…</div>
+              <ListSkeleton />
             ) : objectives.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-kumo-line bg-kumo-base p-10 text-center space-y-2">
-                <div className="text-sm font-medium text-kumo-default">
-                  No objectives for {formatQuarter(okr.quarter)} yet
-                </div>
-                <p className="text-xs text-kumo-subtle">
-                  Keep objectives short and outcome-focused — detailed plans belong in tasks and notes.
-                </p>
-                <div className="pt-2">
+              <EmptyState
+                icon={TargetIcon}
+                title={`No objectives for ${formatQuarter(okr.quarter)} yet`}
+                action={
                   <Button
                     size="sm"
                     variant="primary"
@@ -439,10 +437,12 @@ export function OkrPage() {
                   >
                     Add objective
                   </Button>
-                </div>
-              </div>
+                }
+              >
+                Keep objectives short and outcome-focused — detailed plans belong in tasks and notes.
+              </EmptyState>
             ) : visibleObjectives.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-kumo-line bg-kumo-base p-8 text-center space-y-2">
+              <div className="rounded-xl p-8 text-center space-y-2">
                 <div className="text-sm text-kumo-subtle">No objectives match these filters.</div>
                 {hasActiveFilter && (
                   <button
@@ -1414,22 +1414,22 @@ function ReviewsView({
     return (
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
         <div className="page-frame max-w-4xl">
-          <div className="rounded-xl border border-dashed border-kumo-line bg-kumo-base p-10 text-center space-y-2">
-            <div className="text-sm font-medium text-kumo-default">
-              No reviews for {quarter ? formatQuarter(quarter) : "this quarter"} yet
-            </div>
-            <p className="text-xs text-kumo-subtle">
-              Record a concise weekly scorecard (outcomes, Top 5, blockers, decisions) or a monthly check.
-            </p>
-            <div className="flex justify-center gap-2 pt-2">
-              <Button size="sm" onClick={onNewMonthly}>
-                Monthly check
-              </Button>
-              <Button size="sm" variant="primary" icon={<PlusIcon size={14} />} onClick={onNewWeekly}>
-                Weekly review
-              </Button>
-            </div>
-          </div>
+          <EmptyState
+            icon={TargetIcon}
+            title={`No reviews for ${quarter ? formatQuarter(quarter) : "this quarter"} yet`}
+            action={
+              <>
+                <Button size="sm" onClick={onNewMonthly}>
+                  Monthly check
+                </Button>
+                <Button size="sm" variant="primary" icon={<PlusIcon size={14} />} onClick={onNewWeekly}>
+                  Weekly review
+                </Button>
+              </>
+            }
+          >
+            Record a concise weekly scorecard (outcomes, Top 5, blockers, decisions) or a monthly check.
+          </EmptyState>
         </div>
       </div>
     );

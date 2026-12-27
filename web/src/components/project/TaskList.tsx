@@ -38,15 +38,15 @@ export function TaskList({
             <section
               key={col.status}
               aria-label={col.label}
-              className="overflow-hidden rounded-lg border border-kumo-line bg-kumo-base"
+              className="panel"
             >
-              <div className={`flex h-9 items-center bg-kumo-tint/40 pr-2 ${folded ? "" : "border-b border-kumo-hairline"}`}>
+              <div className="flex h-8 items-center pr-1">
                 <button
                   type="button"
                   aria-expanded={!folded}
                   aria-controls={panelId}
                   onClick={() => onToggleGroup(col.status)}
-                  className="flex h-full min-w-0 flex-1 items-center gap-2 px-3 text-left hover:bg-kumo-tint"
+                  className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-kumo-tint"
                 >
                   <CaretDownIcon
                     size={10}
@@ -75,9 +75,9 @@ export function TaskList({
                 )}
               </div>
               {!folded && (
-                <div id={panelId} className="[&>*:last-child]:border-b-0">
+                <div id={panelId} className="enter-rise mt-0.5">
                   {rows.length === 0 ? (
-                    <div className="px-3 py-3 text-xs text-kumo-placeholder">No tasks</div>
+                    <div className="px-2 py-2 text-xs text-kumo-placeholder">No tasks</div>
                   ) : (
                     rows.map((t) => <TaskRow key={t.id} task={t} project={project} showProject={false} />)
                   )}
