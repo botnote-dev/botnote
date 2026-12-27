@@ -6,7 +6,6 @@ import {
   CheckSquareIcon,
   KanbanIcon,
   ListIcon,
-  LockIcon,
   SlidersHorizontalIcon,
   UsersIcon
 } from "../icons";
@@ -28,7 +27,7 @@ import {
 } from "../components/project/taskColumns";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { usePersistedState } from "../hooks/usePersistedState";
-import { ProjectIcon, ProjectKey } from "../components/ProjectIcon";
+import { ProjectIcon } from "../components/ProjectIcon";
 import { PROJECT_STATUS_LABEL } from "../lib/projectStatus";
 import { useModals } from "../state/modals";
 import { usePageTitle } from "../lib/pageTitle";
@@ -95,24 +94,24 @@ export function ProjectPage() {
     <div className="@container flex h-full flex-col">
       <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-kumo-line bg-kumo-base px-3 py-2 @4xl:grid-cols-[minmax(0,1fr)_auto_auto]">
         <div className="flex min-w-0 items-center gap-2 max-@xl:col-span-2">
-          <ProjectIcon color={project.color} icon={project.icon} size={14} />
-          <ProjectKey project={project} className="max-w-[10ch] shrink-0 text-xs" />
-          <h1 className="min-w-0 truncate text-xl font-semibold text-kumo-default" title={project.name}>
-            {project.name}
-          </h1>
-          {project.description && (
-            <span className="hidden max-w-[32cqw] truncate text-xs text-kumo-subtle @6xl:inline">
-              {project.description}
-            </span>
-          )}
-          <Badge variant="secondary" className="hidden bg-kumo-tint font-normal text-kumo-subtle @5xl:inline-flex">
-            {PROJECT_STATUS_LABEL[project.status]}
-          </Badge>
-          {me && (
-            <Badge variant="secondary" className="hidden items-center gap-1 bg-kumo-tint font-normal text-kumo-subtle @5xl:inline-flex">
-              {project.visibility === "shared" ? <UsersIcon size={11} /> : <LockIcon size={11} />}
-              {project.visibility === "shared" ? "Shared" : "Private"}
+          <ProjectIcon color={project.color} icon={project.icon} size={16} />
+          {/* Name and key are one label at one size; weight and colour tell them apart. */}
+          <div className="flex min-w-0 items-baseline gap-2 text-base">
+            <h1 className="min-w-0 truncate font-semibold text-kumo-default" title={project.description || project.name}>
+              {project.name}
+            </h1>
+            <span className="shrink-0 text-kumo-subtle">{project.key}</span>
+          </div>
+          {/* Active and private are the normal case, so only the exceptions show. */}
+          {project.status !== "active" && (
+            <Badge variant="secondary" className="bg-kumo-tint font-normal text-kumo-subtle">
+              {PROJECT_STATUS_LABEL[project.status]}
             </Badge>
+          )}
+          {me && project.visibility === "shared" && (
+            <span role="img" aria-label="Shared" title="Shared with everyone in this workspace" className="shrink-0 text-kumo-subtle">
+              <UsersIcon size={14} />
+            </span>
           )}
           <Button
             variant="ghost"

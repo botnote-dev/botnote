@@ -7,6 +7,7 @@ import type { Entity, Priority, Project } from "../../api/types";
 import { useDrawer } from "../../hooks/useDrawer";
 import { useUndoableDelete } from "../../hooks/useUndoableDelete";
 import { displayTitle, isUntitled } from "../../lib/entityTitle";
+import { ProjectIcon } from "../ProjectIcon";
 import { TagChip } from "../TagChip";
 import { AssigneeButton } from "./Assignee";
 import { ParentChip, SubtaskProgress } from "./hierarchy";
@@ -28,7 +29,8 @@ export function TaskRow({
   showProject = true,
   compact = false,
   draggable = false,
-  showDate = true
+  showDate = true,
+  projectMark = false
 }: {
   task: Entity;
   project?: Project;
@@ -37,6 +39,8 @@ export function TaskRow({
   draggable?: boolean;
   /** Off where the heading already says the day, so the column does not repeat it. */
   showDate?: boolean;
+  /** The project's icon in front of the key, for lists that mix projects. */
+  projectMark?: boolean;
 }) {
   const drawer = useDrawer();
   const update = useUpdateEntity();
@@ -95,6 +99,11 @@ export function TaskRow({
               : "mt-0.5 flex h-5 min-w-0 items-center gap-2 overflow-hidden sm:contents"
           }
         >
+          {projectMark && !compact && (
+            <span className="grid size-3.5 shrink-0 place-items-center max-sm:w-2.5 sm:order-1" title={project?.name}>
+              {project && <ProjectIcon color={project.color} icon={project.icon} size={10} />}
+            </span>
+          )}
           {!compact && (
             <span title={idLabel ?? undefined} className="shrink-0 truncate font-mono text-2xs tabular-nums text-kumo-subtle max-sm:empty:hidden sm:order-1 sm:w-[10ch]">
               {idLabel}

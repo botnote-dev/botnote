@@ -15,6 +15,7 @@ import {
   partitionByStatus,
   projectLookup,
   rangeLabel,
+  splitToday,
   viewRange,
   visibleChipCount
 } from "../utils";
@@ -520,5 +521,24 @@ describe("dayProgress", () => {
     const progress = dayProgress([makeTask({ status: "rejected" })], now);
     expect(progress.planned).toBe(0);
     expect(progress.complete).toBe(false);
+  });
+});
+
+describe("splitToday", () => {
+  const now = new Date(2026, 11, 27, 15);
+  const at = (day: number) => new Date(2026, 11, day, 12).toISOString();
+  const task = (id: string, day: number, status: string) => makeTask({ id, dueAt: at(day), status });
+  const ids = (tasks: Entity[]) => tasks.map((t) => t.id);
+
+  it("puts every task in one section, a late one under way in progress", () => {
+    const s = splitToday(
+      [task("now", 27, "in_progress"), task("next", 27, "open"), task("ok", 27, "done"), task("no", 27, "rejected")],
+      [task("late", 25, "open"), task("late-now", 26, "in_progress")],
+      now
+    );
+    expect(ids(s.inProgress)).toEqual(["late-now", "now"]);
+    expect(ids(s.overdue)).toEqual(["late"]);
+    expect(ids(s.todo)).toEqual(["next"]);
+    expect(ids(s.closed)).toEqual(["ok", "no"]);
   });
 });
