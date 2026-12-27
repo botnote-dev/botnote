@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useUpdateEntity } from "../../api/hooks";
 import type { Entity } from "../../api/types";
 import { StatusCircle, STATUS_LABEL, TASK_STATUS_OPTIONS } from "./icons";
+import { isTaskOverdue } from "./utils";
 
 export function StatusPickerButton({
   task,
@@ -18,6 +19,7 @@ export function StatusPickerButton({
   onStatusChange?: (status: string) => void;
 }) {
   const update = useUpdateEntity();
+  const overdue = isTaskOverdue(task);
 
   // The tick pops when this task becomes done, never for one that already was.
   const previous = useRef(task.status);
@@ -55,11 +57,11 @@ export function StatusPickerButton({
               e.stopPropagation();
             }}
             disabled={update.isPending}
-            title={`Change status (${STATUS_LABEL[task.status] ?? task.status})`}
+            title={`Change status (${STATUS_LABEL[task.status] ?? task.status}${overdue ? ", overdue" : ""})`}
             aria-label="Change status"
           >
             <span className={`inline-flex ${justDone ? "tick-pop" : ""}`}>
-              <StatusCircle status={task.status} size={size} />
+              <StatusCircle status={task.status} size={size} overdue={overdue} />
             </span>
           </button>
         }

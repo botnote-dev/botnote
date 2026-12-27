@@ -175,8 +175,9 @@ export function TaskRow({
 
           {!compact &&
             task.tags[0] && (
-              // One tag, so the title keeps the row; the tooltip has them all.
-              <TagChip tag={task.tags[0]} title={task.tags.join(", ")} className="max-w-24 sm:order-3" />
+              // One tag, so the title keeps the row; the tooltip has them all. It darkens on
+              // hover, or it would vanish into the row's own hover colour.
+              <TagChip tag={task.tags[0]} title={task.tags.join(", ")} className="max-w-24 group-hover:bg-kumo-fill dark:group-hover:bg-kumo-interact sm:order-3" />
             )}
 
           {showProject && project && compact && (

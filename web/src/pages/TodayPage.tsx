@@ -1,12 +1,10 @@
 import { format, isToday } from "date-fns";
-import { CaretRightIcon, PlusIcon, SunHorizonIcon } from "../icons";
+import { PlusIcon, SunHorizonIcon } from "../icons";
 import { useMemo, useState } from "react";
 import { useProjects, useTasksRange, useWriteEntity } from "../api/hooks";
 import type { Entity, Project } from "../api/types";
-import { ProjectGroupHeader } from "../components/ProjectGroupHeader";
 import { RollingNumber } from "../components/RollingNumber";
 import { ListSkeleton } from "../components/Skeleton";
-import { StatusCircle } from "../components/tasks/icons";
 import { TaskRow } from "../components/tasks/TaskRow";
 import { groupTasks, sortTasks, type TaskGroup, type TaskSort } from "../components/tasks/sorting";
 import { isClosed, isTaskOverdue, projectLookup } from "../components/tasks/utils";
@@ -43,8 +41,9 @@ export function TodayPage() {
     sort,
     projectMap
   );
-  const closed = tasks.filter(isClosed);
-  const left = tasks.filter((t) => !isClosed(t));
+  // The page already says it is today, so dates only show when one differs. One
+  // answer for the whole page keeps the columns of every section in line.
+  const showDate = tasks.some((t) => !isClosed(t) && t.dueAt && !isToday(new Date(t.dueAt)));
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
@@ -66,26 +65,18 @@ export function TodayPage() {
 
         {!isLoading && (
           <>
-            {/* Status groups are sections of their own; other groups share one list. */}
-            {group === "status" ? (
-              groupTasks(left, "status", projectMap).map((bucket) => (
-                <Section
-                  key={bucket.key}
-                  title={bucket.label}
-                  accent={bucket.key === "overdue" ? "text-kumo-danger" : undefined}
-                  tasks={bucket.tasks}
-                  group="none"
-                  projectMap={projectMap}
-                />
-              ))
-            ) : (
-              <Section tasks={left} group={group} projectMap={projectMap} />
-            )}
-            {left.length === 0 && closed.length > 0 && (
-              <p className="text-sm text-kumo-subtle">Nothing left for today.</p>
-            )}
+            {/* Finished tasks stay in their group, so what got done is in plain sight. */}
+            {groupTasks(tasks, group, projectMap).map((bucket) => (
+              <Section
+                key={bucket.key}
+                title={bucket.label}
+                accent={bucket.key === "overdue" ? "text-kumo-danger" : undefined}
+                tasks={bucket.tasks}
+                projectMap={projectMap}
+                showDate={showDate}
+              />
+            ))}
             <QuickAdd />
-            <ClosedSection tasks={closed} projectMap={projectMap} />
           </>
         )}
       </div>
@@ -209,91 +200,39 @@ function QuickAdd() {
   );
 }
 
+/** One group of tasks. Without a title (no grouping) it is just the list. */
 function Section({
   title,
   accent = "text-kumo-default",
   tasks,
-  group,
-  projectMap
+  projectMap,
+  showDate
 }: {
-  title?: string;
+  title: string;
   accent?: string;
   tasks: Entity[];
-  group: TaskGroup;
   projectMap: Map<string, Project>;
+  showDate: boolean;
 }) {
-  if (tasks.length === 0) return null;
-  // The page already says it is today, so the dates only show when one differs.
-  const showDate = tasks.some((t) => t.dueAt && !isToday(new Date(t.dueAt)));
-
   return (
     <section className="enter-rise space-y-2">
       {title && (
         <div className="flex items-baseline gap-2">
-          <h2 className={`text-base font-semibold ${accent}`}>{title}</h2>
+          <h2 className={`min-w-0 truncate text-base font-semibold ${accent}`}>{title}</h2>
           <span className="text-xs tabular-nums text-kumo-subtle">{tasks.length}</span>
         </div>
       )}
-      <div className="panel divide-y divide-kumo-hairline">
-        {groupTasks(tasks, group, projectMap).map((bucket) => (
-          <div key={bucket.key} className="py-1.5 first:pt-0 last:pb-0">
-            {group !== "none" && (
-              <ProjectGroupHeader
-                project={group === "project" ? bucket.project : undefined}
-                label={bucket.label}
-                count={bucket.tasks.length}
-              />
-            )}
-            {bucket.tasks.map((t) => (
-              <TaskRow
-                key={t.id}
-                task={t}
-                project={t.projectId ? projectMap.get(t.projectId) : undefined}
-                colorKey
-                showDate={showDate}
-              />
-            ))}
-          </div>
+      <div className="panel">
+        {tasks.map((t) => (
+          <TaskRow
+            key={t.id}
+            task={t}
+            project={t.projectId ? projectMap.get(t.projectId) : undefined}
+            colorKey
+            showDate={showDate}
+          />
         ))}
       </div>
-    </section>
-  );
-}
-
-/** Finished work, folded: the count is the news, the list is there to check or reopen. */
-function ClosedSection({ tasks, projectMap }: { tasks: Entity[]; projectMap: Map<string, Project> }) {
-  const [open, setOpen] = useState(false);
-  if (tasks.length === 0) return null;
-  const cancelled = tasks.filter((t) => t.status === "rejected").length;
-  const done = tasks.length - cancelled;
-
-  return (
-    <section className="space-y-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="-mx-2 flex items-center gap-2 rounded-md px-2 py-1 text-sm text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default"
-      >
-        <StatusCircle status={done > 0 ? "done" : "rejected"} />
-        <span className="tabular-nums">
-          {[done > 0 && `${done} done`, cancelled > 0 && `${cancelled} cancelled`].filter(Boolean).join(" · ")}
-        </span>
-        <CaretRightIcon size={12} className={`transition-transform ${open ? "rotate-90" : ""}`} />
-      </button>
-      {open && (
-        <div className="panel enter-rise">
-          {tasks.map((t) => (
-            <TaskRow
-              key={t.id}
-              task={t}
-              project={t.projectId ? projectMap.get(t.projectId) : undefined}
-              colorKey
-              showDate={false}
-            />
-          ))}
-        </div>
-      )}
     </section>
   );
 }
