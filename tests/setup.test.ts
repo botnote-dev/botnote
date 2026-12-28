@@ -609,6 +609,43 @@ describe("botnote setup against a remote daemon", () => {
     expect(existsSync(file(".claude.json"))).toBe(false);
   });
 
+  it("stops inside a Claude Code session before asking anyone to approve a token", async () => {
+    const env = { ...box.env, CLAUDE_CODE_CHILD_SESSION: "1" };
+    const before = snapshot();
+    const seen: string[] = [];
+    const fresh = await setup(["--yes", "--url", REMOTE], { fetch: daemon("remote", seen), env });
+    expect(fresh.code).toBe(1);
+    expect(fresh.text).toContain("in a regular terminal");
+    expect(fresh.text).toContain(`npx botnote setup --url ${REMOTE}`);
+    expect(seen.some((call) => call.includes("/v1/auth/device"))).toBe(false);
+    expect(calls()).toEqual([]);
+    expect(snapshot()).toEqual(before);
+
+    saveLogin();
+    const saved = await setup(["--yes"], { fetch: daemon("remote"), env });
+    expect(saved.code).toBe(1);
+    expect(calls()).toEqual([]);
+  });
+
+  it("still runs inside a Claude Code session when Claude Code is connected or not involved", async () => {
+    const env = { ...box.env, CLAUDE_CODE_CHILD_SESSION: "1" };
+    saveLogin();
+    const others = await setup(["--yes", "--agent", "codex"], { fetch: daemon("remote"), env });
+    expect(others.code, others.text).toBe(0);
+    expect((await setup(["--yes"], { fetch: daemon("remote") })).code).toBe(0);
+    const again = await setup(["--yes"], { fetch: daemon("remote"), env });
+    expect(again.code, again.text).toBe(0);
+    expect(again.text).toContain("Everything is already set up");
+  });
+
+  it("asks for --yes before it asks for an approval nobody could follow up on", async () => {
+    const seen: string[] = [];
+    const { code, text } = await setup(["--url", REMOTE], { fetch: daemon("remote", seen) });
+    expect(code).toBe(1);
+    expect(text).toContain("pass --yes");
+    expect(seen.some((call) => call.includes("/v1/auth/device"))).toBe(false);
+  });
+
   it("does not offer a token saved for another instance", async () => {
     saveLogin(TOKEN, "https://another.example.test");
     const seen: string[] = [];

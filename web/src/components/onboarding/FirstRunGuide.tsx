@@ -28,7 +28,6 @@ export function FirstRunGuide({ firstRun }: { firstRun: boolean }) {
   usePageTitle("Connect your agent");
   const { open } = useModals();
   const { data: status } = useAgentStatus();
-  const origin = window.location.origin;
   const connected = Boolean(status?.agentSeenAt);
 
   return (
@@ -51,17 +50,14 @@ export function FirstRunGuide({ firstRun }: { firstRun: boolean }) {
         </header>
 
         <ol className="space-y-3">
-          <Step n={1} title="Tell your agent" done={connected}>
-            <AgentPrompt status={status} />
-            <details>
-              <summary className="mb-2 cursor-pointer text-sm text-kumo-subtle">
-                Use a terminal instead
-              </summary>
-              <CopyLine text={`npx botnote setup --url ${origin}`} label="Copy the setup command" />
-            </details>
+          <Step n={1} title="Run this in a terminal" done={connected}>
+            <SetupCommand status={status} />
           </Step>
 
           <Step n={2} title="Say what to track" active={connected}>
+            <p className="text-sm text-kumo-subtle">
+              Start a new agent session in the project you want to track, then paste this.
+            </p>
             <CopyLine
               text={TRACK_SENTENCE}
               label="Copy the sentence that starts tracking"
@@ -99,15 +95,16 @@ export function FirstRunGuide({ firstRun }: { firstRun: boolean }) {
   );
 }
 
-export function AgentPrompt({ status }: { status?: SetupStatus }) {
+export function SetupCommand({ status }: { status?: SetupStatus }) {
   return (
     <>
       <p className="text-sm text-kumo-subtle">
-        Paste this into your coding agent in the project you want to track.
+        Use a regular terminal, not an agent session. It connects Claude Code, Codex and Cursor on that
+        machine.
       </p>
       <CopyLine
-        text={`Read ${window.location.origin}/setup.md and set up botnote`}
-        label="Copy the sentence for your agent"
+        text={`npx botnote setup --url ${window.location.origin}`}
+        label="Copy the setup command"
         primary={!status?.agentSeenAt}
       />
       <ConnectionStatus status={status} />

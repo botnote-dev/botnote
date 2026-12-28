@@ -128,6 +128,7 @@ export function DevicePage() {
     deviceRequest<DeviceRequest>(code)
       .then((request) => {
         if (cancelled) return;
+        setTokenName(request.hostname.trim().slice(0, TOKEN_NAME_MAX_LENGTH));
         setView(request.status === "pending" ? { kind: "review", request } : { kind: "decided" });
       })
       .catch((err) => {

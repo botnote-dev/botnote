@@ -68,28 +68,26 @@ const connection = () => screen.getByRole("status", { name: "Agent connection" }
 const heading = () => screen.findByRole("heading", { level: 1, name: "Connect your agent" });
 
 describe("first-run guide", () => {
-  it("replaces the empty calendar and offers only sentences that carry no secret", async () => {
+  it("replaces the empty calendar and offers only text that carries no secret", async () => {
     renderApp("/");
     expect(await heading()).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Week" })).toBeNull();
 
     const origin = window.location.origin;
-    expect(screen.getByText(`Read ${origin}/setup.md and set up botnote`)).toBeTruthy();
     expect(screen.getByText(`npx botnote setup --url ${origin}`)).toBeTruthy();
     expect(screen.getByText("Use botnote to manage work in this repository")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/bn_|token|password/i);
     expect(connection().textContent).toContain("Waiting for your agent…");
   });
 
-  it("copies the sentence for the agent", async () => {
+  it("sends the person to a terminal and copies the setup command", async () => {
     const user = userEvent.setup();
     renderApp("/");
     await heading();
-    await user.click(screen.getByRole("button", { name: "Copy the sentence for your agent" }));
-    expect(await navigator.clipboard.readText()).toBe(
-      `Read ${window.location.origin}/setup.md and set up botnote`
-    );
-    expect(screen.getByRole("button", { name: "Copy the sentence for your agent" }).textContent).toBe("Copied");
+    expect(screen.getByText(/regular terminal, not an agent session/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Copy the setup command" }));
+    expect(await navigator.clipboard.readText()).toBe(`npx botnote setup --url ${window.location.origin}`);
+    expect(screen.getByRole("button", { name: "Copy the setup command" }).textContent).toBe("Copied");
   });
 
   it("is not shown once the instance has a project or a task", async () => {
