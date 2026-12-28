@@ -448,6 +448,29 @@ Talking to the user:
 If botnote itself misbehaves or lacks something, file it with submit_feedback (check list_feedback first), not as a task in the user's projects.
 `;
 
+/** Harmless when a tool does not declare them: the skills in installed plugins
+ *  pass the first two to every write, older agents still send the third. */
+const IGNORED_PARAMETERS = new Set(["actorKind", "idempotencyKey", "needsDecision"]);
+
+/**
+ * The SDK drops arguments a tool does not declare. An agent that writes
+ * `project` for `projectId` would then be told its task was created while it
+ * sits outside the project, so an unknown name is an error that lists the
+ * right ones.
+ */
+function knownParametersOnly(shape: z.ZodRawShape) {
+  const names = Object.keys(shape);
+  const accepted = names.length > 0 ? `This tool accepts: ${names.join(", ")}.` : "This tool takes no parameters.";
+  return z.looseObject(shape).superRefine((args, issues) => {
+    const unknown = Object.keys(args).filter((key) => !(key in shape) && !IGNORED_PARAMETERS.has(key));
+    if (unknown.length === 0) return;
+    issues.addIssue({
+      code: "custom",
+      message: `Unknown parameter ${unknown.map((key) => `"${key}"`).join(", ")}; nothing was done. ${accepted}`
+    });
+  });
+}
+
 export function buildMcpServer(ctx: McpServerContext): McpServer {
   const server = new McpServer(
     {
@@ -456,6 +479,20 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     },
     { instructions: SERVER_INSTRUCTIONS }
   );
+  const registerTool = server.registerTool.bind(server) as (...args: unknown[]) => never;
+  server.registerTool = ((
+    name: string,
+    config: { inputSchema?: z.ZodRawShape },
+    handler: (args: Record<string, unknown>, extra: unknown) => unknown
+  ) => {
+    const shape = config.inputSchema ?? {};
+    return registerTool(
+      name,
+      { ...config, inputSchema: knownParametersOnly(shape) },
+      (args: Record<string, unknown>, extra: unknown) =>
+        handler(Object.fromEntries(Object.entries(args).filter(([key]) => key in shape)), extra)
+    );
+  }) as typeof server.registerTool;
   const c = ctx.client;
 
   // projectId → key cache used to render human-readable KEY-SEQ refs (BOT-55)
