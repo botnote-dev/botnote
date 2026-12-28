@@ -262,6 +262,36 @@ describe("botnote MCP", () => {
     expect(updateByPrefixText).toContain("Adopt MCP annotations with short ids");
   });
 
+  it("refuses a parameter it does not know instead of dropping it", async () => {
+    await client.callTool({ name: "create_project", arguments: { key: "TYPO", name: "Typo" } });
+    const wrong = await client.callTool({
+      name: "create_task",
+      arguments: { project: "TYPO", title: "Lands outside the project" }
+    });
+    expect(wrong.isError).toBe(true);
+    expect(textOf(wrong)).toContain('Unknown parameter "project"');
+    expect(textOf(wrong)).toContain("projectId");
+    const found = await client.callTool({ name: "recent", arguments: {} });
+    expect(textOf(found)).not.toContain("Lands outside the project");
+
+    const right = await client.callTool({
+      name: "create_task",
+      arguments: { projectId: "TYPO", title: "Lands in the project" }
+    });
+    expect(textOf(right)).toContain("TYPO-1");
+  });
+
+  it("ignores the write parameters the installed skills pass to every tool", async () => {
+    const created = await client.callTool({ name: "create_task", arguments: { title: "Start me" } });
+    const id = await idFrom(created);
+    const started = await client.callTool({
+      name: "update_entity",
+      arguments: { id, status: "in_progress", actorKind: "agent", idempotencyKey: "start-work-1" }
+    });
+    expect(started.isError, textOf(started)).toBeFalsy();
+    expect((await restEntity(id!))?.status).toBe("in_progress");
+  });
+
   it("stats counts over MCP as compact text, with project groups by key", async () => {
     for (const key of ["STA", "STB"]) {
       await client.callTool({ name: "create_project", arguments: { key, name: `Stats ${key}` } });
