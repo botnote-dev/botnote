@@ -6,7 +6,6 @@ import { entities, workspaces } from "../src/db/schema.js";
 import { buildServer } from "../src/rest/server.js";
 import { EmbeddingService } from "../src/service/embedding.js";
 import { addWorklogEntry, link, remove, update, write } from "../src/service/entities.js";
-import { submitFeedback } from "../src/service/feedback.js";
 import { createProject } from "../src/service/projects.js";
 import { createRecurrenceRule, skipOccurrence } from "../src/service/recurrence.js";
 import { DEFAULT_SCOPE as S } from "../src/service/scope.js";
@@ -119,12 +118,15 @@ async function seed() {
     { body: "renewed staging", actorKind: "agent", metadata: {} },
     { actorTokenId: token.id }
   );
-  await submitFeedback(S, db, {
-    category: "friction",
+  await write(S, db, {
+    kind: "feedback",
     title: "export is slow",
     body: "",
+    tags: ["friction"],
+    status: "open",
     actorKind: "agent",
-    projectId: ops.id
+    projectId: ops.id,
+    metadata: { category: "friction" }
   });
   const trashed = await write(S, db, {
     kind: "note",

@@ -31,9 +31,7 @@ When the user signals something is finished:
 
 5. Capture follow-ups. Look back over the work: bugs found, items deferred as "later", next steps the user mentioned, or anything left out of scope. Create a task for each one not already tracked, with `parentId` set to the finished task, and list them in the confirmation. If there are none, skip this step silently.
 
-6. If botnote itself caused friction during this task (a tool misbehaved, a capability was missing, a workflow felt awkward), file it with `submit_feedback` (category: bug/feature/friction/idea). Check `list_feedback` first to avoid duplicates.
-
-7. Confirm in one line:
+6. Confirm in one line:
 
 ```text
 Marked BOT-42 done: <title>

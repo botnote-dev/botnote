@@ -1,19 +1,12 @@
-import { Badge } from "@cloudflare/kumo/components/badge";
-import { Button } from "@cloudflare/kumo/components/button";
-import { Tabs } from "@cloudflare/kumo/components/tabs";
 import {
   CaretDownIcon,
   CaretRightIcon,
-  CheckIcon,
   SquaresFourIcon,
-  KanbanIcon,
-  XIcon
+  KanbanIcon
 } from "../icons";
-import { useState, type ComponentProps } from "react";
 import { Link } from "react-router-dom";
-import { useFeedback, useProjects, useRecent, useTasksRange, useUpdateEntity } from "../api/hooks";
-import type { FeedbackCategory, FeedbackStatus, Project, ProjectStatus } from "../api/types";
-import { FEEDBACK_CATEGORIES } from "../api/types";
+import { useProjects, useRecent, useTasksRange } from "../api/hooks";
+import type { Project, ProjectStatus } from "../api/types";
 import { EmptyState } from "../components/EmptyState";
 import { KindBadge } from "../components/KindBadge";
 import { ProjectIcon } from "../components/ProjectIcon";
@@ -99,8 +92,6 @@ export function OverviewPage() {
           )}
         </section>
 
-        <FeedbackSection />
-
         <section>
           <div className="flex items-center gap-2 mb-3 text-kumo-subtle">
             <h2 className="text-lg font-semibold text-kumo-default">Recent activity</h2>
@@ -142,152 +133,6 @@ export function OverviewPage() {
         </section>
       </div>
     </div>
-  );
-}
-
-const CATEGORY_STYLE: Record<
-  FeedbackCategory,
-  { badge: ComponentProps<typeof Badge>["variant"]; chip: string }
-> = {
-  bug: { badge: "error", chip: "bg-kumo-danger-tint text-kumo-danger border-kumo-danger/30" },
-  feature: { badge: "info", chip: "bg-kumo-info-tint text-kumo-info border-kumo-info/30" },
-  friction: { badge: "warning", chip: "bg-kumo-warning-tint text-kumo-warning border-kumo-warning/30" },
-  idea: { badge: "success", chip: "bg-kumo-success-tint text-kumo-success border-kumo-success/30" }
-};
-
-const FEEDBACK_STATUSES: { value: FeedbackStatus; label: string }[] = [
-  { value: "open", label: "Open" },
-  { value: "in_progress", label: "In progress" },
-  { value: "done", label: "Done" },
-  { value: "rejected", label: "Rejected" }
-];
-
-function FeedbackSection() {
-  const [category, setCategory] = useState<FeedbackCategory | null>(null);
-  const [status, setStatus] = useState<FeedbackStatus>("open");
-  const { data: feedback } = useFeedback({ category, status, limit: 50 });
-  const update = useUpdateEntity();
-  const drawer = useDrawer();
-
-  const [expanded, setExpanded] = useState<boolean>();
-  const show = expanded ?? (Boolean(feedback?.length) || category !== null || status !== "open");
-  return (
-    <section>
-      <button
-        type="button"
-        className="flex items-center gap-2 text-lg font-semibold"
-        aria-expanded={show}
-        onClick={() => setExpanded(!show)}
-      >
-        Product feedback
-        {show ? <CaretDownIcon size={14} /> : <CaretRightIcon size={14} />}
-      </button>
-      {show && (
-        <div className="mt-3">
-          <div className="flex flex-wrap items-center gap-1.5 mb-2">
-            <Tabs
-              variant="segmented"
-              size="sm"
-              tabs={FEEDBACK_STATUSES}
-              value={status}
-              onValueChange={(v) => setStatus(v as FeedbackStatus)}
-            />
-            <div className="w-px h-4 bg-kumo-line mx-1" />
-            <button
-              type="button"
-              aria-pressed={!category}
-              className={`h-6 px-2.5 text-2xs rounded-full border transition-colors ${
-                !category
-                  ? "bg-kumo-brand-tint text-kumo-link border-kumo-brand/30"
-                  : "bg-kumo-base text-kumo-subtle border-kumo-line hover:text-kumo-default"
-              }`}
-              onClick={() => setCategory(null)}
-            >
-              All
-            </button>
-            {FEEDBACK_CATEGORIES.map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-pressed={category === c}
-                className={`h-6 px-2.5 text-2xs rounded-full border capitalize transition-colors ${
-                  category === c
-                    ? CATEGORY_STYLE[c].chip
-                    : "bg-kumo-base text-kumo-subtle border-kumo-line hover:text-kumo-default"
-                }`}
-                onClick={() => setCategory(category === c ? null : c)}
-              >
-                {c}
-              </button>
-            ))}
-          </div>
-
-          {feedback && feedback.length === 0 ? (
-            <div className="py-6 text-center text-xs text-kumo-subtle">
-              No {status.replace("_", " ")} feedback{category ? ` in “${category}”` : ""}.
-            </div>
-          ) : (
-            <div className="panel">
-              {feedback?.map((f) => {
-                const cat = (f.metadata.category as FeedbackCategory | undefined) ?? "idea";
-                const tool = f.metadata.tool as string | undefined;
-                const resolvable = f.status === "open" || f.status === "in_progress";
-                return (
-                  <div
-                    key={f.id}
-                    className="flex items-start gap-3 rounded-md px-2 py-2 hover:bg-kumo-tint transition-colors cursor-pointer group"
-                    onClick={() => drawer.open(f.id)}
-                  >
-                    <Badge
-                      variant={CATEGORY_STYLE[cat].badge}
-                      className="mt-0.5 h-5 shrink-0 px-1.5 py-0 text-2xs capitalize"
-                    >
-                      {cat}
-                    </Badge>
-                    <div className="flex-1 min-w-0">
-                      <div
-                        className={`text-sm truncate ${isUntitled(f) ? "text-kumo-subtle italic" : "text-kumo-default"}`}
-                      >
-                        {displayTitle(f)}
-                      </div>
-                      <div className="text-2xs text-kumo-subtle mt-0.5">
-                        {tool && <span className="font-mono">{tool} · </span>}
-                        {actorText(f)} · <Timestamp value={f.createdAt} />
-                      </div>
-                    </div>
-                    {resolvable && (
-                      <div
-                        className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          icon={<CheckIcon size={11} />}
-                          className="text-kumo-subtle"
-                          onClick={() => update.mutate({ id: f.id, fields: { status: "done" } })}
-                        >
-                          Done
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          icon={<XIcon size={11} />}
-                          className="text-kumo-subtle hover:text-kumo-danger"
-                          onClick={() => update.mutate({ id: f.id, fields: { status: "rejected" } })}
-                        >
-                          Reject
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-    </section>
   );
 }
 

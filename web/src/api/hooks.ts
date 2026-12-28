@@ -6,7 +6,6 @@ import type {
   CreateWorklogEntryInput,
   Entity,
   EntityKind,
-  ListFeedbackInput,
   RecentInput,
   RecurrenceInput,
   SearchInput,
@@ -191,14 +190,6 @@ export function useSearch(input: SearchInput | null) {
   });
 }
 
-export function useFeedback(input: ListFeedbackInput = {}, opts: { poll?: boolean } = {}) {
-  return useQuery({
-    queryKey: ["feedback", input],
-    queryFn: () => api.listFeedback(input),
-    refetchInterval: opts.poll === false ? false : POLL_INTERVAL
-  });
-}
-
 export function useTrash(limit = 100) {
   return useQuery({
     queryKey: ["trash", limit],
@@ -210,8 +201,7 @@ const TRASH_AFFECTED_KEYS = [
   ["trash"],
   ["tasks-range"],
   ["recent"],
-  ["entity-list"],
-  ["feedback"]
+  ["entity-list"]
 ] as const;
 
 export function useRestoreEntity() {
@@ -453,7 +443,6 @@ export function useUpdateEntity() {
       qc.invalidateQueries({ queryKey: ["tasks-range"] });
       qc.invalidateQueries({ queryKey: ["children"] });
       qc.invalidateQueries({ queryKey: ["revisions", entity.id] });
-      if (entity.kind === "feedback") qc.invalidateQueries({ queryKey: ["feedback"] });
     }
   });
 }

@@ -10,7 +10,6 @@ const LIST_KEYS = [
   ["tasks-range"],
   ["recent"],
   ["entity-list"],
-  ["feedback"],
   ["trash"],
   ["children"]
 ] as const;

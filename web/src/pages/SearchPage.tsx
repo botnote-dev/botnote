@@ -19,7 +19,7 @@ import { usePageTitle } from "../lib/pageTitle";
 
 const SNIPPET_RADIUS = 90;
 const COMMON_KINDS = ["task", "note"] as const;
-const MORE_KINDS = ENTITY_KINDS.filter((kind) => kind !== "task" && kind !== "note");
+const MORE_KINDS = ENTITY_KINDS.filter((kind) => kind !== "task" && kind !== "note" && kind !== "feedback");
 
 function Snippet({ body, query }: { body: string; query: string }) {
   const { text, clippedStart, clippedEnd } = excerpt(body, query, SNIPPET_RADIUS);
@@ -130,7 +130,7 @@ export function SearchPage() {
             <MagnifyingGlassIcon size={24} className="mx-auto mb-3 text-kumo-placeholder" />
             <div className="text-sm">Search your workspace</div>
             <div className="text-xs text-kumo-placeholder mt-1">
-              Tasks, memory, worklogs and feedback — by keyword or meaning.
+              Tasks, memory and worklogs — by keyword or meaning.
             </div>
           </div>
         ) : data && data.hits.length === 0 ? (

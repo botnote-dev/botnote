@@ -287,7 +287,6 @@ describe("what a member can see", () => {
     ["GET", "/v1/okr"],
     ["GET", "/v1/okr/current"],
     ["GET", "/v1/okr/reviews"],
-    ["GET", "/v1/feedback"],
     ["GET", "/v1/context"],
     ["POST", "/v1/opening-brief", {}],
     ["POST", "/v1/search", { query: ANN_SECRET }],

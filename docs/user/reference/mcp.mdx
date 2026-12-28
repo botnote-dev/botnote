@@ -105,8 +105,6 @@ clients inject into the agent's context. They tell the agent to:
    project-wide conventions, `supersedes` when replacing an outdated memory).
 5. **Speak in human references** — refer to items by `KEY-SEQ` (`OPS-12`), never
    by UUID, and call status `rejected` "cancelled".
-6. **File botnote bugs as feedback** — use `submit_feedback` (after checking
-   `list_feedback`), not a task in the user's projects.
 
 ## Identifiers, defaults and errors
 
@@ -118,12 +116,10 @@ clients inject into the agent's context. They tell the agent to:
 - **Actor kind:** write tools accept `actorKind` (`agent`, `human`, `system`)
   and default to `agent`.
 - **Errors:** tool failures return `isError: true` with a plain-text message.
-  Server errors (`5xx`) and unexpected failures include a reminder to file a
-  report with `submit_feedback`.
 
 ## Tools
 
-All 33 tools carry MCP `2025-03-26` annotations and set `openWorldHint: false`.
+All 31 tools carry MCP `2025-03-26` annotations and set `openWorldHint: false`.
 The **Annotations** column lists which of `readOnly`, `destructive` and
 `idempotent` are `true` (`—` means all four hints are `false`). Required
 parameters are listed in **bold**.
@@ -204,13 +200,6 @@ or stop a repeat schedule on an existing task, pass `recurrence` (or
 | `score_key_result` | `destructive`, `idempotent` | Score a key result from `0` to `100` (`null` clears the score) and record the change with an optional short note. | **`id`**, **`score`** (`0`–`100` \| `null`), `note` (≤ 160), `actorKind` |
 | `record_review` | `destructive`, `idempotent` | Record a structured weekly review or monthly check (≤ 1,000 total chars); replaces any existing review for the same period. | **`type`** (`weekly` \| `monthly`), `period`, `outcomePeriod`, `summary` (≤ 140), `outcomes` (`[{ title, status, note?, refs }]`), `top5` (`[{ title, refs }]`, weekly only), `blockers`, `decisions`, `actorKind`, `idempotencyKey` |
 | `list_reviews` | `readOnly`, `idempotent` | List recent weekly reviews and monthly checks chronologically, newest first. | `quarter`, `type`, `limit` (1–50, default `5`) |
-
-### Product feedback
-
-| Tool | Annotations | Purpose | Key parameters |
-|---|---|---|---|
-| `submit_feedback` | `idempotent` | File product feedback about botnote itself (`bug`, `feature`, `friction`, `idea`). | **`category`**, **`title`**, `body`, `projectId`, `tool`, `actorKind`, `idempotencyKey` |
-| `list_feedback` | `readOnly`, `idempotent` | List filed botnote feedback for triage, newest first. | `category`, `status`, `limit` (1–100, default `20`) |
 
 ## Resources
 

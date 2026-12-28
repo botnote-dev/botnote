@@ -387,7 +387,7 @@ describe("auth gate variants", () => {
 });
 
 describe("write attribution", () => {
-  it("records the bearer token on tasks, worklog entries and feedback and labels them by person", async () => {
+  it("records the bearer token on tasks and worklog entries and labels them by person", async () => {
     const headers = { authorization: `Bearer ${bearer}` };
     const task = await server.inject({
       method: "POST",
@@ -415,19 +415,6 @@ describe("write attribution", () => {
     expect(entry.json()).toMatchObject({
       actorTokenId: bearerTokenId,
       actor: { kind: "agent", label: "Owner", token: "auth-test" }
-    });
-
-    const feedback = await server.inject({
-      method: "POST",
-      url: "/v1/feedback",
-      remoteAddress: LAN_PEER,
-      headers,
-      payload: { category: "friction", title: "attributed feedback" }
-    });
-    expect(feedback.statusCode).toBe(200);
-    expect(feedback.json()).toMatchObject({
-      actorTokenId: bearerTokenId,
-      actor: { label: "Owner", token: "auth-test" }
     });
 
     // Reads resolve the same label, including nested entities.
