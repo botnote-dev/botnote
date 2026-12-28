@@ -90,6 +90,8 @@ Requires **Docker Compose v2.20+**. Runs the daemon, web UI, REST API, Streamabl
 
    Your agent creates the project and first task, and the web app switches immediately to your live workspace.
 
+**Upgrading?** `docker compose up -d` alone keeps the image you already have. In the same directory, run `docker compose pull && docker compose up -d`. See [Upgrading](https://botnote.net/docs/self-hosting/upgrading).
+
 > Need bare-metal Node.js + Postgres, HTTPS on your own domain, or Coolify/reverse-proxy setup? See the [Self-Hosting Guide](https://botnote.net/docs/self-hosting).
 
 ---
