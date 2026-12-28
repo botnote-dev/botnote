@@ -74,15 +74,15 @@ Requires **Docker Compose v2.20+**. Runs the daemon, web UI, REST API, Streamabl
 
 2. **Create your account** — open <http://127.0.0.1:4280> and choose an email and password. They stay on your instance.
 
-3. **Connect your coding agent** — send this in any repository you work on:
+3. **Connect your coding agents** — run this yourself in a regular terminal, not inside an agent session (needs Node.js 20+):
 
-   ```text
-   Read http://127.0.0.1:4280/setup.md and set up botnote
+   ```bash
+   npx botnote setup --url http://127.0.0.1:4280
    ```
 
-   The agent runs `npx botnote setup --url http://127.0.0.1:4280`, wiring the MCP server, workflow skills, and session hooks for the agents on your machine. Approve it once in the browser when it asks.
+   It finds Claude Code, Codex, and Cursor on your machine and prints a link. Open the link, enter a name for the token, and click **Approve**. Back in the terminal, confirm the listed changes to add the MCP server, workflow skills, and session hooks.
 
-4. **Track your first project**:
+4. **Track your first project** — start a new agent session in your repository and send:
 
    ```text
    Use botnote to manage work in this repository
