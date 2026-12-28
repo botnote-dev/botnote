@@ -139,6 +139,12 @@ describe("GET /setup.md", () => {
     expect(empty.body).toContain("Never ask the user to paste a token");
   });
 
+  it("has the user run setup in a terminal, since Claude Code refuses it in a session", async () => {
+    const { body } = await guide(LAN_PEER, { host: "notes.example.com" });
+    expect(body).toContain("Ask the user to run this themselves in a regular terminal");
+    expect(body).toContain("Do not run it for them");
+  });
+
   it("names the command contract and the tools an agent needs", async () => {
     const { body } = await guide(LAN_PEER, { host: "notes.example.com" });
     for (const term of [

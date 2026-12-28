@@ -13,7 +13,8 @@ import {
   type AgentId,
   type Exec,
   type Plan,
-  type Target
+  type Target,
+  claudeMcpRegistered
 } from "./agents.js";
 import { cliConfigPath, homeDir, readCliConfig, readRecords, tildePath, writeCliConfig, writeRecords } from "./files.js";
 
@@ -280,6 +281,35 @@ async function waitForOwner(deps: SetupDeps, url: string): Promise<void> {
   throw new SetupError("No account was created in time. Create it, then run setup again. Nothing was changed.");
 }
 
+/**
+ * Claude Code refuses a server entry on stdin from inside its own sessions, so
+ * a run that has a token to register would fail there after the person
+ * approved it. Stop before asking them for anything.
+ */
+async function refuseInsideClaudeCode(
+  deps: SetupDeps,
+  opts: Options,
+  ctx: AgentContext,
+  agents: Agent[],
+  target: Target
+): Promise<void> {
+  if (!envValue(deps.env.CLAUDE_CODE_CHILD_SESSION) || !agents.some((a) => a.id === "claude-code")) return;
+  if (!opts.tokenStdin) {
+    if ((await probe(deps, target.url)) !== "rejected") return;
+    const known = knownToken(target.url, deps.env);
+    if (known && (await probe(deps, target.url, known.token)) === "recognized") {
+      if (claudeMcpRegistered(ctx, { ...target, token: known.token })) return;
+    }
+  }
+  throw new SetupError(
+    [
+      `${target.url} needs an API token, and Claude Code does not let setup register one from inside its own session. Nothing was changed.`,
+      "Run this yourself in a regular terminal, then start a new Claude Code session:",
+      `  npx botnote setup --url ${target.url}`
+    ].join("\n")
+  );
+}
+
 async function saveVerified(deps: SetupDeps, url: string, raw: string): Promise<{ token: string; note: string }> {
   const token = raw.trim();
   if (!token.startsWith("bn_")) throw new SetupError("a botnote token starts with 'bn_'. Nothing was changed.");
@@ -322,6 +352,11 @@ async function resolveToken(
     ? `The token from ${known!.source} was rejected by ${url}.`
     : `${url} needs an API token and none is saved for it.`;
   deps.out(why);
+  if (!deps.interactive && !opts.yes) {
+    throw new SetupError(
+      "Nothing was changed: this run cannot ask for confirmation. Run it in a terminal, or pass --yes to apply the steps without a prompt."
+    );
+  }
   const approved = await requestDeviceToken(deps, url);
   if (approved) return saveVerified(deps, url, approved);
 
@@ -483,6 +518,7 @@ async function setup(argv: string[], deps: SetupDeps): Promise<number> {
   }
   await checkReachable(deps, url);
   await waitForOwner(deps, url);
+  await refuseInsideClaudeCode(deps, opts, ctx, agents, target);
   const auth = await resolveToken(deps, opts, url);
   target.token = auth.token;
   out(`Daemon ${url}: reachable, ${auth.note}`);

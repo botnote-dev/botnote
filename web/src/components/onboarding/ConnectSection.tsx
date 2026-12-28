@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { useMe } from "../../api/hooks";
 import { SelectField } from "../SelectField";
-import { AgentPrompt, CopyLine } from "./FirstRunGuide";
+import { SetupCommand, CopyLine } from "./FirstRunGuide";
 import { useAgentStatus } from "./useFirstRun";
 
 const REPO = "https://github.com/botnote-dev/botnote";
@@ -134,7 +134,7 @@ export function ConnectSection() {
     <>
       <section className="space-y-4 rounded-xl border border-kumo-line bg-kumo-base p-5">
         <h2 className="text-base font-semibold">Connect an agent</h2>
-        <AgentPrompt status={status} />
+        <SetupCommand status={status} />
         <Link to="/setup" className="inline-block text-sm text-kumo-link hover:underline">
           Open setup guide
         </Link>
@@ -153,12 +153,12 @@ export function ConnectSection() {
             {client === "apps" && !reachableFromApps && (
               <p className="text-sm text-kumo-subtle">
                 The apps connect from their vendor's servers, which cannot reach this address. Give the instance a
-                public https:// address first, or connect your coding agent with the prompt above.
+                public https:// address first, or connect your coding agent with the command above.
               </p>
             )}
             {client === "apps" && (
               <p className="text-sm text-kumo-subtle">
-                A connector brings the tools only. The skills and session hooks come with the plugin, which the prompt
+                A connector brings the tools only. The skills and session hooks come with the plugin, which the command
                 above installs on your machine.
               </p>
             )}

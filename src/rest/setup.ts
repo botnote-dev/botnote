@@ -36,8 +36,8 @@ export function publicOrigin(
 export function setupGuide(origin: string): string {
   return `# Set up botnote
 
-You are a coding agent, and the user asked you to read this page and connect
-yourself to their botnote instance at ${origin}.
+You are a coding agent, and the user asked you to read this page and help
+connect you to their botnote instance at ${origin}.
 
 botnote is a task and memory store for coding agents. You keep the user's
 projects, tasks, worklog and long-lived memories in it through MCP tools, and
@@ -58,24 +58,28 @@ never create the account for them.
 
 ## 2. Connect
 
-Run this in a terminal on the user's machine (needs Node 20 or later):
+Ask the user to run this themselves in a regular terminal on their machine, not
+inside an agent session (needs Node 20 or later):
 
     npx botnote setup --url ${origin}
+
+Do not run it for them: Claude Code refuses to register a server with an API
+token this way from inside one of its own sessions.
 
 It finds the agents installed on this machine (Claude Code, Codex, Cursor),
 shows what it will change, and registers the botnote MCP server and plugin
 for them. Options:
 
 - \`--agent claude-code|codex|cursor\` limits it to one agent; repeat it for several.
-- \`--yes\` skips the confirmation. Use it only when the user already agreed.
+- \`--yes\` skips the confirmation.
 - \`--check\` changes nothing and reports whether each agent is connected.
 - \`--remove\` undoes the setup.
 
 On the machine that runs the instance the command may need nothing more. An
 instance in Docker, or on another machine, asks for approval: the command
 prints a link for the user to approve in their browser, or asks for an API
-token in the terminal. That is the user's part: tell them what the terminal is
-waiting for and wait.
+token in the terminal. Tell the user to expect that, and wait until they say
+the command is done.
 
 Never ask the user to paste a token or password into this conversation, and
 never write one into a file in the repository.
@@ -117,8 +121,10 @@ again with \`remember\`.
   not a loopback address.
 - The command or a tool answers 403 \`setup_required\`: the owner account does
   not exist yet; go back to step 1.
-- The command or a tool answers 401 \`unauthenticated\`: run the setup command
-  again and let the user approve it in the browser.
+- The command or a tool answers 401 \`unauthenticated\`: ask the user to run
+  the setup command again and approve it in the browser.
+- The command says it cannot run inside a Claude Code session: ask the user to
+  run it in a regular terminal instead.
 - The setup succeeded but the tools are still missing: the session is older
   than the setup. Start a new one.
 - Anything else: show the user the exact error and stop. Do not edit agent

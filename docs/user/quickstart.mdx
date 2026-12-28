@@ -41,21 +41,20 @@ sent to the email address. Agents are refused until it exists.
 
 You then see the **Connect your agent** page with two steps.
 
-{/* screenshot: the "Connect your agent" first-run page, step 1 "Tell your agent" with the copy button and "Waiting for your agent…" */}
+{/* screenshot: the "Connect your agent" first-run page, step 1 "Run this in a terminal" with the copy button and "Waiting for your agent…" */}
 
 ## 3. Connect your agents
 
-On the **Connect your agent** page, expand **Use a terminal instead** and copy
-the command. Run it yourself in a regular terminal, not inside an agent
-session:
+Copy the command from the **Connect your agent** page and run it yourself in a
+regular terminal, not inside an agent session:
 
 ```bash
 npx botnote setup --url http://127.0.0.1:4280
 ```
 
 `botnote setup` finds Claude Code, Codex and Cursor on the machine and prints a
-link. Open it in the browser you just signed in with, enter a name for the
-token (such as `my laptop`) and click **Approve**. Back in the terminal it
+link. Open it in the browser you just signed in with, check the
+token name and click **Approve**. Back in the terminal it
 lists what it will change and asks you to confirm before changing anything,
 then installs the botnote plugin or MCP entry for each agent it found.
 [Connect an agent](agents/index.mdx) covers exactly what it writes.

@@ -203,6 +203,10 @@ function claudeMcp(ctx: AgentContext, target: Target): McpState {
   return jsonMcp(target, file);
 }
 
+export function claudeMcpRegistered(ctx: AgentContext, target: Target): boolean {
+  return claudeMcp(ctx, target).ok;
+}
+
 /** The address the plugin's own MCP server was given in Claude Code, if any. */
 function claudePluginAddress(ctx: AgentContext): string | null {
   const settings = readJsonLenient(path.join(claudeDir(ctx), "settings.json"));
