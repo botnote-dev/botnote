@@ -1,16 +1,16 @@
 ---
 title: Quickstart
-description: Start botnote on your machine with Docker Compose, connect your coding agent with one prompt, and file your first task in five minutes.
+description: Start botnote on your machine with Docker Compose, connect your coding agents with one command, and file your first task in five minutes.
 ---
 
-You start botnote with Docker, paste one sentence into your coding agent, and
-the agent connects itself and starts tracking work. You do not fill botnote in
-by hand. botnote is self-hosted today.
+You start botnote with Docker, connect your coding agents with one command, and
+tell an agent what to track. You do not fill botnote in by hand. botnote is
+self-hosted today.
 
 You need:
 
 - Docker with Compose v2.20 or newer.
-- Node 20 or newer, so the agent can run `npx`.
+- Node 20 or newer, to run `npx`.
 - Claude Code, Codex or Cursor on the same machine. Another MCP client works
   too, with the manual steps in [Other MCP clients](agents/other-clients.mdx).
 
@@ -43,43 +43,33 @@ You then see the **Connect your agent** page with two steps.
 
 {/* screenshot: the "Connect your agent" first-run page, step 1 "Tell your agent" with the copy button and "Waiting for your agent…" */}
 
-## 3. Tell your agent
+## 3. Connect your agents
 
-Open your coding agent in the repository you want to track. Copy the sentence
-under **Tell your agent** and paste it into the agent:
-
-```text
-Read http://127.0.0.1:4280/setup.md and set up botnote
-```
-
-The agent reads the instructions the instance serves at `/setup.md` and runs:
+On the **Connect your agent** page, expand **Use a terminal instead** and copy
+the command. Run it yourself in a regular terminal, not inside an agent
+session:
 
 ```bash
 npx botnote setup --url http://127.0.0.1:4280
 ```
 
-`botnote setup` finds Claude Code, Codex and Cursor on the machine, lists what
-it will change, and asks you to confirm before changing anything. It installs
-the botnote plugin or MCP entry for each agent it finds. It also prints a
-link: open it in the browser you just signed in with and click **Approve**, so
-your agents get an API token.
+`botnote setup` finds Claude Code, Codex and Cursor on the machine and prints a
+link. Open it in the browser you just signed in with, enter a name for the
+token (such as `my laptop`) and click **Approve**. Back in the terminal it
+lists what it will change and asks you to confirm before changing anything,
+then installs the botnote plugin or MCP entry for each agent it found.
 [Connect an agent](agents/index.mdx) covers exactly what it writes.
 
-The agent then calls the `opening_brief` tool to check the connection. The
-page in your browser changes from **Waiting for your agent…** to
-**Connected** on its own.
-
-To run the command yourself instead, expand **Use a terminal instead** on the
-same page and copy it from there.
-
 > [!NOTE]
-> An agent only loads MCP servers when a session starts. If the agent says it
-> has no botnote tools after setup, start a new session in that agent and
-> continue with step 4.
+> Do not ask Claude Code to run the command for you here. botnote in Docker
+> needs an API token, and Claude Code refuses to register a server with a token
+> this way from inside one of its own sessions.
 
 ## 4. Say what to track
 
-Copy the sentence under **Say what to track**:
+An agent only loads MCP servers when a session starts, so open a new session in
+the repository you want to track. Copy the sentence under **Say what to track**
+and paste it into the agent:
 
 ```text
 Use botnote to manage work in this repository

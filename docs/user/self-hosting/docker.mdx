@@ -29,15 +29,15 @@ Open `http://127.0.0.1:4280` in your browser and create the owner account with a
 
 ## 3. Connect your coding agent
 
-An empty instance then shows the first-run guide with one sentence to paste into Claude Code, Codex, or Cursor:
+Run this yourself in a regular terminal, not inside an agent session:
 
-```text
-Read http://127.0.0.1:4280/setup.md and set up botnote
+```bash
+npx botnote setup --url http://127.0.0.1:4280
 ```
 
-The agent reads `/setup.md` from your instance and runs `npx botnote setup --url http://127.0.0.1:4280`, which registers the MCP server and plugin for the agents installed on your machine. The command prints a link; open it in the same browser and click **Approve** to give this machine its API token. You can run that command yourself instead.
+It registers the MCP server and plugin for the agents installed on your machine. The command prints a link; open it in the same browser, enter a name for the token, and click **Approve** to give this machine its API token. Then confirm the listed changes in the terminal. Claude Code refuses to register a server with a token this way from inside one of its own sessions, so do not ask it to run the command.
 
-Once connected, tell your agent:
+Once connected, start a new agent session and send:
 
 ```text
 Use botnote to manage work in this repository
