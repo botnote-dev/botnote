@@ -25,12 +25,10 @@ const ENTITY_KINDS = [
   "task",
   "note",
   "worklog",
-  "feedback",
   "objective",
   "key_result",
   "okr_review"
 ] as const;
-const FEEDBACK_CATEGORIES = ["bug", "feature", "friction", "idea"] as const;
 const ACTOR_KINDS = ["human", "agent", "system"] as const;
 const TASK_STATUSES = [
   "open",
@@ -182,21 +180,12 @@ function summarizeEntity(e: EntityDTO, projectKey: string | null, exactTimes = f
  * Format a caught error from a write-tool handler into a structured isError
  * response. For BotnoteHttpError produces a human-readable hint keyed to the
  * status code; for everything else falls back to the error message.
- *
- * Unexpected failures (5xx / non-HTTP errors) additionally nudge the agent to
- * file the problem with submit_feedback: the error text is the one message an
- * agent is guaranteed to read at the exact moment botnote friction occurs.
- * Client errors (400/404/422) are the caller's mistake and get no nudge.
  */
-const FEEDBACK_NUDGE =
-  "\n\nIf this looks like a botnote bug rather than a mistake in your request, file it with submit_feedback (category 'bug', include the tool name and this error text).";
-
 /** A request the tool itself turns down: the caller's to fix, not a bug. */
 class ToolInputError extends Error {}
 
 function formatToolError(err: unknown): { isError: true; content: Array<{ type: "text"; text: string }> } {
   let text: string;
-  let unexpected = false;
   if (err instanceof ToolInputError) {
     text = err.message;
   } else if (err instanceof BotnoteHttpError) {
@@ -207,16 +196,13 @@ function formatToolError(err: unknown): { isError: true; content: Array<{ type: 
       text = `invalid request: ${body}`;
     } else {
       text = `HTTP ${err.status} ${err.statusText}: ${body}`;
-      unexpected = err.status >= 500;
     }
   } else if (err instanceof BotnoteUnreachableError) {
     text = err.message;
   } else {
     const e = err as Error | undefined;
     text = String(e?.message ?? err);
-    unexpected = true;
   }
-  if (unexpected) text += FEEDBACK_NUDGE;
   return { isError: true, content: [{ type: "text", text }] };
 }
 
@@ -444,8 +430,6 @@ Worklog vs memory:
 
 Talking to the user:
 - Refer to tasks and notes by KEY-SEQ (BOT-55), never by UUID. Status \`rejected\` means cancelled: say "cancelled".
-
-If botnote itself misbehaves or lacks something, file it with submit_feedback (check list_feedback first), not as a task in the user's projects.
 `;
 
 /** Harmless when a tool does not declare them: the skills in installed plugins
@@ -1448,103 +1432,6 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           return `[${when} · ${who}]\n${r.body}`;
         });
         return { content: [{ type: "text", text: lines.join("\n\n---\n\n") }] };
-      } catch (err: unknown) {
-        return formatToolError(err);
-      }
-    }
-  );
-
-  server.registerTool(
-    "submit_feedback",
-    {
-      title: "Submit Feedback",
-      description:
-        "File product feedback about botnote ITSELF — not about the user's projects. Use it when botnote misbehaves (bug), lacks a capability you needed (feature), makes a workflow awkward (friction), or you see how it could serve agents better (idea). This feeds botnote's own iteration backlog.\n" +
-        "\n" +
-        "Conventions:\n" +
-        "- `title`: one concrete, actionable sentence (e.g. \"search ignores KEY-SEQ refs in queries\").\n" +
-        "- `body`: what you tried, what happened, what you expected. Include the exact tool call when reporting a bug.\n" +
-        "- `tool`: the tool or surface involved (e.g. \"search\", \"opening_brief\", \"web-ui\").\n" +
-        "- `projectId`: the project you were working in when it surfaced, if any.\n" +
-        "Check list_feedback first if you suspect it is already known; do not re-file duplicates.",
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false
-      },
-      inputSchema: {
-        category: z.enum(FEEDBACK_CATEGORIES),
-        title: z.string().min(1).max(500),
-        body: z.string().default(""),
-        projectId: ProjectRef.optional(),
-        tool: z.string().max(100).optional(),
-        actorKind: z.enum(ACTOR_KINDS).default("agent"),
-        idempotencyKey: z.string().min(1).max(200).optional()
-      }
-    },
-    async (input) => {
-      try {
-        const entity = await c.submitFeedback({
-          category: input.category,
-          title: input.title,
-          body: input.body,
-          projectId: await projectIdOf(input.projectId),
-          tool: input.tool ?? null,
-          actorKind: input.actorKind,
-          idempotencyKey: input.idempotencyKey
-        });
-        return {
-          content: [
-            {
-              type: "text",
-              text: `feedback filed (${input.category}): ${await summarize(entity)}`
-            }
-          ]
-        };
-      } catch (err: unknown) {
-        return formatToolError(err);
-      }
-    }
-  );
-
-  server.registerTool(
-    "list_feedback",
-    {
-      title: "List Feedback",
-      description:
-        "List filed botnote product feedback for triage, newest first. Filter by category (bug/feature/friction/idea) and status (open/in_progress/done/rejected). Check this before submit_feedback to avoid duplicates; use update_entity to change a feedback item's status when triaging.",
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false
-      },
-      inputSchema: {
-        category: z.enum(FEEDBACK_CATEGORIES).optional(),
-        status: z.enum(["open", "in_progress", "done", "rejected"]).optional(),
-        limit: z.number().int().min(1).max(100).default(20)
-      }
-    },
-    async (input) => {
-      try {
-        const rows = await c.listFeedback({
-          category: input.category,
-          status: input.status,
-          limit: input.limit
-        });
-        if (rows.length === 0) {
-          return { content: [{ type: "text", text: "no feedback found" }] };
-        }
-        const keys = await projectKeysFor(rows);
-        const lines = rows.map((r) => {
-          const category = (r.metadata as { category?: string }).category ?? "?";
-          const tool = (r.metadata as { tool?: string }).tool;
-          const when = (r.createdAt ?? "").slice(0, 10);
-          const ref = entityRefLabel(r, r.projectId ? (keys.get(r.projectId) ?? null) : null);
-          return `- ${ref} [${category}${tool ? ` · ${tool}` : ""}] ${r.title} (${r.status}, ${when})`;
-        });
-        return { content: [{ type: "text", text: lines.join("\n") }] };
       } catch (err: unknown) {
         return formatToolError(err);
       }

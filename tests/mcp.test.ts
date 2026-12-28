@@ -65,7 +65,7 @@ async function idFrom(result: ToolResult | string): Promise<string | undefined> 
     const res = await fetch(`${baseUrl}/v1/projects/by-key/${project}`);
     return res.ok ? ((await res.json()) as { id: string }).id : undefined;
   }
-  const ref = text.match(/^(?:created task|remembered|created|feedback filed \(\w+\):) (\S+) ·/)?.[1];
+  const ref = text.match(/^(?:created task|remembered|created) (\S+) ·/)?.[1];
   if (!ref) return undefined;
   return (await restEntity(ref))?.id;
 }
@@ -136,7 +136,6 @@ describe("botnote MCP", () => {
       "get_okr",
       "get_project",
       "link",
-      "list_feedback",
       "list_projects",
       "list_reviews",
       "list_tags",
@@ -152,7 +151,6 @@ describe("botnote MCP", () => {
       "search",
       "skip_occurrence",
       "stats",
-      "submit_feedback",
       "update_entities",
       "update_entity",
       "update_project",
@@ -329,7 +327,7 @@ describe("botnote MCP", () => {
     expect(unknown.isError).toBe(true);
   });
 
-  it("unexpected tool errors nudge toward submit_feedback, client errors do not", async () => {
+  it("reports server failures and missing entities as tool errors", async () => {
     // A query that fails inside the daemon surfaces as an unexpected (5xx) error.
     // Every query fails for the length of the call: failing only the next one
     // can hit an unrelated background query instead of the request's.
@@ -347,60 +345,23 @@ describe("botnote MCP", () => {
     const unexpectedText =
       (unexpectedResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(unexpectedResp.isError).toBe(true);
-    expect(unexpectedText).toContain("submit_feedback");
+    expect(unexpectedText).toContain("HTTP 500");
 
-    // An entity that does not exist is the caller's mistake (404) — no nudge.
+    // An entity that does not exist is the caller's mistake (404).
     const missingResp = await client.callTool({
       name: "update_entity",
       arguments: { id: "00000000-0000-0000-0000-000000000000", title: "x" }
     });
     expect(missingResp.isError).toBe(true);
     expect(textOf(missingResp)).toContain("not found");
-    expect(textOf(missingResp)).not.toContain("submit_feedback");
 
-    // A malformed KEY-SEQ lookup is the caller's mistake (404) — no nudge.
+    // A malformed KEY-SEQ lookup is the caller's mistake (404).
     const clientErrResp = await client.callTool({
       name: "get_entity_by_key",
       arguments: { projectKey: "NOPE", sequenceId: 999 }
     });
-    const clientErrText =
-      (clientErrResp.content as Array<{ text: string }>)[0]?.text ?? "";
     expect(clientErrResp.isError).toBe(true);
-    expect(clientErrText).not.toContain("submit_feedback");
-  });
-
-  it("submit_feedback files and list_feedback filters product feedback", async () => {
-    const submitResp = await client.callTool({
-      name: "submit_feedback",
-      arguments: {
-        category: "friction",
-        title: "opening_brief output is too long for small context windows",
-        body: "A brief with 20 open tasks plus pinned notes exceeds what a short session wants to read.",
-        tool: "opening_brief"
-      }
-    });
-    const submitText = (submitResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(submitText).toMatch(/feedback filed \(friction\)/);
-
-    const listResp = await client.callTool({
-      name: "list_feedback",
-      arguments: { category: "friction", status: "open" }
-    });
-    const listText = (listResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(listText).toContain("[friction · opening_brief]");
-    expect(listText).toContain("opening_brief output is too long");
-    const feedbackRef = listText.match(/^- (\w+\/[0-9a-f]{8}) \[friction/m)?.[1];
-    expect(feedbackRef).toBeTruthy();
-    const byRef = await client.callTool({ name: "get_entity", arguments: { id: feedbackRef! } });
-    expect((byRef.content as Array<{ text: string }>)[0]?.text).toContain("opening_brief output is too long");
-
-    const otherCategoryResp = await client.callTool({
-      name: "list_feedback",
-      arguments: { category: "bug" }
-    });
-    const otherCategoryText =
-      (otherCategoryResp.content as Array<{ text: string }>)[0]?.text ?? "";
-    expect(otherCategoryText).not.toContain("opening_brief output is too long");
+    expect(textOf(clientErrResp)).toContain("not found");
   });
 
   it("remember flags near-duplicates and supports supersedes", async () => {
@@ -854,7 +815,6 @@ describe("botnote MCP", () => {
     const again = await client.callTool({ name: "skip_occurrence", arguments: { taskId: "RSK-1" } });
     expect(again.isError).toBe(true);
     expect(textOf(again)).not.toContain("HTTP 500");
-    expect(textOf(again)).not.toContain("submit_feedback");
   });
 
   it("reports a bad rrule and a missing due date as the caller's mistake", async () => {
@@ -873,7 +833,6 @@ describe("botnote MCP", () => {
     expect(textOf(badRule)).toContain("does not repeat");
     expect(textOf(badRule)).toContain("invalid rrule");
     expect(textOf(badRule)).toContain("update_entity");
-    expect(textOf(badRule)).not.toContain("submit_feedback");
 
     const fixed = await client.callTool({
       name: "update_entity",
@@ -886,7 +845,7 @@ describe("botnote MCP", () => {
       arguments: { projectId: "RBAD", title: "Undated", recurrence: { rrule: "FREQ=WEEKLY" } }
     });
     expect(undated.isError).toBe(true);
-    expect(textOf(undated)).not.toContain("submit_feedback");
+    expect(textOf(undated)).not.toContain("HTTP 500");
   });
 
   it("update_entity stops a series with recurrence: null", async () => {
@@ -991,12 +950,8 @@ describe("botnote MCP", () => {
       arguments: { projectId: "NOID", title: "Child", parentId: "NOID-1" }
     });
     const note = await client.callTool({ name: "remember", arguments: { projectId: "NOID", body: "A memory" } });
-    const feedback = await client.callTool({
-      name: "submit_feedback",
-      arguments: { category: "idea", title: "References everywhere" }
-    });
     const projects = await client.callTool({ name: "list_projects", arguments: {} });
-    for (const result of [project, again, parent, child, note, feedback, projects]) {
+    for (const result of [project, again, parent, child, note, projects]) {
       expect(textOf(result)).not.toMatch(uuid);
     }
     expect(textOf(again)).toBe("project NOID already exists");
@@ -1065,13 +1020,6 @@ describe("botnote MCP", () => {
       "",
       "Workspace memory shown compactly"
     ]);
-
-    const inProject = await client.callTool({
-      name: "submit_feedback",
-      arguments: { category: "idea", title: "Compact feedback", tool: "get_entity" }
-    });
-    const feedbackRef = textOf(inProject).match(/feedback filed \(idea\): (\S+) ·/)![1]!;
-    expect(await getEntityText(feedbackRef)).toMatch(/\nmetadata: \{.*"category":"idea".*\}\n/);
 
     await client.callTool({ name: "delete_entities", arguments: { ids: ["CMP-2"] } });
     expect(await getEntityText("CMP-2")).toMatch(/\nin trash since \d{4}-\d{2}-\d{2}\n/);

@@ -20,7 +20,7 @@ The sidebar groups every workspace view and project:
 - **Tasks** (`/`) — calendar workspace with Day, Week, and Month views plus a collapsible Backlog rail.
 - **Backlog** (`/backlog`) — unfinished tasks without a due date.
 - **OKR** (`/okr`) — quarterly objectives, monthly key results, and weekly or monthly reviews.
-- **Overview** (`/overview`) — all project cards with open/overdue counts, product feedback, and recent activity.
+- **Overview** (`/overview`) — all project cards with open/overdue counts and recent activity.
 - **Projects** — grouped by status (**Planned**, **Active**, **Watching**, **Paused**, **Archived**; **Archived** starts collapsed). Use the sort button to order by **Key (A→Z)**, **Name (A→Z)**, or **Recently active**, and click **+** to create a project. Shared projects show a people icon.
 - **Trash** (`/trash`) and **Settings** (`/settings`) sit pinned at the bottom. **Trash** shows a count when items are waiting there.
 
@@ -75,12 +75,11 @@ Each project lives at `/p/<KEY>` (for example `/p/OPS`) and has two tabs: **Task
 **Overview** (`/overview`; `/dashboard` redirects here) gives a workspace-wide snapshot:
 
 - **Projects** — cards grouped by status with total open and overdue counts across the whole workspace (ignoring the assignee filter).
-- **Product feedback** — collapsible list of bugs, features, friction, and ideas filed by agents, filterable by status and category, with **Done** and **Reject** quick actions.
 - **Recent activity** — the 20 most recent items across your visible projects.
 
 ### Search
 
-Click **Search…** (`⌘K` / `Ctrl+K`) to search up to 20 matches in a command palette without leaving your page, or open `/search` for full-page [hybrid search](../concepts/search.mdx) (up to 50 results) with kind filters (**All**, **Task**, **Memory**, plus worklog, feedback, objective, key result, and review). You can search by keyword, meaning (when semantic search is active), or task reference like `OPS-12`.
+Click **Search…** (`⌘K` / `Ctrl+K`) to search up to 20 matches in a command palette without leaving your page, or open `/search` for full-page [hybrid search](../concepts/search.mdx) (up to 50 results) with kind filters (**All**, **Task**, **Memory**, plus worklog, objective, key result, and review). You can search by keyword, meaning (when semantic search is active), or task reference like `OPS-12`.
 
 ### Trash
 

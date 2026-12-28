@@ -16,9 +16,6 @@ export const ENTITY_KINDS: EntityKind[] = [
   "okr_review"
 ];
 
-export type FeedbackCategory = "bug" | "feature" | "friction" | "idea";
-export const FEEDBACK_CATEGORIES: FeedbackCategory[] = ["bug", "feature", "friction", "idea"];
-
 // Kinds the UI offers in QuickCreate. Worklog entries are created from a task's
 // drawer / by agents via MCP, not from the global quick-create.
 export const CREATABLE_KINDS: EntityKind[] = ["task", "note"];
@@ -407,14 +404,6 @@ export interface RecentInput {
   projectId?: string | null;
   since?: string | null;
   kinds?: EntityKind[] | null;
-  limit?: number;
-}
-
-export type FeedbackStatus = "open" | "in_progress" | "done" | "rejected";
-
-export interface ListFeedbackInput {
-  category?: FeedbackCategory | null;
-  status?: FeedbackStatus | null;
   limit?: number;
 }
 

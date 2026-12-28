@@ -60,7 +60,6 @@ import {
   pollDeviceAuthorization,
   startDeviceAuthorization
 } from "../service/device_auth.js";
-import { listFeedback, submitFeedback } from "../service/feedback.js";
 import {
   attachReviewRefs,
   createKeyResult,
@@ -125,7 +124,6 @@ import { tasksRange } from "../service/tasks.js";
 import { exportWorkspace, importWorkspace } from "../service/transfer.js";
 import { createToken, listTokens, revokeToken, tokenLabels } from "../service/tokens.js";
 import {
-  CreateFeedbackInput,
   CreateKeyResultInput,
   CreateNoteInput,
   CreateObjectiveInput,
@@ -141,7 +139,6 @@ import {
   GetOkrInput,
   IsoWeekString,
   LinkInput,
-  ListFeedbackInput,
   ListProjectsInput,
   ListReviewsInput,
   ListTagsInput,
@@ -1265,46 +1262,6 @@ export async function registerRoutes(
       if (!review) return reply.code(404).send({ message: `no ${type} review for ${period}` });
       const [withRefs] = await attachReviewRefs(req.scope, ctx.db, [review]);
       return serializeEntity(withRefs!);
-    }
-  );
-
-  app.post(
-    "/v1/feedback",
-    {
-      schema: {
-        tags: ["feedback"],
-        summary: "File product feedback about botnote itself (bug/feature/friction/idea)",
-        body: CreateFeedbackInput
-      }
-    },
-    async (req) => {
-      const body = CreateFeedbackInput.parse(req.body);
-      const entity = await submitFeedback(req.scope, ctx.db, body, {
-        actorTokenId: req.actorTokenId
-      });
-      if (ctx.embedding.isEnabled()) {
-        ctx.embedding.enqueue(entity.id, `${entity.title ?? ""}\n${entity.body}`);
-      }
-      return serializeEntity(entity);
-    }
-  );
-
-  app.get(
-    "/v1/feedback",
-    {
-      schema: {
-        tags: ["feedback"],
-        summary: "List feedback for triage, newest first",
-        querystring: z.object({
-          category: z.enum(["bug", "feature", "friction", "idea"]).optional(),
-          status: z.enum(["open", "in_progress", "done", "rejected"]).optional(),
-          limit: z.coerce.number().int().min(1).max(100).default(20)
-        })
-      }
-    },
-    async (req) => {
-      const query = ListFeedbackInput.parse(req.query);
-      return serializeEntities(await listFeedback(req.scope, ctx.db, query));
     }
   );
 

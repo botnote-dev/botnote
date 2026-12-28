@@ -104,8 +104,7 @@ Errors return JSON without stack traces.
 ### `actorKind` and attribution
 
 Write endpoints accept `actorKind` (`human`, `agent` or `system`), defaulting
-to `human` on task, memory, worklog, OKR and skip routes, `agent` on
-`POST /v1/feedback`, and `system` on `PUT /v1/tasks/:ref/session-snapshot`.
+to `human` on task, memory, worklog, OKR and skip routes, and `system` on `PUT /v1/tasks/:ref/session-snapshot`.
 
 On every `/v1/*` response, the daemon attaches:
 
@@ -119,7 +118,7 @@ responses.
 ### `idempotencyKey`
 
 Entity write routes (`POST /v1/tasks`, `POST /v1/notes`,
-`POST /v1/entities/:id/worklog`, `POST /v1/feedback`, `POST /v1/okr/objectives`,
+`POST /v1/entities/:id/worklog`, `POST /v1/okr/objectives`,
 `POST /v1/okr/key-results`, `POST /v1/okr/reviews`,
 `PUT /v1/tasks/:ref/session-snapshot`) accept an optional `idempotencyKey`
 (1–200 characters). Sending a second write with the same key returns the
@@ -159,7 +158,6 @@ Requests over a limit return `400`.
   and `before` (ISO timestamp).
 - `GET /v1/trash` (`limit` 1–500, default `100`),
   `GET /v1/entities/:id/worklog` (`limit` 1–500, default `50`),
-  `GET /v1/feedback` (`limit` 1–100, default `20`),
   `GET /v1/okr/reviews` (`limit` 1–100, default `20`),
   `POST /v1/search` (`limit` 1–100, default `10`) and
   `POST /v1/stats` (`limit` 1–500 groups, default `100`) cap result size via
@@ -306,13 +304,6 @@ See [Inbox](../app/inbox.mdx) for which events notify you.
 | `GET` | `/v1/notifications` | Auth | Caller's Inbox items newest first (`?unread=true`, `?limit=50`, `?before=<ISO>`). |
 | `GET` | `/v1/notifications/count` | Auth | Count of unread Inbox items and waiting decisions. |
 | `POST` | `/v1/notifications/read` | Auth | Mark items read by `{ ids }`, `{ entityId }` or `{ all: true }`. |
-
-### Product feedback
-
-| Method | Path | Access | Summary |
-|---|---|---|---|
-| `POST` | `/v1/feedback` | Auth | File product feedback about botnote itself (`category`: `bug`, `feature`, `friction`, `idea`). |
-| `GET` | `/v1/feedback` | Auth | List feedback newest first (`?category=`, `?status=`, `?limit=20`). |
 
 ### Authentication, profile and device authorization
 

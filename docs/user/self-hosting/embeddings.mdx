@@ -114,7 +114,7 @@ Until the rebuild finishes, search answers with BM25 for the items that have no 
 
 ## Backfill and background indexing
 
-New and edited items (tasks, memories, worklogs, OKRs, feedback) are embedded asynchronously in the background:
+New and edited items (tasks, memories, worklogs, OKRs) are embedded asynchronously in the background:
 
 - Requests are batched up to 100 items or 200,000 characters per API call. The built-in model runs them 16 at a time.
 - Each item's text is cut to about 24,000 characters before it is sent (fewer for non-Latin scripts, which use more tokens per character), so a very long entry is indexed by its opening part instead of being rejected by the model's input limit. The built-in model truncates further to its own token limit.

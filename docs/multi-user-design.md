@@ -19,8 +19,8 @@ billing) is a later, commercial-edition concern. Its foundation, isolation by
   - `private`: the owner and the owner's agents.
   - `shared`: every member of the instance.
 - New projects are private. Only the owner changes visibility.
-- Content **outside a project** (tasks without a project, loose memories, weekly reviews,
-  product feedback) belongs to its author and is never shared. To share a
+- Content **outside a project** (tasks without a project, loose memories, weekly reviews)
+  belongs to its author and is never shared. To share a
   memory, put it in a shared project.
 - An **API token** belongs to the person who created it. An agent using it sees
   exactly what that person sees.

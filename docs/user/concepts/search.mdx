@@ -12,7 +12,6 @@ By default, search queries every non-deleted entity you are allowed to see acros
 - [Tasks](./tasks.mdx) (`task`)
 - [Memories](./memory.mdx) (`note`)
 - [Worklog](./worklog.mdx) entries (`worklog`)
-- Product feedback (`feedback`)
 - [Objectives, key results, and OKR reviews](./okrs.mdx) (`objective`, `key_result`, `okr_review`)
 
 Trashed items are never returned. Items inside archived projects are excluded from workspace-wide search, but are searched when you filter explicitly to that project. On instances with accounts, visibility rules apply automatically (see [Sharing and visibility](../teams/sharing.mdx)).
@@ -22,7 +21,7 @@ Trashed items are never returned. Items inside archived projects are excluded fr
 | Filter | Where available | Effect |
 |---|---|---|
 | `projectId` / `--project KEY` | MCP, REST, CLI | Restrict results to one project (including an archived project). |
-| `kind` | MCP, REST, Web app | Restrict results to one kind (`task`, `note`, `worklog`, `feedback`, `objective`, `key_result`, `okr_review`). |
+| `kind` | MCP, REST, Web app | Restrict results to one kind (`task`, `note`, `worklog`, `objective`, `key_result`, `okr_review`). |
 | `limit` | MCP (1–50), REST & CLI (1–100) | Maximum number of hits returned (default `10`). |
 
 ## How results are ranked
@@ -37,7 +36,7 @@ Lexical and semantic ranks combine via `1 / (60 + rank)` for each leg where an e
 
 - **Time decay:** An exponential freshness tie-breaker (90-day scale, capped at `0.00025`—smaller than the gap between RRF rank 1 and rank 2) breaks ties in favor of newer items without overriding relevance.
 - **Access boost:** Frequently opened entities (`GET` by ID or key) receive a small log-scaled boost (capped at `0.005`).
-- **Kind weighting:** Tasks get a slight upward nudge (`+0.0005`) while worklog entries and feedback get a slight downward nudge (`-0.001`), keeping tasks and memories ahead of raw log chatter on broad queries.
+- **Kind weighting:** Tasks get a slight upward nudge (`+0.0005`) while worklog entries get a slight downward nudge (`-0.001`), keeping tasks and memories ahead of raw log chatter on broad queries.
 - **Superseded penalty:** An entity targeted by a `supersedes` edge remains searchable for history, but its final score is multiplied by `0.3`.
 
 ## BM25-only fallback
@@ -63,7 +62,7 @@ Agents search and browse with three read-only tools (see [MCP tools and resource
 
 ## In the web app
 
-Press `⌘K` / `Ctrl+K` or click **Search…** in the top bar for instant search, or press Enter to open the full **Search** page with kind filter chips (**All**, **Task**, **Memory**, **Worklog**, **Feedback**, **Objective**, **Key result**, **Review**). See [Web app tour](../app/index.mdx).
+Press `⌘K` / `Ctrl+K` or click **Search…** in the top bar for instant search, or press Enter to open the full **Search** page with kind filter chips (**All**, **Task**, **Memory**, **Worklog**, **Objective**, **Key result**, **Review**). See [Web app tour](../app/index.mdx).
 
 {/* screenshot: Search page with query bar, kind filter chips, and highlighted result snippets */}
 
