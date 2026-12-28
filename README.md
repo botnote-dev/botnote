@@ -31,6 +31,8 @@
 
 <br />
 
+https://github.com/user-attachments/assets/84a02d59-5f53-4794-9c55-b10db21f82a6
+
 <p align="center">
   <img src="docs/images/today.png" alt="Botnote Today view showing daily progress, overdue items, and tasks across projects" width="100%" />
 </p>
