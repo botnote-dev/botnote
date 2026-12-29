@@ -4,6 +4,7 @@ import { ArrowLineRightIcon, TrayIcon } from "../../icons";
 import { useMemo, useState } from "react";
 import { useProjects, useTasksRange, useUpdateEntity } from "../../api/hooks";
 import type { Entity, Project } from "../../api/types";
+import { compareByProject } from "../../lib/projectOrder";
 import { ProjectGroupHeader } from "../ProjectGroupHeader";
 import { TaskRow } from "./TaskRow";
 import { sortTasks, type TaskSort } from "./sorting";
@@ -42,11 +43,8 @@ export function BacklogRail({
     for (const [pid, tasks] of byProject) {
       entries.push({ id: pid, project: pid ? projectMap.get(pid) : undefined, tasks: sortTasks(tasks, sort, projectMap) });
     }
-    entries.sort((a, b) => {
-      if (!a.project) return 1;
-      if (!b.project) return -1;
-      return a.project.key.localeCompare(b.project.key);
-    });
+    const compareProjects = compareByProject(projectMap);
+    entries.sort((a, b) => compareProjects(a.id, b.id));
     return entries;
   }, [backlogTasks, projectMap, sort]);
 

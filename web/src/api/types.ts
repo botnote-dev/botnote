@@ -24,6 +24,7 @@ export type ActorKind = "human" | "agent" | "system";
 export const ACTOR_KINDS: ActorKind[] = ["human", "agent", "system"];
 
 export type EdgeKind = "blocks" | "references" | "parent_of" | "supersedes";
+export type ProjectSort = "key" | "name" | "recent" | "manual";
 export type ProjectStatus = "planned" | "active" | "watching" | "paused" | "archived";
 export const PROJECT_STATUSES: ProjectStatus[] = [
   "planned",

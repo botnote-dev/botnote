@@ -1,3 +1,24 @@
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  MouseSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type Announcements,
+  type DragEndEvent,
+  type Modifier,
+  type UniqueIdentifier
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { Button } from "@cloudflare/kumo/components/button";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Sidebar, useSidebar } from "@cloudflare/kumo/components/sidebar";
@@ -16,22 +37,30 @@ import {
   UsersIcon,
   type Icon
 } from "../icons";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type ComponentProps, type ReactNode } from "react";
 import { useLocation, useParams } from "react-router-dom";
-import { useMe, useNotificationCount, useProjects, useTrash } from "../api/hooks";
-import type { Project, ProjectStatus } from "../api/types";
+import {
+  useMe,
+  useNotificationCount,
+  useProjects,
+  useTrash,
+  useUpdateProjectOrder
+} from "../api/hooks";
+import type { Project, ProjectSort, ProjectStatus } from "../api/types";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { badgeText } from "../lib/inbox";
+import { displayedOrder, projectSortOf } from "../lib/projectOrder";
 import { PROJECT_STATUS_GROUPS, PROJECT_STATUS_LABEL } from "../lib/projectStatus";
 import { useModals } from "../state/modals";
+import { useToasts } from "../state/toasts";
 import { BrandLink } from "./BrandLink";
 import { ProjectIcon, ProjectKey } from "./ProjectIcon";
 
-type ProjectSort = "key" | "name" | "recent";
 const SORT_LABEL: Record<ProjectSort, string> = {
   key: "Key (A→Z)",
   name: "Name (A→Z)",
-  recent: "Recently active"
+  recent: "Recently active",
+  manual: "Manual (drag to reorder)"
 };
 const DEFAULT_COLLAPSED_GROUPS: Partial<Record<ProjectStatus, boolean>> = {
   archived: true
@@ -40,19 +69,13 @@ const DEFAULT_COLLAPSED_GROUPS: Partial<Record<ProjectStatus, boolean>> = {
 const ACTIVE_ITEM =
   "data-[active]:bg-kumo-brand-tint data-[active]:text-kumo-link [&[data-active]_svg]:opacity-100";
 
-function sortProjects(projects: Project[], sort: ProjectSort): Project[] {
-  const copy = [...projects];
-  if (sort === "key") return copy.sort((a, b) => a.key.localeCompare(b.key));
-  if (sort === "name") return copy.sort((a, b) => a.name.localeCompare(b.name));
-  return copy.sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
-}
+const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
 export function ProjectsSidebar() {
   const { open } = useModals();
   const { key: activeKey } = useParams<{ key: string }>();
   const location = useLocation();
   const { setOpenMobile } = useSidebar();
-  const [sort, setSort] = usePersistedState<ProjectSort>("botnote.projectSort", "key");
   const [collapsedGroups, setCollapsedGroups] = usePersistedState<
     Partial<Record<ProjectStatus, boolean>>
   >("botnote.sidebar.projectGroups.collapsed", DEFAULT_COLLAPSED_GROUPS);
@@ -67,18 +90,28 @@ export function ProjectsSidebar() {
   const groupedProjects = useMemo(() => {
     const all = projects ?? [];
     return new Map(
-      PROJECT_STATUS_GROUPS.map((status) => [
-        status,
-        sortProjects(
-          all.filter((p) => p.status === status),
-          sort
-        )
-      ])
+      PROJECT_STATUS_GROUPS.map((status) => [status, all.filter((p) => p.status === status)])
     );
-  }, [projects, sort]);
+  }, [projects]);
   const projectCount = projects?.length ?? 0;
   // The Inbox belongs to a person; an instance without accounts has none.
   const { data: me } = useMe();
+  const sort = projectSortOf(me);
+  const updateOrder = useUpdateProjectOrder();
+  const { show } = useToasts();
+  const saveOrder = (input: { sort?: ProjectSort; order?: string[] }) =>
+    updateOrder.mutate(input, {
+      onError: () => show({ message: "Could not save the project order. Try again." })
+    });
+  const chooseSort = (next: ProjectSort) => {
+    // The first manual order starts from what is on screen.
+    const firstTime = next === "manual" && !me?.projectOrder?.length;
+    saveOrder(firstTime ? { sort: next, order: displayedOrder(projects ?? []) } : { sort: next });
+  };
+  const moveProject = (id: string, overId: string) => {
+    const order = displayedOrder(projects ?? []);
+    saveOrder({ order: arrayMove(order, order.indexOf(id), order.indexOf(overId)) });
+  };
   const { data: inbox } = useNotificationCount(Boolean(me));
   const unreadBadge = badgeText(inbox?.unread ?? 0);
   const groupCollapsed = (status: ProjectStatus) =>
@@ -167,7 +200,7 @@ export function ProjectsSidebar() {
                 <DropdownMenu.Content align="end">
                   <DropdownMenu.RadioGroup
                     value={sort}
-                    onValueChange={(s) => setSort(s as ProjectSort)}
+                    onValueChange={(s) => chooseSort(s as ProjectSort)}
                   >
                     {(Object.keys(SORT_LABEL) as ProjectSort[]).map((s) => (
                       <DropdownMenu.RadioItem key={s} value={s} closeOnClick>
@@ -225,9 +258,17 @@ export function ProjectsSidebar() {
                       />
                       <Sidebar.CollapsibleContent>
                         <Sidebar.Menu>
-                          {group.map((p) => (
-                            <ProjectItem key={p.id} project={p} active={activeKey === p.key} />
-                          ))}
+                          {sort === "manual" ? (
+                            <SortableProjects
+                              projects={group}
+                              activeKey={activeKey}
+                              onMove={moveProject}
+                            />
+                          ) : (
+                            group.map((p) => (
+                              <ProjectItem key={p.id} project={p} active={activeKey === p.key} />
+                            ))
+                          )}
                         </Sidebar.Menu>
                       </Sidebar.CollapsibleContent>
                     </Sidebar.Collapsible>
@@ -273,10 +314,109 @@ function NavItem({
   );
 }
 
-function ProjectItem({ project, active }: { project: Project; active: boolean }) {
+const preventDefault = (e: Event) => e.preventDefault();
+
+/**
+ * Letting go of a dragged link is also a click on it. dnd-kit hides that click
+ * from React, so the router cannot cancel it and the browser would follow the link.
+ */
+function holdLinkClicks() {
+  window.addEventListener("click", preventDefault, true);
+}
+function releaseLinkClicks() {
+  setTimeout(() => window.removeEventListener("click", preventDefault, true), 50);
+}
+
+/** One status section. A project moves within its section; its status is not changed by dragging. */
+function SortableProjects({
+  projects,
+  activeKey,
+  onMove
+}: {
+  projects: Project[];
+  activeKey: string | undefined;
+  onMove: (id: string, overId: string) => void;
+}) {
+  const sensors = useSensors(
+    // A plain click must still open the project, and a swipe must still scroll.
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
+    // Enter stays with the link.
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] }
+    })
+  );
+  const nameOf = (id: UniqueIdentifier) => projects.find((p) => p.id === id)?.name ?? "project";
+  const placeOf = (id: UniqueIdentifier) =>
+    `position ${projects.findIndex((p) => p.id === id) + 1} of ${projects.length}`;
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${nameOf(active.id)}, ${placeOf(active.id)}.`,
+    onDragOver: ({ active, over }) =>
+      over ? `${nameOf(active.id)} moved to ${placeOf(over.id)}.` : undefined,
+    onDragEnd: ({ active, over }) =>
+      over ? `${nameOf(active.id)} dropped at ${placeOf(over.id)}.` : undefined,
+    onDragCancel: ({ active }) => `${nameOf(active.id)} went back to its place.`
+  };
+  useEffect(() => releaseLinkClicks, []);
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    releaseLinkClicks();
+    if (over && active.id !== over.id) onMove(String(active.id), String(over.id));
+  };
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      modifiers={[verticalOnly]}
+      accessibility={{ announcements }}
+      onDragStart={holdLinkClicks}
+      onDragCancel={releaseLinkClicks}
+      onDragEnd={onDragEnd}
+    >
+      <SortableContext items={projects.map((p) => p.id)} strategy={verticalListSortingStrategy}>
+        {projects.map((p) => (
+          <SortableProjectItem key={p.id} project={p} active={activeKey === p.key} />
+        ))}
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+function SortableProjectItem({ project, active }: { project: Project; active: boolean }) {
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({
+    id: project.id
+  });
+  return (
+    <ProjectItem
+      project={project}
+      active={active}
+      itemProps={{
+        ref: setNodeRef,
+        ...listeners,
+        // The browser's own link drag would start first and cancel ours.
+        onDragStart: (e) => e.preventDefault(),
+        style: { transform: CSS.Translate.toString(transform), transition },
+        className: cn(
+          "[-webkit-touch-callout:none]",
+          isDragging && "z-10 cursor-grabbing rounded-md bg-kumo-base shadow-md [&_a]:cursor-grabbing"
+        )
+      }}
+    />
+  );
+}
+
+function ProjectItem({
+  project,
+  active,
+  itemProps
+}: {
+  project: Project;
+  active: boolean;
+  itemProps?: ComponentProps<typeof Sidebar.MenuItem>;
+}) {
   const archived = project.status === "archived";
   return (
-    <Sidebar.MenuItem>
+    <Sidebar.MenuItem {...itemProps}>
       <Sidebar.MenuButton
         size="sm"
         href={`/p/${project.key}`}

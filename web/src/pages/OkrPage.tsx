@@ -80,6 +80,7 @@ import {
   summarizeQuarter,
   TIER_SUGGESTIONS
 } from "../lib/okr";
+import { compareByProject } from "../lib/projectOrder";
 import { usePageTitle } from "../lib/pageTitle";
 
 type OkrTab = "objectives" | "reviews";
@@ -172,7 +173,12 @@ export function OkrPage() {
     }, true);
   };
 
-  const objectives = okr?.objectives ?? [];
+  const objectives = useMemo(() => {
+    const compareProjects = compareByProject(projectById);
+    return (okr?.objectives ?? [])
+      .slice()
+      .sort((a, b) => a.tierRank - b.tierRank || compareProjects(a.projectId, b.projectId));
+  }, [okr, projectById]);
   const allReviews = reviews ?? [];
   const latestWeekly = useMemo(
     () => allReviews.find((r) => parseReviewMeta(r).type === "weekly") ?? allReviews[0] ?? null,
@@ -187,10 +193,7 @@ export function OkrPage() {
     for (const o of objectives) {
       if (o.projectId) ids.add(o.projectId);
     }
-    return Array.from(ids)
-      .map((id) => projectById.get(id))
-      .filter((p): p is Project => Boolean(p))
-      .sort((a, b) => a.key.localeCompare(b.key));
+    return [...projectById.values()].filter((p) => ids.has(p.id));
   }, [objectives, projectById]);
 
   const effectiveMonthView: MonthViewMode =

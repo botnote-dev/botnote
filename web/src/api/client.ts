@@ -14,6 +14,7 @@ import type {
   OkrQuarter,
   OpeningBriefResponse,
   Project,
+  ProjectSort,
   RecentInput,
   RecordReviewInput,
   RecurrenceDetails,
@@ -57,6 +58,9 @@ export interface AccountUser {
   role: "owner" | "admin" | "member";
   /** Path of the profile picture; null or absent when the person has none. */
   avatar?: string | null;
+  /** Only on your own account. */
+  projectSort?: ProjectSort | null;
+  projectOrder?: string[];
 }
 
 export interface Member extends AccountUser {
@@ -352,6 +356,11 @@ export const api = {
     }),
   updateProfile: (input: { name: string }) =>
     request<{ ok: boolean; user: AccountUser }>("/v1/auth/profile", {
+      method: "PATCH",
+      body: JSON.stringify(input)
+    }),
+  updateProjectOrder: (input: { sort?: ProjectSort; order?: string[] }) =>
+    request<{ ok: boolean; user: AccountUser }>("/v1/auth/project-order", {
       method: "PATCH",
       body: JSON.stringify(input)
     }),

@@ -267,6 +267,29 @@ describe("joining", () => {
     const res = await ok(call("PATCH", "/v1/auth/profile", ann, { name: "Ann" }));
     expect(res.user.name).toBe("Ann");
   });
+
+  it("keeps each person's own project order", async () => {
+    const url = "/v1/auth/project-order";
+    const whoami = async (who: Parameters<typeof call>[2]) =>
+      (await ok(call("GET", "/v1/auth/whoami", who))).user;
+    expect(await whoami(ben)).toMatchObject({ projectSort: null, projectOrder: [] });
+
+    const [a, b] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+    const saved = await ok(call("PATCH", url, ben, { sort: "manual", order: [b, a, b] }));
+    expect(saved.user).toMatchObject({ projectSort: "manual", projectOrder: [b, a] });
+    await ok(call("PATCH", url, ben, { sort: "manual", order: [b, a, b] }));
+    expect(await whoami(ben)).toMatchObject({ projectSort: "manual", projectOrder: [b, a] });
+    expect(await whoami(ann)).toMatchObject({ projectSort: null, projectOrder: [] });
+
+    // Another sort leaves the manual order in place to come back to.
+    await ok(call("PATCH", url, ben, { sort: "name" }));
+    expect(await whoami(ben)).toMatchObject({ projectSort: "name", projectOrder: [b, a] });
+
+    expect((await call("PATCH", url, ben, {})).statusCode).toBe(400);
+    expect((await call("PATCH", url, ben, { sort: "random" })).statusCode).toBe(400);
+    expect((await call("PATCH", url, ben, { order: ["BOT"] })).statusCode).toBe(400);
+    expect((await call("PATCH", url, {}, { sort: "key" })).statusCode).toBe(401);
+  });
 });
 
 describe("what a member can see", () => {
