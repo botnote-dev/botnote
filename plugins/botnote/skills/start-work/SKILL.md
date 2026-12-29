@@ -48,4 +48,4 @@ Argument: `<task-key-or-project-key>`.
 
 7. After loading the focused context, ask the user what they want to do next unless they already gave a concrete implementation request.
 
-This skill starts a focused working session. It may mark an open task `in_progress` and create follow-up subtasks, but it should not mark work done, cancel work, or create replacement tasks without user confirmation.
+This skill starts a focused working session. It may mark an open task `in_progress` and create follow-up subtasks, but it should not cancel work or create replacement tasks without user confirmation. Mark a task done once its work is delivered; if only a later check remains, give that its own dated task.

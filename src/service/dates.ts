@@ -51,3 +51,17 @@ export function allDayDueAtInZone(
     return normalizeDueAt(value);
   }
 }
+
+/**
+ * The calendar day (YYYY-MM-DD) a due date stands for. Noon UTC is the
+ * date-only storage convention, so it names its UTC day in every timezone;
+ * anything else is a real moment, read in `timezone`.
+ */
+export function dueDay(value: Date, timezone: string): string {
+  const dateOnly = value.getTime() % 86_400_000 === 43_200_000;
+  return dateOnly ? value.toISOString().slice(0, 10) : dayIn(value, timezone);
+}
+
+export function dayIn(value: Date, timezone: string): string {
+  return allDayDueAtInZone(value, timezone)!.toISOString().slice(0, 10);
+}

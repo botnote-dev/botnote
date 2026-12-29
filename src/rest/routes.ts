@@ -232,6 +232,7 @@ function serializeOpeningBrief(brief: OpeningBrief, req: FastifyRequest) {
     ...brief,
     pinnedNotes: serializeEntities(brief.pinnedNotes),
     openTasks: serializeEntities(brief.openTasks),
+    dueTasks: serializeEntities(brief.dueTasks),
     latestWorklog: serializeEntities(brief.latestWorklog),
     // Pre-0.2.16 plugins read the old field name.
     latestComments: serializeEntities(brief.latestWorklog),
