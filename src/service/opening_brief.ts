@@ -56,8 +56,8 @@ export interface OpeningBrief {
   assigneeCounts: AssigneeCounts | null;
   /** User id -> name, for the assignees of the listed and recent tasks. */
   assigneeNames: Record<string, string>;
-  /** Latest worklog entry per in_progress task, so a resuming session sees
-   *  where the previous one stopped. */
+  /** Latest worklog entry per listed task that has one, so a resuming session
+   *  sees where the previous one stopped, also on a task put back to open. */
   latestWorklog: Entity[];
   /** Open task id → unfinished tasks that `blocks` it. Absent when unblocked. */
   blockedBy: Record<string, Blocker[]>;
@@ -233,37 +233,28 @@ export async function openingBrief(
       )
     : {};
 
-  const inProgressIds = openTasks
-    .filter((t) => t.status === "in_progress")
-    .map((t) => t.id);
+  const listedIds = [...new Set([...openTasks, ...dueTasks].map((t) => t.id))];
   const blockedBy = Object.fromEntries(
     await blockersFor(
       scope,
       db,
-      [...new Set([...openTasks, ...dueTasks].map((t) => t.id))]
+      listedIds
     )
   );
   let latestWorklog: Entity[] = [];
-  if (inProgressIds.length > 0) {
-    const rows = await db
-      .select()
+  if (listedIds.length > 0) {
+    latestWorklog = await db
+      .selectDistinctOn([entities.parentId])
       .from(entities)
       .where(
         and(
           inWorkspace,
           eq(entities.kind, "worklog"),
-          inArray(entities.parentId, inProgressIds),
+          inArray(entities.parentId, listedIds),
           isNull(entities.deletedAt)
         )
       )
-      .orderBy(desc(entities.createdAt))
-      .limit(inProgressIds.length * 10);
-    const seen = new Set<string>();
-    for (const row of rows) {
-      if (!row.parentId || seen.has(row.parentId)) continue;
-      seen.add(row.parentId);
-      latestWorklog.push(row);
-    }
+      .orderBy(entities.parentId, desc(entities.createdAt));
   }
 
   const okr = await briefOkr(scope, db, input.projectId ?? null);
@@ -323,6 +314,9 @@ function refFor(e: Entity, projectKey: string | null): string {
 const OPEN_TASK_LIMIT = 10;
 
 const STALE_AFTER_DAYS = 2;
+
+const STARTED_LOG_CHARS = 300;
+const OPEN_LOG_CHARS = 150;
 
 // Character budgets for pinned-note bodies. Pinned notes are injected into
 // every session start, so an unbounded dump can eat a large slice of the
@@ -508,6 +502,18 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     return parts.join(" ");
   };
 
+  const worklogByTask = new Map(brief.latestWorklog.map((w) => [w.parentId as string, w]));
+  const logLine = (t: Entity, maxChars: number): string[] => {
+    const log = worklogByTask.get(t.id);
+    if (!log) return [];
+    const when = log.createdAt.toISOString().slice(0, 16).replace("T", " ");
+    const who = brief.actorLabels[log.id] ?? log.actorKind;
+    const excerpt = log.body.trim().replace(/\s+/g, " ");
+    return [
+      `  ↳ last log ${when} by ${who}: ${excerpt.length > maxChars ? `${excerpt.slice(0, maxChars)}…` : excerpt}`
+    ];
+  };
+
   const counts = brief.assigneeCounts;
   if (counts && counts.mine + counts.unassigned + counts.others > 0) {
     lines.push(
@@ -524,30 +530,20 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     const count = brief.dueTaskTotal > due.length ? `${due.length} of ${brief.dueTaskTotal}` : `${due.length}`;
     lines.push(`## Due (${count})`);
     lines.push(
-      `_Due by ${today} (${brief.timezone}) and not started. Raise these with the user yourself: answer their request first, then once per session say in a line or two what is due, which ones you could do right away and how, and which need a decision from them. Start one only after they agree. If a date no longer holds, propose a new one._`
+      `_Due by ${today} (${brief.timezone}). Raise these with the user yourself: answer their request first, then once per session say in a line or two what is due, which ones you could do right away and how, and which need a decision from them. Start one only after they agree. If a date no longer holds, propose a new one._`
     );
-    for (const t of due) lines.push(taskLine(t));
+    for (const t of due) lines.push(taskLine(t), ...logLine(t, OPEN_LOG_CHARS));
     lines.push("");
   }
 
   if (inProgress.length) {
-    const worklogByTask = new Map(
-      brief.latestWorklog.map((w) => [w.parentId as string, w])
-    );
     lines.push(`## In Progress (${inProgress.length})`);
     lines.push("_Work already started. Check these before picking up anything new._");
     let anyStale = false;
     for (const t of inProgress) {
       lines.push(taskLine(t));
       const log = worklogByTask.get(t.id);
-      if (log) {
-        const when = log.createdAt.toISOString().slice(0, 16).replace("T", " ");
-        const who = brief.actorLabels[log.id] ?? log.actorKind;
-        const excerpt = log.body.trim().replace(/\s+/g, " ");
-        lines.push(
-          `  ↳ last log ${when} by ${who}: ${excerpt.length > 300 ? `${excerpt.slice(0, 300)}…` : excerpt}`
-        );
-      }
+      lines.push(...logLine(t, STARTED_LOG_CHARS));
       const snap = readSessionSnapshot(t);
       if (snap && (!log || new Date(snap.at).getTime() > log.createdAt.getTime())) {
         lines.push(`  ↳ ${formatSnapshot(snap)}`);
@@ -565,7 +561,7 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     }
     if (anyStale) {
       lines.push(
-        "_Settle each STALE task before you finish this session. Delivered, with evidence (merged, released, or its log says so): mark it done and tell the user. Only a later check or review left: mark it done and create a task for that date with parentId. Waiting on someone: set it back to open and log who and what. Not sure: ask the user._"
+        "_Settle each STALE task before you finish this session. Delivered, with evidence (merged, released, or its log says so): mark it done and tell the user. Only a later check or review left: mark it done and create a task for that date with parentId. Waiting on someone outside this chat: set it back to open and log who and what. Not sure: ask the user._"
       );
     }
     lines.push("");
@@ -578,7 +574,7 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
   if (openOnly.length) {
     const count = unlisted > 0 ? `${openOnly.length} of ${openOnly.length + unlisted}` : `${openOnly.length}`;
     lines.push(`## Open Tasks (${count})`);
-    for (const t of openOnly) lines.push(taskLine(t));
+    for (const t of openOnly) lines.push(taskLine(t), ...logLine(t, OPEN_LOG_CHARS));
     lines.push("");
   }
   if (unlisted > 0) {

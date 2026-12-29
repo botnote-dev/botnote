@@ -425,11 +425,11 @@ Session start:
 - File tasks and memories under that project, never at workspace level. If no project fits, ask the user which to use or offer create_project. Do not guess between two plausible projects.
 
 Tasks (create first, then tell the user):
-- Before starting work the user asked for (build, fix, change, investigate), make sure it has a task (search if the brief lists only some open tasks). If none matches, create_task, then report it in one line ("Added BOT-55: <title>"). Skip trivial asks finished in the same turn.
+- Before starting work the user asked for (build, fix, change, investigate), make sure it has a task (search if the brief lists only some). If none matches, create_task, then report it in one line ("Added BOT-55: <title>"). Skip trivial one-turn asks.
 - Work outside the current task's scope (a bug found, a follow-up) gets its own task with parentId, unless one exists.
 - Keep tasks to one focused session; split bigger work into subtasks.
-- in_progress means being worked on now. Delivered → done, even if a later check or review remains: give that its own task with dueAt and parentId. Waiting on someone → open, with a worklog saying for what.
-- Tasks the brief lists as due: raise them yourself, once, after answering the user's request. Start one only when they agree.
+- in_progress means being worked on now. Delivered → done, even if a later check or review remains: give that its own task with dueAt and parentId. A wait that outlasts this session → open, with a worklog saying for what; a question the user can answer in this chat is not one.
+- Due tasks in the brief: raise them once, after answering the user's request. Start one only when they agree.
 
 Worklog vs memory:
 - What happened → add_worklog on the task: what was done, what's next, blockers. Write one when pausing or finishing.
@@ -1291,7 +1291,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         "- task completion: `status='done'` as soon as the work is delivered. Add a closing `add_worklog` entry summarizing what was done. If only a later check or review remains, create a task for it with `dueAt` and `parentId`, and say in its body what to look at, the baseline and what counts as success.\n" +
         "- task cancellation / give up: `status='rejected'` (the stored value for a cancelled task; call it cancelled when reporting to the user).\n" +
         "- start work: `status='in_progress'` ONLY when work actually begins in this turn (not just on every mention).\n" +
-        "- waiting on a person, an approval or a date: `status='open'`, with a worklog entry saying what it waits for.\n" +
+        "- waiting past this session for a person, an approval or a date: `status='open'`, with a worklog entry saying what is done and what it waits for. Asking the user something in this chat, such as whether to commit, is not that: leave it in_progress and settle it on their answer.\n" +
         "- move between projects: pass `projectId` (or `null` to move to workspace scope). The entity gets a new KEY-SEQ in the target project; use the new one afterwards.\n" +
         "- re-parent: pass `parentId` (or `null` to detach).\n" +
         "- pin/unpin: `pinned: true/false`. Pinned notes drive opening_brief — use sparingly.\n" +

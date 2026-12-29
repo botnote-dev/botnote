@@ -31,7 +31,7 @@ When called with a project key (such as `OPS`), the brief focuses exclusively on
 
 1. **OKR — this month** (when recorded) — the project's open objectives for the current quarter and their key results for the current month, with due dates, scores, and statuses.
 2. **Task counts** — how many unfinished tasks are assigned to you, unassigned, and assigned to others. Others' tasks are counted but not listed. Every task line, here and in Recent Activity, names its assignee.
-3. **Due** (when any exist) — `open` tasks due today or earlier in the workspace timezone (assigned to you or unassigned). The agent is told to raise them once per session after answering your request, to say which it could do right away and which need your decision, and to start one only after you agree.
+3. **Due** (when any exist) — `open` tasks due today or earlier in the workspace timezone (assigned to you or unassigned). The agent is told to raise them once per session after answering your request, to say which it could do right away and which need your decision, and to start one only after you agree. As under **Open Tasks**, a task that has a [worklog](./worklog.mdx) shows a short excerpt of its latest entry, so the next session sees what a paused task is waiting for.
 4. **In Progress** — `in_progress` tasks in the project (assigned to you or unassigned in shared projects), with due/DUE TODAY/OVERDUE dates, priority, tags, and active blockers. Underneath each task:
    - An excerpt of its latest [worklog](./worklog.mdx) entry with timestamp and author.
    - A one-line summary of its auto-captured [session snapshot](./tasks.mdx#session-snapshots) (last assistant message and changed-file summary), included *only* when the snapshot is newer than the latest worklog entry.
@@ -51,7 +51,7 @@ Because the brief is injected at the start of every session, botnote bounds each
 | In Progress + Open Tasks | 10 tasks total | The heading shows how many are listed out of the total (`Open Tasks (9 of 42)`), and a line tells the agent to search before it creates a task, because the work may already be planned further down. Tasks appear before pinned notes so truncation drops note text before active work. |
 | Due | 10 tasks | The heading shows how many are listed out of the total (`Due (10 of 14)`). |
 | Pinned Notes | 20 notes, 2,000 chars per note, 8,000 chars total | Long notes are truncated and extra notes omit their bodies, each printing its reference so the agent can fetch the full note with `get_entity`. |
-| Latest worklog / session snapshot excerpt | 300 chars each | Truncated with `…`. |
+| Latest worklog / session snapshot excerpt | 300 chars each; 150 for `open` tasks | Truncated with `…`. |
 | Recent Activity | 10 items by default (REST accepts `recentLimit` 1–50; the `SessionStart` hook requests 5) | Older activity is omitted; use `recent` to page through history. |
 | Claude Code `SessionStart` hook output | 9,000 chars (excluding the plugin-version notice) | Cut with a footer telling the agent to call `opening_brief` for the rest. |
 

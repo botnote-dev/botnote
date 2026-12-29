@@ -1679,6 +1679,28 @@ describe("botnote service", () => {
     }
   });
 
+  it("opening brief shows the last log of an open task, shorter than a started one's", async () => {
+    const p = await createProject(S, db, { key: "OBW", name: "Brief waiting" });
+    const base = { body: "", tags: [], actorKind: "agent" as const, metadata: {}, kind: "task" as const, projectId: p.id };
+    const due = new Date("2026-01-05T12:00:00.000Z");
+    const tasks = [
+      await write(S, db, { ...base, title: "Deploy, key pending", status: "open", dueAt: due }),
+      await write(S, db, { ...base, title: "Undated, reply pending", status: "open" }),
+      await write(S, db, { ...base, title: "Being built", status: "in_progress" })
+    ];
+    for (const t of tasks) {
+      await addWorklogEntry(S, db, t.id, { body: "older entry", actorKind: "agent" });
+      await addWorklogEntry(S, db, t.id, { body: `waiting for the key ${"x".repeat(400)}`, actorKind: "agent" });
+    }
+    const brief = await openingBrief(S, db, { projectId: p.id, recentLimit: 1 });
+    expect(brief.latestWorklog).toHaveLength(3);
+    const logs = formatOpeningBrief(brief)
+      .split("\n")
+      .filter((l) => l.includes("last log"))
+      .map((l) => l.slice(l.indexOf("waiting for the key")).length);
+    expect(logs).toEqual([151, 301, 151]);
+  });
+
   it("opening brief flags started tasks with nothing recorded for two days", async () => {
     const p = await createProject(S, db, { key: "OBS", name: "Brief stale" });
     const base = { body: "", tags: [], actorKind: "agent" as const, metadata: {}, kind: "task" as const, projectId: p.id };

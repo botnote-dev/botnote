@@ -37,7 +37,7 @@ MCP tools and the CLI accept four reference forms interchangeably:
 
 Tasks move through four statuses:
 
-- `open` — not started yet, or waiting on a person, an approval, or a date.
+- `open` — not started yet, or waiting past the current session for a person, an approval, or a date.
 - `in_progress` — being worked on now.
 - `done` — finished. Entering `done` stamps `completedAt` with the current time unless you supply a backdated `completedAt`. Leaving `done` clears `completedAt`.
 - `rejected` — cancelled or abandoned. Displayed as **cancelled** in the web app and CLI (the CLI accepts `--status cancelled` or `rejected`).
