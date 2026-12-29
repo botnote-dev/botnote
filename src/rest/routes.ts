@@ -3,7 +3,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { z } from "zod";
-import type { Entity, Token } from "../db/schema.js";
+import { PROJECT_SORTS, type Entity, type Token } from "../db/schema.js";
 import {
   addWorklogEntry,
   bumpAccess,
@@ -107,6 +107,7 @@ import {
   getAvatar,
   hasUsers,
   setAvatar,
+  updateProjectOrder,
   updateProfile
 } from "../service/users.js";
 import {
@@ -1449,6 +1450,13 @@ export async function registerRoutes(
 
   const ProfileBody = z.object({ name: z.string().trim().min(1).max(100) });
 
+  const ProjectOrderBody = z
+    .object({
+      sort: z.enum(PROJECT_SORTS).optional(),
+      order: z.array(z.string().uuid()).max(5000).optional()
+    })
+    .refine((b) => b.sort !== undefined || b.order !== undefined, "Send sort, order or both.");
+
   const InviteBody = z.object({
     role: z.enum(["member", "admin"]).default("member"),
     email: z.string().trim().email().max(320).optional()
@@ -1660,6 +1668,23 @@ export async function registerRoutes(
         });
       }
       await updateProfile(ctx.db, req.userId, body);
+      return { ok: true, user: await getAccount(req.scope, ctx.db, req.userId) };
+    }
+  );
+
+  app.patch(
+    "/v1/auth/project-order",
+    {
+      schema: {
+        tags: ["auth"],
+        summary: "Set how you order projects in the web UI: the sort, and your own order for `manual`.",
+        body: ProjectOrderBody
+      }
+    },
+    async (req, reply) => {
+      const body = ProjectOrderBody.parse(req.body);
+      if (!req.userId) return reply.code(403).send({ error: "no_account" });
+      await updateProjectOrder(ctx.db, req.userId, body);
       return { ok: true, user: await getAccount(req.scope, ctx.db, req.userId) };
     }
   );

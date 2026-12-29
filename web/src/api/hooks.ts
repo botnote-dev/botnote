@@ -1,11 +1,14 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, isMissing } from "./client";
+import { useCallback } from "react";
+import { orderProjects, projectSortOf } from "../lib/projectOrder";
+import { api, isMissing, type AccountUser } from "./client";
 import { useAssigneeFilter } from "../state/assigneeFilter";
 import type {
   CreateProjectInput,
   CreateWorklogEntryInput,
   Entity,
   EntityKind,
+  Project,
   RecentInput,
   RecurrenceInput,
   SearchInput,
@@ -29,11 +32,19 @@ export function useHealth() {
   });
 }
 
+/** Projects in the order the person chose in the sidebar. */
 export function useProjects(opts: { includeArchived?: boolean } = {}) {
   const includeArchived = Boolean(opts.includeArchived);
+  const { data: me } = useMe();
+  const sort = projectSortOf(me);
+  const manualOrder = me?.projectOrder;
   return useQuery({
     queryKey: ["projects", includeArchived],
-    queryFn: () => api.listProjects({ includeArchived })
+    queryFn: () => api.listProjects({ includeArchived }),
+    select: useCallback(
+      (projects: Project[]) => orderProjects(projects, sort, manualOrder ?? []),
+      [sort, manualOrder]
+    )
   });
 }
 
@@ -384,6 +395,29 @@ export function useMe() {
     queryKey: ["me"],
     queryFn: async () => (await api.whoami()).user,
     staleTime: 60_000
+  });
+}
+
+/** Saves on the account, so every screen and device shows the same order. */
+export function useUpdateProjectOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.updateProjectOrder,
+    // One at a time, or two quick drags could be saved in the wrong order.
+    scope: { id: "project-order" },
+    onMutate: async (input) => {
+      await qc.cancelQueries({ queryKey: ["me"] });
+      qc.setQueryData<AccountUser | null>(
+        ["me"],
+        (me) =>
+          me && {
+            ...me,
+            projectSort: input.sort ?? me.projectSort,
+            projectOrder: input.order ?? me.projectOrder
+          }
+      );
+    },
+    onError: () => qc.invalidateQueries({ queryKey: ["me"] })
   });
 }
 

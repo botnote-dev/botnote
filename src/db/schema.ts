@@ -272,6 +272,9 @@ export const recurrenceExceptions = pgTable(
 export const MEMBER_ROLES = ["owner", "admin", "member"] as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 
+export const PROJECT_SORTS = ["key", "name", "recent", "manual"] as const;
+export type ProjectSort = (typeof PROJECT_SORTS)[number];
+
 // People who sign in. Until the first row exists the daemon is in its
 // single-password mode; the first account becomes the workspace owner.
 export const users = pgTable(
@@ -284,6 +287,11 @@ export const users = pgTable(
     avatarData: text("avatar_data"),
     avatarType: text("avatar_type"),
     avatarUpdatedAt: timestamp("avatar_updated_at", { withTimezone: true }),
+    // null until the person picks one.
+    projectSort: text("project_sort").$type<ProjectSort>(),
+    // Project ids, first to last. May miss newer projects and name ones the
+    // person can no longer see.
+    projectOrder: uuid("project_order").array().notNull().default(sql`'{}'::uuid[]`),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()

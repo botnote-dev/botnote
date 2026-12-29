@@ -10,6 +10,7 @@ import { AssigneeFilter } from "../components/tasks/AssigneeFilter";
 import { TaskRow } from "../components/tasks/TaskRow";
 import { projectLookup } from "../components/tasks/utils";
 import { useModals } from "../state/modals";
+import { compareByProject } from "../lib/projectOrder";
 import { usePageTitle } from "../lib/pageTitle";
 
 const PRIORITY_ORDER: Record<string, number> = {
@@ -94,18 +95,14 @@ function groupBacklogTasks(tasks: Entity[], projectMap: Map<string, Project>) {
     grouped.get(projectId)!.push(task);
   }
 
+  const compareProjects = compareByProject(projectMap);
   return Array.from(grouped.entries())
     .map(([projectId, rows]) => ({
       projectId,
       project: projectId ? projectMap.get(projectId) : undefined,
       tasks: rows.slice().sort(compareBacklogTasks)
     }))
-    .sort((a, b) => {
-      if (!a.project && !b.project) return 0;
-      if (!a.project) return 1;
-      if (!b.project) return -1;
-      return a.project.key.localeCompare(b.project.key);
-    });
+    .sort((a, b) => compareProjects(a.projectId, b.projectId));
 }
 
 function compareBacklogTasks(a: Entity, b: Entity): number {

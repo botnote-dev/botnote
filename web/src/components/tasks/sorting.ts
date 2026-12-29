@@ -1,4 +1,5 @@
 import type { Entity, Project } from "../../api/types";
+import { compareByProject } from "../../lib/projectOrder";
 import { isTaskOverdue } from "./utils";
 
 export type TaskSort = "status" | "priority" | "project" | "due";
@@ -49,11 +50,10 @@ type Compare = (a: Entity, b: Entity) => number;
 
 /** Each mode is a primary key followed by tiebreakers. Closed tasks always sink. */
 export function taskComparator(sort: TaskSort, projectMap: Map<string, Project>): Compare {
-  const projectKey = (t: Entity) =>
-    (t.projectId ? projectMap.get(t.projectId)?.key : undefined) ?? "￿";
+  const compareProjects = compareByProject(projectMap);
   const byStatus: Compare = (a, b) => overdueRank(a) - overdueRank(b) || statusRank(a) - statusRank(b);
   const byPriority: Compare = (a, b) => priorityRank(a) - priorityRank(b);
-  const byProject: Compare = (a, b) => projectKey(a).localeCompare(projectKey(b));
+  const byProject: Compare = (a, b) => compareProjects(a.projectId, b.projectId);
   const byDue: Compare = (a, b) => {
     const da = dueTime(a);
     const db = dueTime(b);
@@ -115,15 +115,11 @@ export function groupTasks(
     if (bucket) bucket.tasks.push(t);
     else buckets.set(key, { key, label, project, tasks: [t] });
   }
-  const order = (b: TaskBucket): string | number => {
-    if (group === "status") return STATUS_RANK[b.key] ?? 9;
-    if (group === "priority") return PRIORITY_RANK[b.key] ?? 9;
-    return b.project?.key ?? "￿";
-  };
-  return [...buckets.values()].sort((a, b) => {
-    const oa = order(a);
-    const ob = order(b);
-    if (typeof oa === "number" && typeof ob === "number") return oa - ob;
-    return String(oa).localeCompare(String(ob));
-  });
+  const compareProjects = compareByProject(projectMap);
+  const ranks = group === "status" ? STATUS_RANK : PRIORITY_RANK;
+  return [...buckets.values()].sort((a, b) =>
+    group === "project"
+      ? compareProjects(a.project?.id, b.project?.id)
+      : (ranks[a.key] ?? 9) - (ranks[b.key] ?? 9)
+  );
 }

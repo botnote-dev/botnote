@@ -9,6 +9,7 @@ import {
   users,
   workspaceMembers,
   type MemberRole,
+  type ProjectSort,
   type User
 } from "../db/schema.js";
 import type { Scope } from "./scope.js";
@@ -83,6 +84,13 @@ export interface Account {
   role: MemberRole;
   /** Path of the profile picture, or null when the person has none. */
   avatar: string | null;
+}
+
+export interface ProjectOrderPreference {
+  /** null until the person picks one. */
+  projectSort: ProjectSort | null;
+  /** Project ids in the person's own order, used by the "manual" sort. */
+  projectOrder: string[];
 }
 
 /** Largest stored picture. The browser sends a 256px square, far below this. */
@@ -230,14 +238,16 @@ export async function getAccount(
   scope: Scope,
   db: Database["db"],
   userId: string
-): Promise<Account | null> {
+): Promise<(Account & ProjectOrderPreference) | null> {
   const [row] = await db
     .select({
       id: users.id,
       email: users.email,
       name: users.name,
       role: workspaceMembers.role,
-      avatarUpdatedAt: users.avatarUpdatedAt
+      avatarUpdatedAt: users.avatarUpdatedAt,
+      projectSort: users.projectSort,
+      projectOrder: users.projectOrder
     })
     .from(users)
     .innerJoin(workspaceMembers, eq(workspaceMembers.userId, users.id))
@@ -260,6 +270,22 @@ export async function updateProfile(
   input: { name: string }
 ): Promise<void> {
   await db.update(users).set({ name: input.name.trim() }).where(eq(users.id, userId));
+}
+
+/** Set how a person orders projects. A field left out keeps its value. */
+export async function updateProjectOrder(
+  db: Database["db"],
+  userId: string,
+  input: { sort?: ProjectSort; order?: string[] }
+): Promise<void> {
+  await db
+    .update(users)
+    .set({
+      projectSort: input.sort,
+      projectOrder: input.order && [...new Set(input.order)],
+      updatedAt: new Date()
+    })
+    .where(eq(users.id, userId));
 }
 
 /**
