@@ -561,7 +561,7 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     }
     if (anyStale) {
       lines.push(
-        "_Settle each STALE task before you finish this session. Delivered, with evidence (merged, released, or its log says so): mark it done and tell the user. Only a later check or review left: mark it done and create a task for that date with parentId. Waiting on someone outside this chat: set it back to open and log who and what. Not sure: ask the user._"
+        "_Settle each STALE task before you finish this session. Delivered, with evidence (merged, released, or its log says so): mark it done and tell the user. Only a later check or review left: mark it done and create a task for that date with parentId. Waiting on what someone must get or do elsewhere: set it back to open and log who and what. Not sure: ask the user._"
       );
     }
     lines.push("");
