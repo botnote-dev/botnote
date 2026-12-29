@@ -29,7 +29,7 @@ When the user signals something is finished:
    - Skip only when the user said a bare "done" with no detail and the work itself happened outside this session.
    - The worklog is the record. Any conclusion drawn from the work (a rule, a decision and its reason, a gotcha, a user preference, a convention to apply next time) is memory, not worklog: also call `remember` with `parentId` set to the task as its source.
 
-5. Capture follow-ups. Look back over the work: bugs found, items deferred as "later", next steps the user mentioned, or anything left out of scope. Create a task for each one not already tracked, with `parentId` set to the finished task, and list them in the confirmation. If there are none, skip this step silently.
+5. Capture follow-ups. Look back over the work: bugs found, items deferred as "later", next steps the user mentioned, or anything left out of scope. Work that is delivered but needs a later check or review still counts as done: give the check its own task with `dueAt` set to that date, and say in the body what to look at, the baseline and what counts as success. Create a task for each one not already tracked, with `parentId` set to the finished task, and list them in the confirmation. If there are none, skip this step silently.
 
 6. Confirm in one line:
 

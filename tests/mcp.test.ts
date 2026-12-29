@@ -580,6 +580,35 @@ describe("botnote MCP", () => {
       await client.callTool({ name: "update_entity", arguments: { id: key, status: "done" } })
     );
     expect(done).toContain(`Follow-ups:`);
+    expect(done).not.toContain("Also in progress");
+
+    const start = async (title: string) =>
+      /[A-Z]+-\d+/.exec(
+        textOf(
+          await client.callTool({
+            name: "create_task",
+            arguments: { projectId, title, status: "in_progress", parentId: key }
+          })
+        )
+      )![0];
+    const first = await start("Ship the importer");
+    const second = await start("Write the importer docs");
+    const third = await start("Tune the importer");
+
+    const closedOne = textOf(
+      await client.callTool({ name: "update_entity", arguments: { id: first, status: "done" } })
+    );
+    expect(closedOne).toContain("Also in progress in this project:");
+    expect(closedOne).toContain(second);
+    expect(closedOne.split("Also in progress")[1]).not.toContain(first);
+
+    const closedBatch = textOf(
+      await client.callTool({
+        name: "update_entities",
+        arguments: { items: [{ id: second, status: "done" }] }
+      })
+    );
+    expect(closedBatch.split("Also in progress")[1]).toContain(third);
     expect(done).toContain(`parentId=${key}`);
   });
 

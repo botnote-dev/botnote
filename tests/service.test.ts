@@ -31,6 +31,7 @@ import { attachHierarchy, hierarchyFor } from "../src/service/hierarchy.js";
 import { listRevisions, REVISION_RETENTION } from "../src/service/revisions.js";
 import { createSession, pruneExpiredSessions } from "../src/service/sessions.js";
 import { sessions } from "../src/db/schema.js";
+import { dayIn } from "../src/service/dates.js";
 import { formatOpeningBrief, openingBrief } from "../src/service/opening_brief.js";
 import { readSessionSnapshot, setSessionSnapshot } from "../src/service/session_snapshot.js";
 import {
@@ -1636,10 +1637,82 @@ describe("botnote service", () => {
     const formatted = formatOpeningBrief(brief);
     expect(formatted).toContain("## In Progress (1)");
     expect(formatted).toContain("Started yesterday");
-    expect(formatted).toContain("## Open Tasks (3)");
+    expect(formatted).toContain("## Due (1)");
+    expect(formatted).toContain("## Open Tasks (2)");
+    expect(formatted.split("Overdue chore")).toHaveLength(3);
     expect(formatted).not.toContain("not listed here");
     expect(formatted).toContain("(OVERDUE 2026-01-05)");
     expect(formatted).toContain("!urgent");
+  });
+
+  it("opening brief lists what is due by today in the workspace timezone, even behind ten started tasks", async () => {
+    const p = await createProject(S, db, { key: "OBD", name: "Brief due" });
+    const base = { body: "", tags: [], actorKind: "agent" as const, metadata: {}, kind: "task" as const, projectId: p.id };
+    const { timezone } = await getWorkspaceSettings(S, db);
+    await updateWorkspaceSettings(S, db, { timezone: "America/New_York" });
+    try {
+      const today = dayIn(new Date(), "America/New_York");
+      const at = (offsetDays: number, time: string) =>
+        new Date(Date.parse(`${today}T${time}Z`) + offsetDays * 86_400_000);
+      for (let i = 0; i < 10; i++) await write(S, db, { ...base, title: `Started ${i}`, status: "in_progress" });
+      await write(S, db, { ...base, title: "Date only today", status: "open", dueAt: at(0, "12:00:00.000") });
+      // 03:30 UTC tomorrow is still tonight in New York.
+      await write(S, db, { ...base, title: "Late tonight", status: "open", dueAt: at(1, "03:30:00.000") });
+      await write(S, db, { ...base, title: "Last week", status: "open", dueAt: at(-7, "12:00:00.000") });
+      await write(S, db, { ...base, title: "Tomorrow", status: "open", dueAt: at(1, "12:00:00.000") });
+      await write(S, db, { ...base, title: "Finished", status: "done", dueAt: at(0, "12:00:00.000") });
+
+      const brief = await openingBrief(S, db, { projectId: p.id, recentLimit: 1 });
+      expect(brief.dueTasks.map((t) => t.title)).toEqual(["Last week", "Date only today", "Late tonight"]);
+      expect(brief.dueTaskTotal).toBe(3);
+
+      const formatted = formatOpeningBrief(brief);
+      expect(formatted).toContain("## Due (3)");
+      expect(formatted).toContain(`Due by ${today} (America/New_York)`);
+      expect(formatted).toMatch(new RegExp(`Date only today \\(DUE TODAY ${today}\\)`));
+      expect(formatted).toMatch(new RegExp(`Late tonight \\(DUE TODAY ${today}\\)`));
+      expect(formatted).toMatch(/Last week \(OVERDUE /);
+      expect(formatted.indexOf("## Due (3)")).toBeLessThan(formatted.indexOf("## In Progress (10)"));
+      expect(formatted).toContain("_1 more open task is not listed here.");
+    } finally {
+      await updateWorkspaceSettings(S, db, { timezone });
+    }
+  });
+
+  it("opening brief shows the last log of an open task, shorter than a started one's", async () => {
+    const p = await createProject(S, db, { key: "OBW", name: "Brief waiting" });
+    const base = { body: "", tags: [], actorKind: "agent" as const, metadata: {}, kind: "task" as const, projectId: p.id };
+    const due = new Date("2026-01-05T12:00:00.000Z");
+    const tasks = [
+      await write(S, db, { ...base, title: "Deploy, key pending", status: "open", dueAt: due }),
+      await write(S, db, { ...base, title: "Undated, reply pending", status: "open" }),
+      await write(S, db, { ...base, title: "Being built", status: "in_progress" })
+    ];
+    for (const t of tasks) {
+      await addWorklogEntry(S, db, t.id, { body: "older entry", actorKind: "agent" });
+      await addWorklogEntry(S, db, t.id, { body: `waiting for the key ${"x".repeat(400)}`, actorKind: "agent" });
+    }
+    const brief = await openingBrief(S, db, { projectId: p.id, recentLimit: 1 });
+    expect(brief.latestWorklog).toHaveLength(3);
+    const logs = formatOpeningBrief(brief)
+      .split("\n")
+      .filter((l) => l.includes("last log"))
+      .map((l) => l.slice(l.indexOf("waiting for the key")).length);
+    expect(logs).toEqual([151, 301, 151]);
+  });
+
+  it("opening brief flags started tasks with nothing recorded for two days", async () => {
+    const p = await createProject(S, db, { key: "OBS", name: "Brief stale" });
+    const base = { body: "", tags: [], actorKind: "agent" as const, metadata: {}, kind: "task" as const, projectId: p.id };
+    await write(S, db, { ...base, title: "Shipped, never closed", status: "in_progress" });
+    const brief = await openingBrief(S, db, { projectId: p.id, recentLimit: 1 });
+    expect(formatOpeningBrief(brief)).not.toContain("STALE");
+    expect(formatOpeningBrief(brief)).not.toContain("## Due");
+
+    const later = { ...brief, generatedAt: new Date(brief.generatedAt.getTime() + 3 * 86_400_000) };
+    const formatted = formatOpeningBrief(later);
+    expect(formatted).toContain("STALE: nothing recorded for 3 days");
+    expect(formatted).toContain("Settle each STALE task");
   });
 
   it("opening brief lists at most 10 tasks and puts them before the pinned notes", async () => {

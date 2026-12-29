@@ -4,6 +4,7 @@ import { entities, type Entity, type Project } from "../db/schema.js";
 import { blockersFor, type Blocker } from "./blockers.js";
 import { briefOkr, type BriefOkr } from "./okr.js";
 import { callerIdentity, formatIdentity, type CallerIdentity } from "./identity.js";
+import { dayIn, dueDay } from "./dates.js";
 import { getProject, listProjects } from "./projects.js";
 import { entityInScope, type Scope } from "./scope.js";
 import { readSessionSnapshot } from "./session_snapshot.js";
@@ -44,13 +45,19 @@ export interface OpeningBrief {
   /** How many tasks `openTasks` was cut from. Larger than its length when the
    *  project has more unfinished tasks than a brief lists. */
   openTaskTotal: number;
+  /** Tasks nobody has started that are due today or earlier, by the workspace's
+   *  calendar. Queried apart from `openTasks`, whose cut puts started work first
+   *  and could otherwise drop them. */
+  dueTasks: Entity[];
+  /** How many tasks `dueTasks` was cut from. */
+  dueTaskTotal: number;
   /** `openTasks` leaves out what is assigned to other people; this says how
    *  much that is. Null on an instance without accounts. */
   assigneeCounts: AssigneeCounts | null;
   /** User id -> name, for the assignees of the listed and recent tasks. */
   assigneeNames: Record<string, string>;
-  /** Latest worklog entry per in_progress task, so a resuming session sees
-   *  where the previous one stopped. */
+  /** Latest worklog entry per listed task that has one, so a resuming session
+   *  sees where the previous one stopped, also on a task put back to open. */
   latestWorklog: Entity[];
   /** Open task id → unfinished tasks that `blocks` it. Absent when unblocked. */
   blockedBy: Record<string, Blocker[]>;
@@ -149,11 +156,27 @@ export async function openingBrief(
       : undefined
   );
 
-  const [settings, pinnedNotes, openTasks, assigneeRows, recentRows] = await Promise.all([
-    getWorkspaceSettings(scope, db).catch(() => ({
-      timezone: DEFAULT_WORKSPACE_TIMEZONE,
-      contentLanguage: null
-    })),
+  const settings = await getWorkspaceSettings(scope, db).catch(() => ({
+    timezone: DEFAULT_WORKSPACE_TIMEZONE,
+    contentLanguage: null
+  }));
+  const generatedAt = new Date();
+  // The same rule as dueDay: noon UTC is a date without a time.
+  const dueByToday = and(
+    unfinishedTasks,
+    eq(entities.status, "open"),
+    sql`CASE WHEN (${entities.dueAt} AT TIME ZONE 'UTC')::time = '12:00'
+      THEN (${entities.dueAt} AT TIME ZONE 'UTC')::date
+      ELSE (${entities.dueAt} AT TIME ZONE ${settings.timezone})::date
+    END <= ${dayIn(generatedAt, settings.timezone)}::date`
+  );
+  const byUrgency = [
+    asc(entities.dueAt),
+    sql`CASE ${entities.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END`,
+    desc(entities.createdAt)
+  ];
+
+  const [pinnedNotes, openTasks, dueTasks, dueCount, assigneeRows, recentRows] = await Promise.all([
     db
       .select()
       .from(entities)
@@ -170,11 +193,16 @@ export async function openingBrief(
       .orderBy(
         sql`CASE WHEN ${entities.status} = 'in_progress' THEN 0 ELSE 1 END`,
         sql`CASE WHEN ${entities.dueAt} IS NULL THEN 1 ELSE 0 END`,
-        asc(entities.dueAt),
-        sql`CASE ${entities.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END`,
-        desc(entities.createdAt)
+        ...byUrgency
       )
       .limit(OPEN_TASK_LIMIT),
+    db
+      .select()
+      .from(entities)
+      .where(dueByToday)
+      .orderBy(...byUrgency)
+      .limit(OPEN_TASK_LIMIT),
+    db.select({ n: sql<number>`count(*)::int` }).from(entities).where(dueByToday),
     db
       .select({ assigneeUserId: entities.assigneeUserId, n: sql<number>`count(*)::int` })
       .from(entities)
@@ -200,42 +228,33 @@ export async function openingBrief(
     ? Object.fromEntries(
         await userNames(
           db,
-          [...openTasks, ...recentRows].map((e) => e.assigneeUserId).filter((id): id is string => !!id)
+          [...openTasks, ...dueTasks, ...recentRows].map((e) => e.assigneeUserId).filter((id): id is string => !!id)
         )
       )
     : {};
 
-  const inProgressIds = openTasks
-    .filter((t) => t.status === "in_progress")
-    .map((t) => t.id);
+  const listedIds = [...new Set([...openTasks, ...dueTasks].map((t) => t.id))];
   const blockedBy = Object.fromEntries(
     await blockersFor(
       scope,
       db,
-      openTasks.map((t) => t.id)
+      listedIds
     )
   );
   let latestWorklog: Entity[] = [];
-  if (inProgressIds.length > 0) {
-    const rows = await db
-      .select()
+  if (listedIds.length > 0) {
+    latestWorklog = await db
+      .selectDistinctOn([entities.parentId])
       .from(entities)
       .where(
         and(
           inWorkspace,
           eq(entities.kind, "worklog"),
-          inArray(entities.parentId, inProgressIds),
+          inArray(entities.parentId, listedIds),
           isNull(entities.deletedAt)
         )
       )
-      .orderBy(desc(entities.createdAt))
-      .limit(inProgressIds.length * 10);
-    const seen = new Set<string>();
-    for (const row of rows) {
-      if (!row.parentId || seen.has(row.parentId)) continue;
-      seen.add(row.parentId);
-      latestWorklog.push(row);
-    }
+      .orderBy(entities.parentId, desc(entities.createdAt));
   }
 
   const okr = await briefOkr(scope, db, input.projectId ?? null);
@@ -263,6 +282,8 @@ export async function openingBrief(
     pinnedNotes,
     openTasks,
     openTaskTotal: Math.max(openTaskTotal, openTasks.length),
+    dueTasks,
+    dueTaskTotal: dueCount[0]?.n ?? 0,
     assigneeCounts: scope.userId ? counts : null,
     assigneeNames,
     latestWorklog,
@@ -270,7 +291,7 @@ export async function openingBrief(
     recent: recentRows,
     okr,
     actorLabels,
-    generatedAt: new Date(),
+    generatedAt,
     timezone: settings.timezone,
     contentLanguage: settings.contentLanguage,
     identity,
@@ -291,6 +312,11 @@ function refFor(e: Entity, projectKey: string | null): string {
 // before the pinned notes and stay few: a cut then costs note text, not the
 // work the session is here to resume.
 const OPEN_TASK_LIMIT = 10;
+
+const STALE_AFTER_DAYS = 2;
+
+const STARTED_LOG_CHARS = 300;
+const OPEN_LOG_CHARS = 150;
 
 // Character budgets for pinned-note bodies. Pinned notes are injected into
 // every session start, so an unbounded dump can eat a large slice of the
@@ -446,7 +472,11 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     ...rows.filter((t) => blockersOf(t).length > 0)
   ];
   const inProgress = unblockedFirst(brief.openTasks.filter((t) => t.status === "in_progress"));
-  const openOnly = unblockedFirst(brief.openTasks.filter((t) => t.status !== "in_progress"));
+  const due = unblockedFirst(brief.dueTasks);
+  const dueIds = new Set(due.map((t) => t.id));
+  const openOnly = unblockedFirst(
+    brief.openTasks.filter((t) => t.status !== "in_progress" && !dueIds.has(t.id))
+  );
 
   const assigneeLabel = (e: Entity): string | null => {
     if (!brief.assigneeCounts || e.kind !== "task") return null;
@@ -456,11 +486,12 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
   };
 
   const now = brief.generatedAt.getTime();
+  const today = dayIn(brief.generatedAt, brief.timezone);
   const taskLine = (t: Entity): string => {
     const parts = [`- [${refFor(t, projectKey)}] ${titleFor(t)}`];
     if (t.dueAt) {
-      const day = t.dueAt.toISOString().slice(0, 10);
-      parts.push(t.dueAt.getTime() < now ? `(OVERDUE ${day})` : `(due ${day})`);
+      const day = dueDay(t.dueAt, brief.timezone);
+      parts.push(day < today ? `(OVERDUE ${day})` : day === today ? `(DUE TODAY ${day})` : `(due ${day})`);
     }
     if (t.priority && t.priority !== "none") parts.push(`!${t.priority}`);
     if (t.tags.length) parts.push(`[${t.tags.join(", ")}]`);
@@ -469,6 +500,18 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     const blockers = blockersOf(t);
     if (blockers.length) parts.push(`(BLOCKED by ${blockers.map((b) => b.ref).join(", ")})`);
     return parts.join(" ");
+  };
+
+  const worklogByTask = new Map(brief.latestWorklog.map((w) => [w.parentId as string, w]));
+  const logLine = (t: Entity, maxChars: number): string[] => {
+    const log = worklogByTask.get(t.id);
+    if (!log) return [];
+    const when = log.createdAt.toISOString().slice(0, 16).replace("T", " ");
+    const who = brief.actorLabels[log.id] ?? log.actorKind;
+    const excerpt = log.body.trim().replace(/\s+/g, " ");
+    return [
+      `  ↳ last log ${when} by ${who}: ${excerpt.length > maxChars ? `${excerpt.slice(0, maxChars)}…` : excerpt}`
+    ];
   };
 
   const counts = brief.assigneeCounts;
@@ -483,27 +526,43 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
     lines.push("");
   }
 
-  if (inProgress.length) {
-    const worklogByTask = new Map(
-      brief.latestWorklog.map((w) => [w.parentId as string, w])
+  if (due.length) {
+    const count = brief.dueTaskTotal > due.length ? `${due.length} of ${brief.dueTaskTotal}` : `${due.length}`;
+    lines.push(`## Due (${count})`);
+    lines.push(
+      `_Due by ${today} (${brief.timezone}). Raise these with the user yourself: answer their request first, then once per session say in a line or two what is due, which ones you could do right away and how, and which need a decision from them. Start one only after they agree. If a date no longer holds, propose a new one._`
     );
+    for (const t of due) lines.push(taskLine(t), ...logLine(t, OPEN_LOG_CHARS));
+    lines.push("");
+  }
+
+  if (inProgress.length) {
     lines.push(`## In Progress (${inProgress.length})`);
     lines.push("_Work already started. Check these before picking up anything new._");
+    let anyStale = false;
     for (const t of inProgress) {
       lines.push(taskLine(t));
       const log = worklogByTask.get(t.id);
-      if (log) {
-        const when = log.createdAt.toISOString().slice(0, 16).replace("T", " ");
-        const who = brief.actorLabels[log.id] ?? log.actorKind;
-        const excerpt = log.body.trim().replace(/\s+/g, " ");
-        lines.push(
-          `  ↳ last log ${when} by ${who}: ${excerpt.length > 300 ? `${excerpt.slice(0, 300)}…` : excerpt}`
-        );
-      }
+      lines.push(...logLine(t, STARTED_LOG_CHARS));
       const snap = readSessionSnapshot(t);
       if (snap && (!log || new Date(snap.at).getTime() > log.createdAt.getTime())) {
         lines.push(`  ↳ ${formatSnapshot(snap)}`);
       }
+      const lastTouched = Math.max(
+        t.updatedAt.getTime(),
+        log?.createdAt.getTime() ?? 0,
+        snap ? new Date(snap.at).getTime() : 0
+      );
+      const quietDays = Math.floor((now - lastTouched) / 86_400_000);
+      if (quietDays >= STALE_AFTER_DAYS) {
+        anyStale = true;
+        lines.push(`  ↳ STALE: nothing recorded for ${quietDays} days`);
+      }
+    }
+    if (anyStale) {
+      lines.push(
+        "_Settle each STALE task before you finish this session. Delivered, with evidence (merged, released, or its log says so): mark it done and tell the user. Only a later check or review left: mark it done and create a task for that date with parentId. Waiting on what someone must get or do elsewhere: set it back to open and log who and what. Not sure: ask the user._"
+      );
     }
     lines.push("");
   }
@@ -511,11 +570,11 @@ export function formatOpeningBrief(brief: OpeningBrief): string {
   // A long backlog is cut to the most urgent tasks. Say so: read as the whole
   // backlog, the list makes an agent file a second task for work that is
   // already planned further down.
-  const unlisted = brief.openTaskTotal - brief.openTasks.length;
+  const unlisted = brief.openTaskTotal - inProgress.length - due.length - openOnly.length;
   if (openOnly.length) {
     const count = unlisted > 0 ? `${openOnly.length} of ${openOnly.length + unlisted}` : `${openOnly.length}`;
     lines.push(`## Open Tasks (${count})`);
-    for (const t of openOnly) lines.push(taskLine(t));
+    for (const t of openOnly) lines.push(taskLine(t), ...logLine(t, OPEN_LOG_CHARS));
     lines.push("");
   }
   if (unlisted > 0) {

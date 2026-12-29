@@ -37,13 +37,19 @@ MCP tools and the CLI accept four reference forms interchangeably:
 
 Tasks move through four statuses:
 
-- `open` — not started yet.
-- `in_progress` — actively being worked on.
+- `open` — not started yet, or waiting on a date or on something a person must get or do elsewhere, such as a key or access.
+- `in_progress` — being worked on now.
 - `done` — finished. Entering `done` stamps `completedAt` with the current time unless you supply a backdated `completedAt`. Leaving `done` clears `completedAt`.
 - `rejected` — cancelled or abandoned. Displayed as **cancelled** in the web app and CLI (the CLI accepts `--status cancelled` or `rejected`).
 
 > [!NOTE]
 > On calendar views and `list_tasks`, a task's display date depends on its status: `open` tasks appear on `dueAt`, `in_progress` tasks roll onto today, `done` tasks appear on `completedAt` so history reflects when work finished, and `rejected` (cancelled) tasks are excluded from Today, Tasks calendar, and Backlog.
+
+### Work that waits for a later check
+
+A task is `done` once its work is delivered, even if you still want to look at the numbers next week. Agents close it and create a separate task for the check, with its own `dueAt` and `parentId` set to the finished task, so `in_progress` lists only what is being worked on. A parent task can be `done` while such a sub-task is still open. A goal that its sub-tasks add up to goes back to `open` until they are finished.
+
+Two reminders help agents keep statuses true: the [opening brief](./opening-brief.mdx) marks `in_progress` tasks with no recorded activity for two days as `STALE`, and marking a task `done` over MCP lists what else is still in progress in that project.
 
 Priorities are `urgent`, `high`, `medium`, `low`, and `none`.
 

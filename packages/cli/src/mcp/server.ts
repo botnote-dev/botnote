@@ -221,6 +221,13 @@ function taskNudgeAfterDone(ref: string): string {
   return `Follow-ups: if this work surfaced anything still to do (bugs, deferred items, next steps), create tasks for them now with parentId=${ref}.`;
 }
 
+const IN_PROGRESS_NUDGE_LIMIT = 5;
+
+function taskNudgeStillInProgress(lines: string[], total: number): string {
+  const more = total > lines.length ? `\n- and ${total - lines.length} more` : "";
+  return `Also in progress in this project:\n${lines.map((l) => `- ${l}`).join("\n")}${more}\nIf this session already delivered any of them, mark those done too. Leave alone any that another session may be working on.`;
+}
+
 function taskNudgeAfterWorklog(ref: string): string {
   return `This entry mentions remaining work. Create a task for each follow-up that is not tracked yet, with parentId=${ref}.`;
 }
@@ -414,19 +421,20 @@ const IconName = z.string().min(1).max(40).regex(/^[a-z0-9_-]+$/);
 const SERVER_INSTRUCTIONS = `botnote is the user's task + memory system. Use it in every session, without being asked.
 
 Session start:
-- Call opening_brief before anything else. Without a project it lists the projects you can see: pick the one this session's work belongs to (match name and description to the repository or the request) and call opening_brief again with its key.
-- File tasks and memories under that project, never at workspace level. If no project fits, ask the user which to use or offer create_project. Do not guess between two plausible projects.
+- Call opening_brief before anything else. Without a project it lists the projects you can see: pick the one this session's work belongs to (match name and description to the repository or request) and call opening_brief again with its key.
+- File tasks and memories under that project, never at workspace level. If no project fits, ask the user which to use or offer create_project; do not guess between two.
 
 Tasks (create first, then tell the user):
-- Before starting work the user asked for (build, fix, change, investigate), make sure it has a task (search if the brief lists only some open tasks). If none matches, create_task, then report it in one line ("Added BOT-55: <title>"). Skip trivial asks finished in the same turn.
-- Work that emerges outside the current task's scope (a bug found, a follow-up, a "later" item) gets its own task linked via parentId, unless one already exists.
-- Keep tasks to one focused session; split bigger work into a parent task plus subtasks.
-- Set in_progress when you start and done when finished. Your client's todo list does not replace botnote tasks.
+- Before starting work the user asked for (build, fix, change, investigate), make sure it has a task (search if the brief lists only some). If none matches, create_task, then report it in one line ("Added BOT-55: <title>"). Skip trivial one-turn asks.
+- Work outside the current task's scope (a bug, a follow-up) gets its own task with parentId, unless one exists.
+- Keep tasks to one focused session; split bigger work into subtasks.
+- in_progress means being worked on now. Delivered → done, even if a later check or review remains: give that its own task with dueAt and parentId. Waiting on what someone must get or do elsewhere (a key, access) → open, with a worklog saying for what. Waiting only for the user's yes or choice → stay in_progress.
+- Due tasks in the brief: raise them once, after answering the user's request. Start only if they agree.
 
 Worklog vs memory:
-- What happened → add_worklog on the task: what was done, what's next, blockers. Write one when pausing or finishing.
+- What happened → add_worklog on the task: what was done, what's next, blockers. Write one when you pause or finish.
 - A conclusion to apply next time (decision and its reason, user preference, gotcha, convention) → remember, the moment you draw it, with the source task as parentId. Pin (pinned=true) conventions every session in the project must follow.
-- When a memory is outdated, remember the new fact with supersedes=<old id> instead of keeping both.
+- Outdated memory → remember the new fact with supersedes=<old id>.
 
 Talking to the user:
 - Refer to tasks and notes by KEY-SEQ (BOT-55), never by UUID. Status \`rejected\` means cancelled: say "cancelled".
@@ -636,6 +644,33 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
       : "## Children";
     const lines = await summarizeAll(children);
     return `\n\n${header}\n${lines.map((s) => `- ${s}`).join("\n")}`;
+  }
+
+  /**
+   * The other started tasks in the projects of `closed`, as a nudge. Long
+   * sessions finish several tasks and lose track of all but the last. MCP is
+   * stateless here, so it cannot tell whose session started which.
+   */
+  async function stillInProgress(closed: EntityDTO[]): Promise<string> {
+    const projectIds = [...new Set(closed.map((e) => e.projectId).filter((id): id is string => !!id))];
+    if (!projectIds.length) return "";
+    try {
+      const range = await c.tasksRange({
+        from: null,
+        to: null,
+        projectIds,
+        includeBacklog: true,
+        includeDone: false,
+        includeVirtualRecurrences: false,
+        assignee: "mine"
+      });
+      const rows = [...range.overdue, ...range.scheduled, ...range.backlog].filter((e) => e.status === "in_progress");
+      if (!rows.length) return "";
+      const lines = await summarizeAll(rows.slice(0, IN_PROGRESS_NUDGE_LIMIT));
+      return `\n\n${taskNudgeStillInProgress(lines, rows.length)}`;
+    } catch {
+      return "";
+    }
   }
 
   // ----- 1. opening_brief -----
@@ -1253,9 +1288,10 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         "Update fields on an existing task or note. Pass ONLY the fields you want to change — omitted fields are left untouched.\n" +
         "\n" +
         "Common transitions:\n" +
-        "- task completion: `status='done'`. Add a closing `add_worklog` entry summarizing what was done.\n" +
+        "- task completion: `status='done'` as soon as the work is delivered. Add a closing `add_worklog` entry summarizing what was done. If only a later check or review remains, create a task for it with `dueAt` and `parentId`, and say in its body what to look at, the baseline and what counts as success.\n" +
         "- task cancellation / give up: `status='rejected'` (the stored value for a cancelled task; call it cancelled when reporting to the user).\n" +
         "- start work: `status='in_progress'` ONLY when work actually begins in this turn (not just on every mention).\n" +
+        "- waiting on something a person must get or do elsewhere (a key, access, a sign-off): `status='open'`, with a worklog entry saying what is done and what it waits for, even if they may hand it over in this chat. Waiting only for the user's yes or choice, such as whether to commit: leave it in_progress and settle it on their answer.\n" +
         "- move between projects: pass `projectId` (or `null` to move to workspace scope). The entity gets a new KEY-SEQ in the target project; use the new one afterwards.\n" +
         "- re-parent: pass `parentId` (or `null` to detach).\n" +
         "- pin/unpin: `pinned: true/false`. Pinned notes drive opening_brief — use sparingly.\n" +
@@ -1342,8 +1378,8 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
             entityRefLabel(e, e.projectId ? (keys.get(e.projectId) ?? null) : null);
           text += `\nmoved ${label(before)} → ${label(updated)}; the old reference no longer resolves.`;
         }
-        // Closing a milestone parent with open children is usually a mistake —
-        // warn (don't block) so the agent can double-check with the user.
+        // Open children are fine when they are later work of their own, such as
+        // a review, and a mistake when the parent is a goal they add up to.
         if (defined.status === "done" && updated.kind === "task") {
           const children = await c.listChildren(updated.id).catch(() => [] as EntityDTO[]);
           const openKids = children.filter(
@@ -1352,12 +1388,13 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
           if (openKids.length) {
             const lines = await summarizeAll(openKids);
             text +=
-              `\n\nWarning: this task still has ${openKids.length} unfinished child task(s):\n` +
-              lines.map((s) => `- ${s}`).join("\n");
+              `\n\nThis task still has ${openKids.length} unfinished child task(s):\n` +
+              lines.map((s) => `- ${s}`).join("\n") +
+              "\nThat is fine if they are later work, such as a review on a set date. If this task is a goal that they add up to, set it back to open.";
           }
           const keys = await projectKeysFor([updated]);
           const ref = entityRefLabel(updated, updated.projectId ? (keys.get(updated.projectId) ?? null) : null);
-          text += `\n\n${taskNudgeAfterDone(ref)}`;
+          text += `\n\n${taskNudgeAfterDone(ref)}${await stillInProgress([updated])}`;
         }
         return { content: [{ type: "text", text }] };
       } catch (err: unknown) {
@@ -1808,6 +1845,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
     async ({ items }) => {
       try {
         const lines: string[] = [];
+        const closed: EntityDTO[] = [];
         let okCount = 0;
         let failCount = 0;
 
@@ -1823,6 +1861,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
             if (typeof defined.projectId === "string") defined.projectId = await resolveProjectRef(defined.projectId);
             if (resolvedParentId !== undefined) defined.parentId = resolvedParentId;
             const updated = await c.updateEntity(resolvedId, defined);
+            if (defined.status === "done" && updated.kind === "task") closed.push(updated);
             lines.push(`✓ ${await summarize(updated)}`);
             okCount++;
           } catch (err: unknown) {
@@ -1833,7 +1872,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
         }
 
         lines.push(`\n${okCount} ok, ${failCount} failed`);
-        return { content: [{ type: "text", text: lines.join("\n") }] };
+        return { content: [{ type: "text", text: lines.join("\n") + (await stillInProgress(closed)) }] };
       } catch (err: unknown) {
         return formatToolError(err);
       }
