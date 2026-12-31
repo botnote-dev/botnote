@@ -37,7 +37,9 @@ AGPL-3.0-only; the `botnote` package keeps its name and its MIT license.
 
 ## Contributions
 
-Contributions are accepted under the license of the directory they change. See
+Contributions are accepted under the license of the directory they change.
+Contributors also sign the [Contributor License Agreement](CLA.md), which lets
+the maintainer license their contributions under other terms as well. See
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Copyright (c) 2026 Jianhua Wang
